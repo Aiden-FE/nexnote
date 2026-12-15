@@ -8,32 +8,42 @@ export function cacheEdges(container: HTMLElement, count: number): (() => void) 
   const paths = layer.querySelectorAll<SVGPathElement>('.react-flow__edge-path');
   if (paths.length !== count) return;
   const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return;
   let left = Infinity,
     top = Infinity,
     right = -Infinity,
     bottom = -Infinity;
+  // Avoid one synchronous SVG layout and style calculation per edge.
+  // A cubic curve is contained in the bounds of its four control points.
+  const colors = getComputedStyle(layer);
+  const normal = colors.getPropertyValue('--muted-foreground').trim();
+  const primary = colors.getPropertyValue('--primary').trim();
+  if (!normal || !primary) return;
   const segments = [];
   for (const path of paths) {
     const d = path.getAttribute('d');
     if (!d) return;
-    const box = path.getBBox();
-    left = Math.min(left, box.x - 4);
-    top = Math.min(top, box.y - 4);
-    right = Math.max(right, box.x + box.width + 4);
-    bottom = Math.max(bottom, box.y + box.height + 4);
-    const style = getComputedStyle(path);
+    if (!/^M[^A-Z]+C[^A-Z]+$/.test(d)) return;
+    const coords = d.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi)?.map(Number);
+    if (coords?.length !== 8 || !coords.every(Number.isFinite)) return;
+    for (let i = 0; i < coords.length; i += 2) {
+      left = Math.min(left, coords[i]! - 4);
+      top = Math.min(top, coords[i + 1]! - 4);
+      right = Math.max(right, coords[i]! + 4);
+      bottom = Math.max(bottom, coords[i + 1]! + 4);
+    }
+    const style = path.style;
     segments.push({
       d,
-      stroke: style.stroke,
-      width: parseFloat(style.strokeWidth),
-      opacity: Number(style.opacity),
+      stroke: style.stroke === 'var(--primary)' ? primary : normal,
+      width: parseFloat(style.strokeWidth) || 1.4,
+      opacity: Number(style.opacity || 1),
     });
   }
   const width = right - left;
   const height = bottom - top;
-  const scale = Math.min(2, 4096 / Math.max(width, height));
+  const scale = Math.min(window.devicePixelRatio || 1, 2, 4096 / Math.max(width, height));
   if (!(scale >= 1)) return;
   canvas.width = Math.ceil(width * scale);
   canvas.height = Math.ceil(height * scale);

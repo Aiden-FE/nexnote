@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { pendingInstall } from '../sync/file-visibility';
 import * as path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import type { FsChangeEvent } from '@nexnote/shared';
@@ -59,6 +61,12 @@ export class VaultWatchService {
       if (this.watcher !== watcher || this.deps.getRoot() !== capturedRoot) return;
       const rel = toRelative(capturedRoot, absPath);
       if (rel === null || rel.length === 0) return;
+      const install = pendingInstall(absPath);
+      if (install) {
+        await install;
+        if (this.watcher !== watcher || this.deps.getRoot() !== capturedRoot) return;
+        if (kind === 'unlink' && existsSync(absPath)) return;
+      }
       // 应用自身写入（含 renameWithLinks 联动重写的其它文件）：命中登记即标记 origin，
       // 事件在 awaitWriteFinish 延迟后到达，TTL 足以覆盖。未命中时省略 origin（外部事件）。
       const origin =

@@ -1,3 +1,4 @@
+import { beginInstall } from './file-visibility';
 import { randomUUID, createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join, dirname, isAbsolute } from 'node:path';
@@ -265,54 +266,59 @@ export class WriteGate {
         const original = prefix + i + '.old';
         const saved = await fingerprint(await safeVaultPath(original));
         if (saved !== null && saved !== entry.base) throw Error('BACKUP_DRIFT');
-        const current = await fingerprint(target);
-        if (current !== entry.expected) {
-          if (current !== entry.base && !(current === null && saved === entry.base))
-            throw Error('WRITE_DRIFT');
-          if (
-            entry.expected !== null &&
-            (await fingerprint(await safeVaultPath(temp))) !== entry.expected
-          )
-            throw Error('INVALID_WRITE_PAYLOAD');
-          await fs.mkdir(dirname(target), { recursive: true });
-          const install = prefix + i + '.install';
-          if (entry.expected !== null) {
-            await fs
-              .copyFile(temp, install, fs.constants.COPYFILE_EXCL)
-              .catch(async (error: NodeJS.ErrnoException) => {
-                if (
-                  error.code !== 'EEXIST' ||
-                  (await fingerprint(await safeVaultPath(install))) !== entry.expected
-                )
-                  throw error;
-              });
-          }
-          if (source) await this.hooks.checkSource!(tx.root, source);
-          tx.assertHeld();
-          if (current !== null) {
-            if (saved !== null) throw Error('WRITE_DRIFT');
-            await fs.rename(target, original);
-          }
-          try {
-            if (current !== null && (await fingerprint(original)) !== entry.base)
+        const finishInstall = beginInstall(target);
+        try {
+          const current = await fingerprint(target);
+          if (current !== entry.expected) {
+            if (current !== entry.base && !(current === null && saved === entry.base))
               throw Error('WRITE_DRIFT');
-            tx.assertHeld();
+            if (
+              entry.expected !== null &&
+              (await fingerprint(await safeVaultPath(temp))) !== entry.expected
+            )
+              throw Error('INVALID_WRITE_PAYLOAD');
+            await fs.mkdir(dirname(target), { recursive: true });
+            const install = prefix + i + '.install';
             if (entry.expected !== null) {
-              await installExclusive(install, target);
-              await fs.unlink(install);
+              await fs
+                .copyFile(temp, install, fs.constants.COPYFILE_EXCL)
+                .catch(async (error: NodeJS.ErrnoException) => {
+                  if (
+                    error.code !== 'EEXIST' ||
+                    (await fingerprint(await safeVaultPath(install))) !== entry.expected
+                  )
+                    throw error;
+                });
             }
-          } catch (error) {
-            // Restore only into an empty path. A racing creation and both
-            // journal copies must survive for diagnosis.
-            if (current !== null && (await fingerprint(target)) === null) {
-              await installExclusive(original, target);
-              await fs.unlink(original);
+            if (source) await this.hooks.checkSource!(tx.root, source);
+            tx.assertHeld();
+            if (current !== null) {
+              if (saved !== null) throw Error('WRITE_DRIFT');
+              await fs.rename(target, original);
             }
-            throw error;
+            try {
+              if (current !== null && (await fingerprint(original)) !== entry.base)
+                throw Error('WRITE_DRIFT');
+              tx.assertHeld();
+              if (entry.expected !== null) {
+                await installExclusive(install, target);
+                await fs.unlink(install);
+              }
+            } catch (error) {
+              // Restore only into an empty path. A racing creation and both
+              // journal copies must survive for diagnosis.
+              if (current !== null && (await fingerprint(target)) === null) {
+                await installExclusive(original, target);
+                await fs.unlink(original);
+              }
+              throw error;
+            }
           }
+          if ((await fingerprint(target)) !== entry.expected) throw Error('WRITE_DRIFT');
+          this.hooks.onInstalled?.(tx.root, entry, journal.operationId, journal.parentOperationId);
+        } finally {
+          finishInstall();
         }
-        if ((await fingerprint(target)) !== entry.expected) throw Error('WRITE_DRIFT');
-        this.hooks.onInstalled?.(tx.root, entry, journal.operationId, journal.parentOperationId);
         journal.completed++;
         await this.store(tx, journal, 'applying');
       }

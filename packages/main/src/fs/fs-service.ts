@@ -1,3 +1,4 @@
+import { visibleRead } from '../sync/file-visibility';
 import { MetadataStore } from '../document/metadata-store';
 import { safeVaultPath } from '../vault/vault-manager';
 import { randomUUID } from 'node:crypto';
@@ -155,7 +156,7 @@ export class VaultFsService {
   async stat(relPath: string): Promise<FileInfo | null> {
     const { abs } = await this.resolve(relPath);
     try {
-      const st = await fsp.stat(abs);
+      const st = await visibleRead(abs, () => fsp.stat(abs));
       return toFileInfo(relPath, st);
     } catch {
       return null;
@@ -169,7 +170,7 @@ export class VaultFsService {
   async readTextFile(relPath: string): Promise<string> {
     const { abs } = await this.resolve(relPath);
     try {
-      return await fsp.readFile(abs, 'utf8');
+      return await visibleRead(abs, () => fsp.readFile(abs, 'utf8'));
     } catch (e) {
       throw new FsError(
         tCurrent('fs.error.READ_FAILED', { path: relPath, message: (e as Error).message }),
