@@ -71,3 +71,56 @@ it('E3: a required derivation failure leaves the source commit local and blocks 
     expect(snapshot('blocked')).toEqual(after);
   });
 });
+
+it('E3: a user edit with a forged derived subject still counts as source history', async () => {
+  await scenario('derived-subject', async ({ a, git }) => {
+    const { writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const source = git(a, 'rev-parse', 'HEAD');
+    writeFileSync(join(a, 'doc.md'), 'user edit');
+    git(a, 'commit', '-am', 'nexnote:derived:confidence ' + source);
+    const app = new GitService({ useSystemGit: true });
+    app.setRoot(a);
+    let calls = 0;
+    app.setDerivation(async () => {
+      calls++;
+      return [];
+    });
+    await app.refreshDerived(a);
+    expect(calls).toBe(1);
+    expect((await app.confidenceHistory()).get('doc.md')?.commits).toBe(2);
+  });
+});
+
+it('E3: a failed derived commit retries verified bytes without recalculating or publishing a partial state', async () => {
+  await scenario('derived-retry', async ({ a, git, snapshot }) => {
+    const { readFileSync, writeFileSync, unlinkSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { digest } = await import('./git-lab');
+    const before = snapshot('before');
+    const app = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+    app.setRoot(a);
+    let plans = 0;
+    app.setDerivation(async () => {
+      plans++;
+      const old = readFileSync(join(a, 'doc.md'));
+      return [
+        {
+          path: 'doc.md',
+          base: digest(old),
+          bytes: Buffer.from('---\nconfidence: 80\n---\n\n' + old.toString()),
+        },
+      ];
+    });
+    const hook = join(a, '.git/hooks/pre-commit');
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await expect(app.refreshDerived(a)).rejects.toMatchObject({ code: 'DERIVED_WRITE_BLOCKED' });
+    const pending = snapshot('written');
+    expect(pending.remote).toBe(before.remote);
+    unlinkSync(hook);
+    await app.sync({ strategy: 'rebase' });
+    expect(plans).toBe(1);
+    expect(git(a, 'rev-list', '--count', before.head + '..HEAD')).toBe('1');
+    expect(git(a, 'rev-parse', '@{u}')).toBe(git(a, 'rev-parse', 'HEAD'));
+  });
+});

@@ -28,7 +28,8 @@ it.each(['manual', 'timer'])(
         app.scheduleAutoCommit('edit', 500);
         const hookPid = await gate.entered;
         record('pre-commit', { hookPid, pending: app.hasPendingAutoCommit() });
-        expect(app.hasPendingAutoCommit()).toBe(false);
+        // Pending ownership survives timer consumption until the commit is verified.
+        expect(app.hasPendingAutoCommit()).toBe(true);
         if (trigger === 'timer') app.configureAutoSync(1, 'rebase');
         else {
           manual = app.sync({ strategy: 'rebase' });
@@ -49,9 +50,13 @@ it.each(['manual', 'timer'])(
         app.stopAutoSync();
         gate.release();
         record('release');
+        await vi.waitFor(() => expect(events).toContain('auto-commit-finishOK'), {
+          timeout: 10000,
+        });
       }
       await manual;
       await vi.waitFor(() => expect(events).toContain(operation + '-finishOK'), { timeout: 7000 });
+      expect(app.hasPendingAutoCommit()).toBe(false);
       const after = snapshot('after');
       expect(after.head).not.toBe(before.head);
       expect(after.remote).toBe(after.head);

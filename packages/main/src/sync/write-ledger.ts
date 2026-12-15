@@ -1,0 +1,46 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+type Version = [string, string | null];
+interface State {
+  version: 1;
+  pending: Version[];
+  plan?: { journal: string; digest: string; owner: string; kind: string; source?: string };
+  derived?: { source: string; entries: Version[] };
+}
+// Only the desktop profile can authorize replay. A checkout can provide
+// replacement bytes, never its own authority to install them.
+export class WriteLedger {
+  private memory = new Map<string, State>();
+  constructor(private readonly dir?: string) {}
+  private file(root: string) {
+    const key = createHash('sha256').update(root).digest('hex');
+    return join(this.dir!, key, 'writes.json');
+  }
+  read(root: string): State {
+    const empty: State = { version: 1, pending: [] };
+    if (!this.dir) return structuredClone(this.memory.get(root) ?? empty);
+    try {
+      const state = JSON.parse(readFileSync(this.file(root), 'utf8')) as State;
+      if (state.version !== 1 || !Array.isArray(state.pending)) throw Error('INVALID_WRITE_LEDGER');
+      return state;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return empty;
+      throw error;
+    }
+  }
+  update(root: string, change: (state: State) => void) {
+    const state = this.read(root);
+    change(state);
+    if (!this.dir) {
+      this.memory.set(root, state);
+      return;
+    }
+    const file = this.file(root);
+    mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
+    const tmp = file + '.' + randomUUID();
+    writeFileSync(tmp, JSON.stringify(state), { mode: 0o600, flag: 'wx', flush: true });
+    renameSync(tmp, file);
+  }
+}

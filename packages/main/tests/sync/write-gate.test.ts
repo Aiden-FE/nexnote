@@ -148,3 +148,30 @@ it('groups directory relocation, sidecars and link updates in one batch and reco
     expect(await metadata.read('renamed/One.md')).toBeNull();
   });
 });
+
+it('E12: late modification through a prior file handle survives retry', async () => {
+  await scenario('backup-drift', async ({ a }) => {
+    const queue = new VaultCoordinator();
+    let backup = '';
+    const gate = new WriteGate(queue, {
+      onPhase(j) {
+        if (j.phase === 'applying' && j.completed === 1) {
+          backup = join(a, '.nexnote/sync-runtime', j.operationId + '-0.old');
+          writeFileSync(backup, 'external');
+        }
+      },
+    });
+    await expect(
+      gate.write(a, [
+        {
+          path: 'doc.md',
+          base: digest(readFileSync(join(a, 'doc.md'))),
+          bytes: Buffer.from('mine'),
+        },
+      ]),
+    ).rejects.toThrow('BACKUP_DRIFT');
+    await expect(gate.resume(a)).rejects.toThrow('BACKUP_DRIFT');
+    expect(readFileSync(backup, 'utf8')).toBe('external');
+    expect(readFileSync(join(a, 'doc.md'), 'utf8')).toBe('mine');
+  });
+});

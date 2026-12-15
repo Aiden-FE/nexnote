@@ -1,4 +1,5 @@
-import { WriteGate, type Change } from '../sync/write-gate';
+import { confidenceOnly, isDerivedCommit } from './derived-commit';
+import { WriteGate, type Change, digest, fingerprint } from '../sync/write-gate';
 import { GitAdapter, TargetError } from './git-adapter';
 import { VaultCoordinator, type Transaction } from '../sync/coordinator';
 import { createHash } from 'node:crypto';
@@ -55,6 +56,7 @@ export function isVaultSyncGuardedPath(file: string): boolean {
   const normalized = file.replace(/^\.\//, '');
   const segments = normalized.toLowerCase().split('/');
   if (segments.some((segment) => OS_METADATA_FILES_LOWER.includes(segment))) return true;
+  if (segments[0] === '.trash') return true;
   if (segments[0] !== '.nexnote') return false;
   if (normalized.toLowerCase().startsWith('.nexnote/metadata/')) {
     return (segments.at(-1) ?? '').includes('.tmp-');
@@ -231,38 +233,80 @@ export class GitService {
     }
   }
 
+  private generation = 0;
+  async verifySource(root: string, source: string) {
+    if ((await this.git(root).raw(['rev-parse', '--verify', 'HEAD'])).trim() !== source)
+      throw Error('SOURCE_DRIFT');
+  }
+
   private async commitDerived(tx: Transaction) {
+    const generation = this.generation;
     if (!this.derive || this.root !== tx.root) return;
     const git = this.git(tx.root);
     if (!(await this.isRepository(tx.root))) return;
     const source = (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim();
     if (!source) return;
     const subject = (await git.raw(['log', '-1', '--format=%s'])).trim();
-    if (/^nexnote:derived:confidence [a-f0-9]{40,64}$/.test(subject)) return;
-    const plan = await this.derive(tx.root);
-    if (!plan.length) return;
-    const changed = await git.status();
-    if (
-      changed.conflicted.length ||
-      changed.files.some((f) => plan.some((p) => p.path === f.path)) ||
-      this.root !== tx.root ||
-      (await git.raw(['rev-parse', 'HEAD'])).trim() !== source
-    )
-      throw new GitServiceError('DERIVED_WRITE_BLOCKED', 'DERIVED_WRITE_BLOCKED');
-    const gate = new WriteGate(this.coordinator, {
-      onApplied: (root, entries, id) => {
-        for (const e of entries) this.recordDerived?.(path.join(root, e.path), e.expected, id);
-      },
-    });
-    await gate.apply(tx, plan);
+    const pending = this.coordinator.ledger.read(tx.root).derived;
+    if (await isDerivedCommit(git, source, subject)) {
+      if (pending) {
+        if (subject !== 'nexnote:derived:confidence ' + pending.source) throw Error('SOURCE_DRIFT');
+        await this.verifyBatch(tx.root, new Map(pending.entries));
+        this.coordinator.ledger.update(tx.root, (s) => {
+          delete s.derived;
+        });
+      }
+      return;
+    }
+    const verify = async () => {
+      tx.assertHeld();
+      await this.verifySource(tx.root, source);
+      if (this.root !== tx.root || generation !== this.generation) throw Error('STALE_VAULT');
+    };
+    if (pending && pending.source !== source) throw Error('SOURCE_DRIFT');
+    if (!pending) {
+      const plan = await this.derive(tx.root);
+      if (!plan.length) return;
+      await verify();
+      const changed = await git.status();
+      if (
+        changed.files.some(
+          (f) =>
+            !isVaultSyncGuardedPath(f.path) &&
+            (isDocumentPath(f.path) || plan.some((p) => p.path === f.path)),
+        )
+      )
+        throw Error('UNSTABLE_SOURCE');
+      for (const entry of plan) {
+        if (!entry.bytes || !/\.(md|markdown)$/i.test(entry.path))
+          throw Error('INVALID_DERIVATION');
+        const old = await fsp.readFile(await safeVaultPath(path.join(tx.root, entry.path)), 'utf8');
+        if (!confidenceOnly(old, entry.bytes.toString('utf8'))) throw Error('INVALID_DERIVATION');
+      }
+      const gate = new WriteGate(this.coordinator, {
+        source,
+        checkSource: verify,
+        onInstalled: (root, entry, id) =>
+          this.recordDerived?.(path.join(root, entry.path), entry.expected, id),
+      });
+      await gate.apply(tx, plan);
+    }
+    await verify();
+    const batch = this.coordinator.ledger.read(tx.root).derived;
+    if (!batch || batch.source !== source) throw Error('SOURCE_DRIFT');
+    const derived = new Map(batch.entries);
+    await this.verifyBatch(tx.root, derived);
+    const status = await git.status();
+    if (status.files.some((f) => derived.has(f.path) && f.index !== ' '))
+      throw Error('DERIVED_DRIFT');
+    const message = 'nexnote:derived:confidence ' + source;
+    await this.commit(tx.root, message, derived, verify);
     tx.assertHeld();
-    const derived = new Map(
-      plan.map((e) => [
-        e.path,
-        e.bytes ? createHash('sha256').update(e.bytes).digest('hex') : null,
-      ]),
-    );
-    await this.commit(tx.root, 'nexnote:derived:confidence ' + source, derived);
+    const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
+    if (!(await isDerivedCommit(git, head, message))) throw Error('INVALID_DERIVATION');
+    this.coordinator.ledger.update(tx.root, (s) => {
+      delete s.derived;
+    });
   }
   constructor(options: GitServiceOptions = {}) {
     this.coordinator = options.coordinator ?? new VaultCoordinator();
@@ -275,6 +319,7 @@ export class GitService {
 
   setRoot(root: string | null): void {
     if (this.root !== root) {
+      this.generation++;
       this.stopAutoSync();
       this.cancelAutoCommit();
     }
@@ -443,7 +488,10 @@ export class GitService {
 
   /** 是否存在排队中的自动提交计时器（关窗/sync 前据此决定是否需要 flush）。 */
   hasPendingAutoCommit(): boolean {
-    return this.autoTimer !== null;
+    return (
+      this.autoTimer !== null ||
+      !!(this.root && this.coordinator.ledger.read(this.root).pending.length)
+    );
   }
 
   /**
@@ -454,12 +502,12 @@ export class GitService {
   async flushPendingAutoCommit(
     summary = tCurrent('git.service.autoSummarySavePage'),
   ): Promise<void> {
-    if (!this.autoTimer) return;
+    if (!this.hasPendingAutoCommit()) return;
     return this.coordinator.run(this.requireRoot(), 'flush', (tx) => this.flushInside(summary, tx));
   }
 
   private async flushInside(summary: string, tx: Transaction) {
-    if (!this.autoTimer) return;
+    if (!this.hasPendingAutoCommit()) return;
     this.cancelAutoCommit();
     await this.commitInside(summary, { skipThrottle: true }, tx);
   }
@@ -516,6 +564,7 @@ export class GitService {
       await this.notifyCurrentStatus();
       return;
     }
+    if (this.coordinator.ledger.read(root).derived) await this.applyDerived(tx);
     await this.commit(root, `${AUTO_PREFIX} ${cleanSummary(summary)}`);
     await this.applyDerived(tx);
     await this.notifyCurrentStatus();
@@ -549,6 +598,7 @@ export class GitService {
           'REBASE_IN_PROGRESS',
         );
       }
+      if (this.coordinator.ledger.read(root).derived) await this.applyDerived(ctx);
       await this.commit(root, MANUAL_PREFIX + ' ' + text);
       await this.applyDerived(ctx);
       const result = {
@@ -993,18 +1043,17 @@ export class GitService {
       'log',
       '--all',
       '--numstat',
-      '--invert-grep',
-      '--grep=^nexnote:derived:confidence [a-f0-9]*$',
-      '--format=%x1e%H%x1f%aI%x1f%an%x1f%ae',
+      '--format=%x1e%H%x1f%aI%x1f%an%x1f%ae%x1f%s',
     ]);
     const histories = new Map<string, GitFileHistory & { authorSet: Set<string> }>();
     let commit: { hash: string; date: string; author: string } | null = null;
     for (const line of output.split(/\r?\n/)) {
       if (line.startsWith('\u001e')) {
-        const [hash, date, authorName, authorEmail] = line.slice(1).split('\u001f');
-        commit = hash
-          ? { hash, date: date ?? '', author: `${authorName ?? ''} <${authorEmail ?? ''}>` }
-          : null;
+        const [hash, date, authorName, authorEmail, subject] = line.slice(1).split('\u001f');
+        commit =
+          hash && !(await isDerivedCommit(git, hash, subject ?? ''))
+            ? { hash, date: date ?? '', author: `${authorName ?? ''} <${authorEmail ?? ''}>` }
+            : null;
         continue;
       }
       const match = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
@@ -1124,6 +1173,7 @@ export class GitService {
       }
     };
     try {
+      if (this.coordinator.ledger.read(root).derived) await this.applyDerived(tx);
       if (!this.hasPendingAutoCommit()) {
         const dirty = await git.status();
         if (dirty.files.length)
@@ -1221,21 +1271,47 @@ export class GitService {
 
   async restoreFile(file: string, commit: string): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, 'restoreFile', async () => {
+    return this.coordinator.run(root, 'restoreFile', async (tx) => {
       const relative = await this.requireRestorableFile(root, file, commit);
       const git = this.git(root);
-      // checkout stages only this file. Commit with an explicit pathspec so unrelated
-      // staged or unstaged edits can never hitchhike into the restore commit.
-      await git.raw(['checkout', commit, '--', relative]);
-      await this.ensureIdentity(git);
-      await git.raw([
-        'commit',
-        '--only',
-        '-m',
-        `${RESTORE_PREFIX} restore ${relative} from ${commit.slice(0, 8)}`,
-        '--',
-        relative,
-      ]);
+      const absolute = await safeVaultPath(path.join(root, relative));
+      const base = await fingerprint(absolute);
+      const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
+      if (await git.raw(['--literal-pathspecs', 'status', '--porcelain', '--', relative]))
+        throw new GitServiceError('WRITE_DRIFT', 'WRITE_DRIFT');
+      const temp = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-restore-'));
+      try {
+        const isolated = this.git(root, this.resolveRuntime(), {
+          GIT_INDEX_FILE: path.join(temp, 'index'),
+        });
+        await isolated.raw(['read-tree', commit]);
+        const target = path.join(temp, 'files');
+        await fsp.mkdir(target);
+        await isolated.raw([
+          'checkout-index',
+          '--prefix=' + target.split(path.sep).join('/') + '/',
+          '--',
+          relative,
+        ]);
+        const bytes = await fsp.readFile(await safeVaultPath(path.join(target, relative)));
+        await this.verifySource(root, head);
+        const gate = new WriteGate(this.coordinator, {
+          onInstalled: (_, e, id) => this.recordDerived?.(absolute, e.expected, id),
+          onApplied: () => this.registerWrites(root, [{ path: relative, sha256: digest(bytes) }]),
+        });
+        await gate.apply(tx, [{ path: relative, bytes, base }]);
+        await this.commit(
+          root,
+          `${RESTORE_PREFIX} restore ${relative} from ${commit.slice(0, 8)}`,
+          new Map([[relative, digest(bytes)]]),
+          () => this.verifySource(root, head),
+        );
+        this.coordinator.ledger.update(root, (s) => {
+          s.pending = s.pending.filter(([file]) => file !== relative);
+        });
+      } finally {
+        await fsp.rm(temp, { recursive: true, force: true });
+      }
       this.lastCommitAt = Date.now();
       return this.notified({
         message: tCurrent('git.service.restoreSuccess', { path: relative }),
@@ -1313,10 +1389,8 @@ export class GitService {
     this.statusListener?.(status);
   }
 
-  private readonly batches = new Map<string, Map<string, string | null>>();
-
   registerWrites(root: string, writes: ReadonlyArray<{ path: string; sha256: string | null }>) {
-    const batch = this.batches.get(root) ?? new Map<string, string | null>();
+    const batch = new Map(this.coordinator.ledger.read(root).pending);
     for (const write of writes) {
       if (isVaultSyncGuardedPath(write.path)) continue;
       if (
@@ -1328,7 +1402,9 @@ export class GitService {
         throw new GitServiceError('INVALID_PATH', 'INVALID_PATH');
       batch.set(write.path, write.sha256);
     }
-    this.batches.set(root, batch);
+    this.coordinator.ledger.update(root, (s) => {
+      s.pending = [...batch];
+    });
   }
 
   private async verifyBatch(root: string, batch: Map<string, string | null>) {
@@ -1346,11 +1422,11 @@ export class GitService {
     root: string,
     message: string,
     derived?: Map<string, string | null>,
+    beforeCommit?: () => Promise<void>,
   ): Promise<void> {
     const automatic = derived !== undefined || message.startsWith(AUTO_PREFIX);
     const registeredOnly = automatic || message.startsWith(MANUAL_PREFIX);
-    const pending = derived ?? this.batches.get(root);
-    const batch = new Map(pending);
+    const batch = new Map(derived ?? this.coordinator.ledger.read(root).pending);
     if (automatic && !batch.size) return;
     await this.verifyBatch(root, batch);
     const git = this.git(root);
@@ -1481,14 +1557,19 @@ export class GitService {
         if (actual !== expected) throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
       }
       const consume = () => {
-        for (const [file, expected] of batch)
-          if (pending?.get(file) === expected) pending.delete(file);
+        if (!derived)
+          this.coordinator.ledger.update(root, (s) => {
+            s.pending = s.pending.filter(
+              ([file, expected]) => batch.get(file) !== expected || conflictsWithStaged(file),
+            );
+          });
       };
       if (committed.length === 0) {
         consume();
         return;
       }
       const tree = (await isolated.raw(['write-tree'])).trim();
+      await beforeCommit?.();
       await isolated.commit(message);
       if ((await git.raw(['rev-parse', 'HEAD^{tree}'])).trim() !== tree)
         throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
@@ -1862,8 +1943,21 @@ export class GitService {
     }
 
     const git = this.git(root);
-    const tracked = await git.raw(['ls-tree', '-r', '--name-only', commit, '--', normalized]);
-    if (!tracked.split(/\r?\n/).includes(normalized)) {
+    if (!/^[0-9a-f]{7,64}$/i.test(commit))
+      throw new GitServiceError('INVALID_COMMIT', 'INVALID_COMMIT');
+    const tracked = await git.raw([
+      '--literal-pathspecs',
+      'ls-tree',
+      '-r',
+      '-z',
+      commit,
+      '--',
+      normalized,
+    ]);
+    if (
+      !/^100(644|755) blob /.test(tracked) ||
+      tracked.slice(tracked.indexOf('\t') + 1) !== normalized + '\0'
+    ) {
       throw new GitServiceError(tCurrent('git.service.restoreNotInCommit'), 'INVALID_PATH');
     }
     return normalized;

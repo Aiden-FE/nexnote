@@ -1,7 +1,8 @@
 # 自动同步状态机与请求调度
 
 Stage: P4
-Status: blocked
+Status: in_progress
+Owner: Codex (2026-12-15)
 Blocked by: [应用写盘与派生写入事务](P3-writes.md)
 
 ## 代码范围

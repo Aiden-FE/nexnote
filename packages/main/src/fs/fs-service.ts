@@ -43,12 +43,14 @@ export class VaultFsService {
     private readonly getVaultRoot: () => string | null,
     private readonly appWrites: AppWriteTracker = new AppWriteTracker(),
     registry?: {
+      verifySource?: (root: string, source: string) => Promise<void>;
       registerWrites(root: string, writes: { path: string; sha256: string | null }[]): void;
     },
     readonly coordinator = new VaultCoordinator(),
     private readonly generation: () => number = () => 0,
   ) {
     this.writes = new WriteGate(coordinator, {
+      checkSource: registry?.verifySource?.bind(registry),
       onInstalled: (root, entry, id, parent) =>
         this.appWrites.record(path.join(root, entry.path), entry.expected, id, parent),
       onApplied: (root, entries) => {

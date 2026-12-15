@@ -1,3 +1,4 @@
+import { WriteLedger } from './write-ledger';
 import { randomUUID } from 'node:crypto';
 import { realpathSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +9,7 @@ export interface Transaction {
   operationId: string;
   parentOperationId?: string;
   kind: string;
+  ownerToken?: string;
   assertHeld: () => void;
 }
 type Operation = Omit<Transaction, 'assertHeld'>;
@@ -33,7 +35,11 @@ export class VaultCoordinator {
   private lanes = new Map<string, Lane>();
   private readonly observe: (event: Event) => void;
   private readonly timeoutMs: number;
-  constructor(options: { observe?: (event: Event) => void; timeoutMs?: number } = {}) {
+  readonly ledger: WriteLedger;
+  constructor(
+    options: { stateDir?: string; observe?: (event: Event) => void; timeoutMs?: number } = {},
+  ) {
+    this.ledger = new WriteLedger(options.stateDir);
     this.timeoutMs = options.timeoutMs ?? 120000;
     this.observe = options.observe ?? (() => {});
   }
@@ -127,7 +133,13 @@ export class VaultCoordinator {
   private async transaction<T>(op: Operation, work: (tx: Transaction) => Promise<T>) {
     let lease;
     try {
-      lease = acquireLease(op.root, { recovery: op.kind === 'recovery' });
+      const replay = op.kind === 'resume-write';
+      const plan = replay ? this.ledger.read(op.root).plan : undefined;
+      if (replay && !plan) throw new LeaseError('UNTRUSTED_JOURNAL');
+      lease = acquireLease(op.root, {
+        recovery: op.kind === 'recovery' || replay,
+        expectedOwner: plan?.owner,
+      });
     } catch (error) {
       this.observe({
         ...op,
@@ -151,9 +163,13 @@ export class VaultCoordinator {
     try {
       this.observe({ ...owned, stage: 'start' });
       try {
-        if (op.kind !== 'recovery' && existsSync(join(op.root, '.nexnote/sync-runtime/write.json')))
+        if (
+          op.kind !== 'recovery' &&
+          op.kind !== 'resume-write' &&
+          existsSync(join(op.root, '.nexnote/sync-runtime/write.json'))
+        )
           throw new LeaseError('WRITE_RECOVERY_REQUIRED');
-        const value = await work({ ...op, assertHeld });
+        const value = await work({ ...owned, assertHeld });
         assertHeld();
         success = true;
         return value;
@@ -163,7 +179,20 @@ export class VaultCoordinator {
       }
     } finally {
       clearTimeout(timer);
-      lease.release(!timedOut && recorded && (op.kind !== 'recovery' || success));
+      lease.release(
+        !timedOut && recorded && (!['recovery', 'resume-write'].includes(op.kind) || success),
+        () => {
+          if (
+            this.ledger.read(op.root).plan?.owner === lease.ownerToken &&
+            !existsSync(join(op.root, '.nexnote/sync-runtime/write.json')) &&
+            success
+          ) {
+            this.ledger.update(op.root, (state) => {
+              delete state.plan;
+            });
+          }
+        },
+      );
     }
   }
 }

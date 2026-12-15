@@ -108,10 +108,18 @@ async function installExclusive(source: string, target: string) {
   }
 }
 
+function planDigest(j: Journal) {
+  return createHash('sha256')
+    .update(JSON.stringify([j.operationId, j.parentOperationId, j.entries]))
+    .digest('hex');
+}
+
 export class WriteGate {
   constructor(
     private readonly coordinator: VaultCoordinator,
     private readonly hooks: {
+      source?: string;
+      checkSource?: (root: string, source: string) => Promise<void>;
       onPhase?: (event: Readonly<Journal>) => void;
       onInstalled?: (root: string, entry: Entry, id: string, parent?: string) => void;
       onApplied?: (root: string, entries: Entry[], operationId: string) => void;
@@ -181,16 +189,44 @@ export class WriteGate {
         });
       }
     }
+    tx.assertHeld();
+    this.coordinator.ledger.update(tx.root, (s) => {
+      s.plan = {
+        journal: JSON.stringify(journal),
+        digest: planDigest(journal),
+        owner: tx.ownerToken!,
+        kind: this.hooks.source ? 'derived' : tx.kind,
+        source: this.hooks.source,
+      };
+    });
     await this.store(tx, journal, 'prepared');
     await this.finish(tx, journal);
   }
 
   async resume(root: string) {
-    if (!(await load(root))) return;
-    return this.coordinator.run(root, 'recovery', async (tx) => {
-      const journal = await load(tx.root);
-      if (!journal) throw Error('NO_WRITE_JOURNAL');
-      await this.finish(tx, journal);
+    const plan = this.coordinator.ledger.read(root).plan;
+    const initial = (await load(root)) ?? (plan && (JSON.parse(plan.journal) as Journal));
+    if (!initial) return;
+    if (
+      !plan ||
+      plan.digest !== planDigest(initial) ||
+      (plan.kind !== 'save' &&
+        plan.kind !== 'restoreFile' &&
+        !(plan.kind === 'derived' && plan.source && this.hooks.checkSource))
+    )
+      throw Error('UNTRUSTED_JOURNAL');
+    return this.coordinator.run(root, 'resume-write', async (tx) => {
+      const journal = (await load(tx.root)) ?? (JSON.parse(plan.journal) as Journal);
+      if (
+        !journal ||
+        planDigest(journal) !== plan.digest ||
+        this.coordinator.ledger.read(tx.root).plan?.digest !== plan.digest
+      )
+        throw Error('UNTRUSTED_JOURNAL');
+      this.coordinator.ledger.update(tx.root, (state) => {
+        state.plan = { ...plan, owner: tx.ownerToken! };
+      });
+      await this.finish(tx, journal, plan.source);
     });
   }
 
@@ -204,7 +240,7 @@ export class WriteGate {
     this.hooks.onPhase?.({ ...journal });
   }
 
-  private async finish(tx: Transaction, journal: Journal) {
+  private async finish(tx: Transaction, journal: Journal, source = this.hooks.source) {
     const dir = runtimeDirectory(tx.root);
     const prefix = join(dir, journal.operationId + '-');
     try {
@@ -223,9 +259,10 @@ export class WriteGate {
         }
         const temp = prefix + i + '.new';
         const original = prefix + i + '.old';
+        const saved = await fingerprint(await safeVaultPath(original));
+        if (saved !== null && saved !== entry.base) throw Error('BACKUP_DRIFT');
         const current = await fingerprint(target);
         if (current !== entry.expected) {
-          const saved = await fingerprint(original);
           if (current !== entry.base && !(current === null && saved === entry.base))
             throw Error('WRITE_DRIFT');
           if (
@@ -246,6 +283,7 @@ export class WriteGate {
                   throw error;
               });
           }
+          if (source) await this.hooks.checkSource!(tx.root, source);
           tx.assertHeld();
           if (current !== null) {
             if (saved !== null) throw Error('WRITE_DRIFT');
@@ -274,7 +312,9 @@ export class WriteGate {
         journal.completed++;
         await this.store(tx, journal, 'applying');
       }
-      for (const entry of journal.entries) {
+      for (const [i, entry] of journal.entries.entries()) {
+        const backup = await fingerprint(await safeVaultPath(prefix + i + '.old'));
+        if (backup !== null && backup !== entry.base) throw Error('BACKUP_DRIFT');
         if (entry.directory) {
           if (
             (await directoryExists(await location(tx.root, entry.path))) !==
@@ -287,16 +327,23 @@ export class WriteGate {
           throw Error('WRITE_DRIFT');
       }
       await this.store(tx, journal, 'applied');
-      this.hooks.onApplied?.(
-        tx.root,
-        journal.entries.filter((e) => !e.directory),
-        journal.operationId,
-      );
+      if (source) {
+        await this.hooks.checkSource!(tx.root, source);
+        this.coordinator.ledger.update(tx.root, (state) => {
+          state.derived = { source, entries: journal.entries.map((e) => [e.path, e.expected]) };
+        });
+      } else
+        this.hooks.onApplied?.(
+          tx.root,
+          journal.entries.filter((e) => !e.directory),
+          journal.operationId,
+        );
     } catch (error) {
       await this.store(tx, journal, 'failed');
       throw error;
     }
     await fs.unlink(join(dir, 'write.json'));
+
     for (const i of journal.entries.keys()) {
       for (const suffix of ['.new', '.old', '.install'])
         await fs.rm(prefix + i + suffix, { force: true });

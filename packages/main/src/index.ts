@@ -82,7 +82,9 @@ async function bootstrap(): Promise<void> {
   const vaultSession = new VaultSession({
     appStore,
     windows,
+    resumeWrites: async (root: string): Promise<void> => fs.writes.resume(root),
     coordinator: new VaultCoordinator({
+      stateDir: join(app.getPath('userData'), 'sync'),
       observe({ root, ...event }) {
         const vaultKey = createHash('sha256').update(root).digest('hex');
         const dir = join(app.getPath('userData'), 'sync', vaultKey);

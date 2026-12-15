@@ -65,7 +65,7 @@ function ownerAt(file: string): Owner | undefined {
 // Do not unlink or replace the lock file, even if a former PID looks stale.
 export function acquireLease(
   root: string,
-  options: { recovery?: boolean; heartbeatMs?: number } = {},
+  options: { expectedOwner?: string; recovery?: boolean; heartbeatMs?: number } = {},
 ) {
   const dir = runtimeDirectory(root);
   const file = join(dir, 'lease.json');
@@ -86,6 +86,12 @@ export function acquireLease(
       throw new LeaseError('UNSAFE_RUNTIME_PATH');
     const identity = statSync(lock, { bigint: true });
     const previous = ownerAt(file);
+    if (
+      options.expectedOwner &&
+      previous?.state === 'held' &&
+      previous.ownerToken !== options.expectedOwner
+    )
+      throw new LeaseError('INTERRUPTED_OPERATION', previous);
     if (previous?.state === 'held' && !options.recovery)
       throw new LeaseError('INTERRUPTED_OPERATION', previous);
     const ownerToken = randomUUID();
@@ -132,11 +138,14 @@ export function acquireLease(
       ownerToken,
       previous,
       assertHeld,
-      release(verified = true) {
+      release(verified = true, afterRelease?: () => void) {
         clearInterval(timer);
         try {
           assertHeld();
-          if (verified) publish('released');
+          if (verified) {
+            publish('released');
+            afterRelease?.();
+          }
         } finally {
           db.close();
         }

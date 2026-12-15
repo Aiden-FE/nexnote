@@ -19,6 +19,7 @@ export class VaultSession {
       appStore: AppStore;
       windows: WindowManager;
       coordinator?: VaultCoordinator;
+      resumeWrites?: (root: string) => Promise<void>;
       flushEditors?: () => Promise<void>;
       freezeInput?: () => () => void;
       /** vault 变化回调（DEV-003 文件监视等外部联动；open 时先完成初始化再提交 session） */
@@ -38,6 +39,7 @@ export class VaultSession {
       if (!previous) return change();
       const resume = this.deps.freezeInput?.();
       try {
+        await this.deps.resumeWrites?.(previous.root);
         await this.deps.flushEditors?.();
         return await this.coordinator.drain(previous.root, change);
       } finally {
@@ -65,6 +67,7 @@ export class VaultSession {
   ): Promise<VaultInfo> {
     return this.transition(async () => {
       const safe = await validateVaultRoot(root);
+      if (safe !== this.currentVault?.root) await this.deps.resumeWrites?.(safe);
       const bind = () => this.bind(safe, beforeCommit);
       return safe === this.currentVault?.root
         ? bind()
