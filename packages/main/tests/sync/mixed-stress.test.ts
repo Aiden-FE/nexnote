@@ -1,6 +1,6 @@
 import { it, expect, vi } from 'vitest';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { SyncEngine } from '../../src/git/sync-engine';
 import { GitAdapter } from '../../src/git/git-adapter';
 import { VaultFsService } from '../../src/fs/fs-service';
@@ -24,14 +24,14 @@ it(
       const coordinator = new VaultCoordinator({
         observe({ root, ownerToken: _owner, ...op }) {
           if (op.stage === 'start') {
-            if (active || root !== current) failures.push(op.operationId);
+            if (active || root !== realpathSync.native(current)) failures.push(op.operationId);
             active = op.operationId;
           }
           if (op.stage === 'finish') {
             if (active !== op.operationId) failures.push(op.operationId);
             active = undefined;
           }
-          record(op.stage, { ...op, device: root === a ? 'A' : 'B' });
+          record(op.stage, { ...op, device: root === realpathSync.native(a) ? 'A' : 'B' });
         },
       });
       const engine = new SyncEngine({ coordinator, useSystemGit: true, minCommitIntervalMs: 0 });

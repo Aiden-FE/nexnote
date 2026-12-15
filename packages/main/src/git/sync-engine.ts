@@ -1,4 +1,5 @@
 import { proveTemplate, repairTemplate } from './template-recovery';
+import { vaultIdentity } from '../sync/vault-identity';
 import type { SyncDiagnostics } from '../sync/diagnostics';
 import {
   deviceFiles,
@@ -388,6 +389,7 @@ export class SyncEngine {
   }
 
   setRoot(root: string | null): void {
+    if (root) root = vaultIdentity(root);
     if (this.root !== root) {
       this.generation++;
       this.cachedStatus = undefined;
@@ -564,8 +566,9 @@ export class SyncEngine {
   }
 
   async initialize(root: string, tx?: Transaction): Promise<GitOperationResult> {
-    const safe = await safeVaultPath(root);
+    const safe = await fsp.realpath(await safeVaultPath(root));
     if (!tx) return this.coordinator.run(safe, 'initialize', (ctx) => this.initialize(safe, ctx));
+    if (tx.root !== safe) throw Error('STALE_VAULT');
     tx.assertHeld();
     const git = this.git(safe);
     if (!(await this.isRepository(safe))) await git.init();
@@ -2449,7 +2452,7 @@ export class SyncEngine {
     register = false,
     beforeRules?: (hash: string) => void,
   ): Promise<void> {
-    const safe = await safeVaultPath(root);
+    const safe = await fsp.realpath(await safeVaultPath(root));
     const filename = path.join(safe, '.gitignore');
     if (!tx)
       return this.coordinator.run(safe, 'initialize', (ctx) =>
@@ -2553,6 +2556,7 @@ export class SyncEngine {
     tx?: Transaction,
     updateRules?: () => Promise<string>,
   ): Promise<number> {
+    root = await fsp.realpath(await safeVaultPath(root));
     if (!tx)
       return this.coordinator.run(root, 'save', (ctx) => this.untrackBinaryDocuments(root, ctx));
     if (tx.root !== root) throw Error('STALE_VAULT');

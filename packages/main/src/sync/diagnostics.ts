@@ -1,3 +1,4 @@
+import { vaultIdentity } from './vault-identity';
 import Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -52,7 +53,7 @@ export class SyncDiagnostics {
     private readonly afterOrdinaryRotation?: () => void,
   ) {}
   private withDb<T>(root: string, run: (db: Database.Database) => T): T {
-    const dir = join(this.dir, hash(root));
+    const dir = join(this.dir, hash(vaultIdentity(root)));
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const db = new Database(join(dir, 'diagnostics.sqlite'));
     try {

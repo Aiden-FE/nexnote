@@ -26,6 +26,9 @@ jobs:
         with: { node-version: 22.20.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: node scripts/prepare-native-bindings.mjs --node
+      - name: Check trusted OS aliases and reject other symlinks
+        if: matrix.suite == 'desktop'
+        run: pnpm exec vitest run packages/main/tests/sync/vault-identity.test.ts
       - name: Run isolated Git experiments
         env:
           NEXNOTE_STRESS_ROUNDS: '100'
@@ -45,8 +48,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, ubuntu-24.04]
+        seed: [20261215, 20261216, 20261217, 20261218, 20261219, 20261220, 20261221, 20261222, 20261223, 20261224]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 240
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
@@ -58,14 +62,14 @@ jobs:
       - run: node scripts/prepare-native-bindings.mjs --node
       - name: Run mixed fault sequences
         env:
-          NEXNOTE_MIXED_BURSTS: '1000'
-          NEXNOTE_SYNC_SEED: '20261215'
+          NEXNOTE_MIXED_BURSTS: '100'
+          NEXNOTE_SYNC_SEED: ${{ matrix.seed }}
           NEXNOTE_SYNC_EVIDENCE: ${{ runner.temp }}/sync-events
         run: pnpm exec vitest run packages/main/tests/sync/mixed-stress.test.ts
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: mixed-${{ matrix.os }}-${{ github.sha }}
+          name: mixed-${{ matrix.os }}-${{ matrix.seed }}-${{ github.sha }}
           path: ${{ runner.temp }}/sync-events/*.jsonl
           if-no-files-found: error
   smoke:
@@ -107,6 +111,11 @@ jobs:
       - run: node scripts/audit-sync-engine.mjs
       - run: node --test scripts/sync-release-gate.test.mjs
       - run: node scripts/run-builder.mjs ${{ matrix.args }} --dir --publish never
+      - name: Configure Chromium sandbox on the isolated Linux runner
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root:root release/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 release/linux-unpacked/chrome-sandbox
       - name: Exercise packaged app
         shell: pwsh
         env:

@@ -1,5 +1,11 @@
+import { basename, dirname, join } from 'node:path';
+import { vaultIdentity } from '../sync/vault-identity';
 import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync } from 'node:fs';
+// Resolve the parent only. A delete can be observed after the file disappears.
+function writeKey(file: string) {
+  return join(vaultIdentity(dirname(file)), basename(file));
+}
 /**
  * 应用写入登记（origin 追踪的根源修复，DEV-020 冲突误判）：
  *
@@ -34,6 +40,7 @@ export class AppWriteTracker {
     operationId?: string,
     parentOperationId?: string,
   ): void {
+    absPath = writeKey(absPath);
     const now = this.now();
     this.pruneExpired(now);
     // 先删后插：重复登记刷新插入序（最新写入排在最后）
@@ -48,6 +55,11 @@ export class AppWriteTracker {
 
   /** 该绝对路径是否在 TTL 内由应用写入过。 */
   isRecent(absPath: string): boolean {
+    try {
+      absPath = writeKey(absPath);
+    } catch {
+      return false;
+    }
     const recordedAt = this.recent.get(absPath);
     if (recordedAt === undefined) return false;
     if (this.now() - recordedAt.at > this.ttlMs) {
@@ -67,6 +79,11 @@ export class AppWriteTracker {
   }
 
   async matches(absPath: string) {
+    try {
+      absPath = writeKey(absPath);
+    } catch {
+      return false;
+    }
     const entry = this.recent.get(absPath);
     if (!entry || this.now() - entry.at > this.ttlMs || entry.expected === undefined) return false;
     const hash = createHash('sha256');

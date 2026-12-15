@@ -1,3 +1,4 @@
+import { vaultIdentity } from '../sync/vault-identity';
 import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import * as path from 'node:path';
@@ -165,6 +166,7 @@ export class LinkIndexService {
     return this.root;
   }
   setRoot(root: string | null): void {
+    if (root) root = vaultIdentity(root);
     if (this.root === root) return;
     const prevRoot = this.root;
     const prevStatus = this._status;

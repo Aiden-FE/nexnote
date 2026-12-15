@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it, expect } from 'vitest';
@@ -58,11 +59,11 @@ it('E7: a failed editor save blocks both switching and exit, leaving the origina
     await session.open(a);
     await expect(session.open(b)).rejects.toThrow('unsaved');
     await expect(session.prepareExit()).rejects.toThrow('unsaved');
-    expect(session.getCurrent()?.root).toBe(a);
+    expect(session.getCurrent()?.root).toBe(realpathSync.native(a));
     record('blocked', { generation: session.generation, device: 'a' });
     safe = true;
     await session.open(b);
-    expect(session.getCurrent()?.root).toBe(b);
+    expect(session.getCurrent()?.root).toBe(realpathSync.native(b));
     record('switched', { generation: session.generation, device: 'b' });
     expect(session.generation).toBe(2);
   });

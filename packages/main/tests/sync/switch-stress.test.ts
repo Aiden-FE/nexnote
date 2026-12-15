@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, realpathSync } from 'node:fs';
 import { SyncEngine } from '../../src/git/sync-engine';
 import { GitAdapter } from '../../src/git/git-adapter';
 import { VaultCoordinator } from '../../src/sync/coordinator';
@@ -18,9 +18,9 @@ it(
       const steps: string[] = [];
       const queue = new VaultCoordinator({
         observe({ root: target, ownerToken: _owner, ...op }) {
-          record(op.stage, { ...op, device: target === a ? 'A' : 'B' });
+          record(op.stage, { ...op, device: target === realpathSync.native(a) ? 'A' : 'B' });
           if (op.stage === 'start') {
-            if (active || target !== root) failures.push(op.operationId);
+            if (active || target !== realpathSync.native(root)) failures.push(op.operationId);
             active = op.operationId;
             steps.push(op.kind);
           }

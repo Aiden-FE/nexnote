@@ -1,4 +1,5 @@
 import type { ScheduleState } from './scheduler';
+import { vaultIdentity } from './vault-identity';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -64,6 +65,9 @@ export class WriteLedger {
     return join(this.dir!, key, this.name);
   }
   read(root: string): State {
+    return this.readState(vaultIdentity(root));
+  }
+  private readState(root: string): State {
     const empty: State = { version: 1, pending: [] };
     if (!this.dir) return structuredClone(this.memory.get(root) ?? empty);
     try {
@@ -76,7 +80,8 @@ export class WriteLedger {
     }
   }
   update(root: string, change: (state: State) => void) {
-    const state = this.read(root);
+    root = vaultIdentity(root);
+    const state = this.readState(root);
     change(state);
     if (!this.dir) {
       this.memory.set(root, state);

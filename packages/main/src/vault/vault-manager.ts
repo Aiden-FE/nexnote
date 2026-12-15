@@ -80,7 +80,7 @@ export async function validateVaultRoot(root: string): Promise<string> {
       'NOT_DIRECTORY',
     );
   }
-  return safe;
+  return fsp.realpath(safe);
 }
 
 export function vaultInfoFor(root: string): VaultInfo {
