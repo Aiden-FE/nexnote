@@ -110,7 +110,7 @@ export function GlobalGraphView() {
       </div>
       <div
         ref={container}
-        className="relative min-h-0 flex-1 [&_.react-flow__viewport]:will-change-transform"
+        className="relative min-h-0 flex-1 [&_.react-flow__viewport]:will-change-transform [&_.react-flow__viewport:has(canvas[data-graph-edges])_.react-flow__node]:pointer-events-none!"
       >
         <ReactFlow
           nodes={nodes}

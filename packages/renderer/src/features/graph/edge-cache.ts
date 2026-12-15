@@ -1,6 +1,6 @@
 // While zooming, rasterize the already laid-out Béziers once. The canvas is
 // in graph coordinates, so React Flow transforms it together with the nodes.
-// Keep the SVGs for hit testing and restore vector paint at the end of the gesture.
+// Restore vector paint and hit testing together when the gesture ends.
 export function cacheEdges(container: HTMLElement, count: number): (() => void) | undefined {
   if (count < 500) return;
   const layer = container.querySelector<HTMLElement>('.react-flow__edges');
@@ -66,10 +66,10 @@ export function cacheEdges(container: HTMLElement, count: number): (() => void) 
   canvas.setAttribute('aria-hidden', 'true');
   canvas.dataset.graphEdges = String(segments.length);
   layer.before(canvas);
-  const previous = layer.style.opacity;
-  layer.style.opacity = '0';
+  const previous = layer.style.display;
+  layer.style.display = 'none';
   return () => {
-    layer.style.opacity = previous;
+    layer.style.display = previous;
     canvas.remove();
   };
 }

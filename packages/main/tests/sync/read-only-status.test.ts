@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { SyncDiagnostics } from '../../src/sync/diagnostics';
 import { join, dirname } from 'node:path';
-import { readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { promises as fs, readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { SyncEngine } from '../../src/git/sync-engine';
 import { scenario, digest } from './git-lab';
 
@@ -77,3 +77,32 @@ it('a debounced save cannot advance HEAD under another process index lock', asyn
     expect(git(a, 'show', 'HEAD:doc.md')).toBe('pending edit');
   });
 });
+
+it('verifies and aligns the journal after a late index lock, never publishing twice', async () => {
+  await scenario('late-index-lock', async ({ a, git }) => {
+    const engine = new SyncEngine({ useSystemGit: true });
+    engine.setRoot(a);
+    const bytes = Buffer.from('late lock');
+    writeFileSync(join(a, 'doc.md'), bytes);
+    engine.registerWrites(a, [{ path: 'doc.md', sha256: digest(bytes) }]);
+    const lock = join(a, '.git/index.lock');
+    const open = fs.open;
+    const override = vi.spyOn(fs, 'open').mockImplementation(async (file, ...args) => {
+      if (file === lock) writeFileSync(lock, 'held', { flag: 'wx' });
+      return open(file, ...args);
+    });
+    try {
+      await expect(engine.commitAuto()).rejects.toMatchObject({ code: 'LOCK_BLOCKED' });
+    } finally {
+      override.mockRestore();
+    }
+    const head = git(a, 'rev-parse', 'HEAD');
+    expect(git(a, 'show', 'HEAD:doc.md')).toBe('late lock');
+    expect(readFileSync(lock, 'utf8')).toBe('held');
+    unlinkSync(lock);
+    await engine.sync({ strategy: 'rebase' });
+    expect(git(a, 'rev-parse', 'HEAD')).toBe(head);
+    expect(git(a, 'rev-parse', 'origin/main')).toBe(head);
+    expect(git(a, 'status', '--porcelain')).toBe('');
+  });
+}, 30000);

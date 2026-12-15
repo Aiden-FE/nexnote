@@ -2631,7 +2631,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
         await waitFor(() => {
           const edges = viewport?.querySelector<HTMLElement>('.react-flow__edges');
           return !!edges && !viewport?.querySelector('canvas[data-graph-edges]') &&
-            getComputedStyle(edges).opacity === '1' &&
+            getComputedStyle(edges).opacity === '1' && getComputedStyle(edges).display !== 'none' &&
             edges.querySelectorAll('.react-flow__edge-path').length >= (graphSeed.links ?? 2000);
         }),
       );

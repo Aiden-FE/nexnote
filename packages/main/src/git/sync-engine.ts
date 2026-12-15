@@ -1694,7 +1694,8 @@ export class SyncEngine {
     const root = this.requireRoot();
     // An external writer can take index.lock between isolated commit and
     // alignment. Recover only the recorded HEAD/tree/index before retrying.
-    if (this.coordinator.ledger.read(root).commit) await this.resumeCommit(root);
+    if (!this.coordinator.queueStats(root).writerActive && this.coordinator.ledger.read(root).commit)
+      await this.resumeCommit(root);
     if (this.requireRoot() !== root) throw new TargetError('TARGET_DRIFT');
     const result = await this.coordinator.run(
       root,
