@@ -53,6 +53,7 @@ export class SyncDiagnostics {
      incidentId TEXT PRIMARY KEY, kind TEXT, pathHash TEXT, fingerprint TEXT, code TEXT, phase TEXT, resolved INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS active ON incidents(fingerprint) WHERE resolved IS NULL;
+    CREATE TABLE IF NOT EXISTS failed_repairs(fingerprint TEXT PRIMARY KEY, action TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at INTEGER, incident TEXT, body TEXT);
     CREATE INDEX IF NOT EXISTS linked ON events(incident,id);`);
       return run(db);
@@ -110,6 +111,43 @@ export class SyncDiagnostics {
               id,
             );
           return id;
+        })
+        .immediate(),
+    );
+  }
+  repair(
+    root: string,
+    action: string,
+    snapshot: string,
+    stage: 'started' | 'failed' | 'completed' | 'transient',
+    operationId: string,
+  ) {
+    const fingerprint = hash(JSON.stringify([action, snapshot]));
+    this.withDb(root, (db) =>
+      db
+        .transaction(() => {
+          const phase =
+            stage === 'started' ? 'resolving' : stage === 'failed' ? 'blocked' : 'awaiting-action';
+          if (
+            stage === 'started' &&
+            db.prepare('SELECT 1 FROM failed_repairs WHERE fingerprint=?').get(fingerprint)
+          )
+            throw Object.assign(new Error('REPAIR_ALREADY_FAILED'), {
+              code: 'REPAIR_ALREADY_FAILED',
+            });
+          if (stage === 'failed')
+            db.prepare('INSERT OR IGNORE INTO failed_repairs VALUES(?,?)').run(fingerprint, action);
+          const active = db
+            .prepare(
+              "SELECT incidentId FROM incidents WHERE kind='git-integration' AND resolved IS NULL",
+            )
+            .all() as { incidentId: string }[];
+          const event = { phase, action, fingerprint, operationId, stage };
+          if (!active.length) this.append(db, event);
+          for (const { incidentId } of active) {
+            db.prepare('UPDATE incidents SET phase=? WHERE incidentId=?').run(phase, incidentId);
+            this.append(db, event, incidentId);
+          }
         })
         .immediate(),
     );

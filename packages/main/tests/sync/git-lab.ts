@@ -85,15 +85,23 @@ function createLab(
   function snapshot(stage: string, root = a) {
     const content = (path: string) =>
       existsSync(join(root, path)) ? digest(readFileSync(join(root, path))) : null;
+    const rebase = ['rebase-merge', 'rebase-apply']
+      .map((dir) => join(root, '.git', dir, 'head-name'))
+      .find((file) => existsSync(file));
+    const upstreamSpec = rebase
+      ? readFileSync(rebase, 'utf8')
+          .trim()
+          .replace(/^refs\/heads\//, '') + '@{u}'
+      : '@{u}';
     const state = {
       device: root === a ? 'a' : 'b',
       head: git(root, 'rev-parse', 'HEAD'),
-      branch: git(root, 'symbolic-ref', 'HEAD'),
-      tracking: git(root, 'rev-parse', '--symbolic-full-name', '@{u}'),
-      upstream: git(root, 'rev-parse', '@{u}'),
+      branch: rebase ? 'DETACHED' : git(root, 'symbolic-ref', 'HEAD'),
+      tracking: git(root, 'rev-parse', '--symbolic-full-name', upstreamSpec),
+      upstream: git(root, 'rev-parse', upstreamSpec),
       remote: git(remote, 'rev-parse', 'HEAD'),
       refs: git(remote, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'),
-      counts: git(root, 'rev-list', '--left-right', '--count', 'HEAD...@{u}'),
+      counts: git(root, 'rev-list', '--left-right', '--count', 'HEAD...' + upstreamSpec),
       status: git(root, '--no-optional-locks', 'status', '--porcelain=v1', '-z'),
       unmerged: git(root, 'ls-files', '-u'),
       index: digest(git(root, 'ls-files', '-s', '-z')),

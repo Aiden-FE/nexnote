@@ -100,16 +100,7 @@ export class GitAdapter {
     return { head, upstream, ahead, behind };
   }
 
-  async fastForward(target: SyncTarget, head: string, upstream: string, removed: string[] = []) {
-    await this.check(target);
-    const changes = (await this.raw('status', '--porcelain=v1', '-z')).split('\0').filter(Boolean);
-    if (changes.some((line) => !removed.some((path) => line === ' D ' + path)))
-      throw new TargetError('WORKTREE_DIRTY');
-    if (
-      (await this.raw('rev-parse', 'HEAD')) !== head ||
-      (await this.raw('rev-parse', target.tracking)) !== upstream
-    )
-      throw new TargetError('TARGET_DRIFT');
+  private async checkRemoteTree(upstream: string) {
     const guarded = await this.raw(
       'ls-tree',
       '-r',
@@ -121,6 +112,81 @@ export class GitAdapter {
     );
     if (guarded.split('\0').some((file) => file && !file.startsWith('.nexnote/metadata/')))
       throw new TargetError('MIGRATION_REMOTE_CONFIG');
+  }
+  async integrate(target: SyncTarget, mode: 'merge' | 'rebase', head: string, upstream: string) {
+    const current = await this.fetch(target);
+    if (current.head !== head || current.upstream !== upstream || !current.ahead || !current.behind)
+      throw new TargetError('TARGET_DRIFT');
+    await this.checkRemoteTree(upstream);
+    const ignored = (
+      await this.raw('ls-files', '--others', '--ignored', '--exclude-standard', '-z')
+    )
+      .split('\0')
+      .filter(Boolean);
+    if (ignored.length) {
+      const incoming = (await this.raw('ls-tree', '-r', '--name-only', '-z', upstream))
+        .split('\0')
+        .filter(Boolean);
+      const normalize = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+      const ignoredPaths = new Set(ignored.map(normalize));
+      const ignoredDirs = new Set<string>();
+      for (const file of ignoredPaths) {
+        let slash = file.indexOf('/');
+        while (slash !== -1) {
+          ignoredDirs.add(file.slice(0, slash));
+          slash = file.indexOf('/', slash + 1);
+        }
+      }
+      for (const path of incoming.map(normalize)) {
+        let parent = path;
+        while (parent.includes('/')) {
+          parent = parent.slice(0, parent.lastIndexOf('/'));
+          if (ignoredPaths.has(parent)) throw new TargetError('IGNORED_FILE_AT_RISK');
+        }
+        if (ignoredDirs.has(path) || ignoredPaths.has(path))
+          throw new TargetError('IGNORED_FILE_AT_RISK');
+      }
+    }
+    const ref = 'refs/nexnote/recovery/' + this.tx.operationId;
+    await this.raw('update-ref', ref, head, '0'.repeat(head.length));
+    await this.check(target);
+    if (
+      (await this.raw('status', '--porcelain=v1', '-z')) ||
+      (await this.raw('rev-parse', 'HEAD')) !== head ||
+      (await this.raw('rev-parse', target.tracking)) !== upstream
+    )
+      throw new TargetError('TARGET_DRIFT');
+    const options = ['-c', 'rerere.enabled=false', '-c', 'rerere.autoupdate=false'];
+    if (mode === 'merge')
+      await this.raw(
+        ...options,
+        'merge',
+        '--no-edit',
+        '--no-autostash',
+        '--no-overwrite-ignore',
+        upstream,
+      );
+    else await this.raw(...options, 'rebase', '--no-autostash', '--no-update-refs', upstream);
+    await this.check(target);
+    await this.raw('merge-base', '--is-ancestor', upstream, 'HEAD');
+    if (mode === 'merge') await this.raw('merge-base', '--is-ancestor', head, 'HEAD');
+    if (
+      (await this.raw('ls-files', '-u', '-z')) ||
+      (await this.raw('status', '--porcelain=v1', '-z'))
+    )
+      throw new TargetError('INTEGRATION_UNVERIFIED');
+  }
+  async fastForward(target: SyncTarget, head: string, upstream: string, removed: string[] = []) {
+    await this.check(target);
+    const changes = (await this.raw('status', '--porcelain=v1', '-z')).split('\0').filter(Boolean);
+    if (changes.some((line) => !removed.some((path) => line === ' D ' + path)))
+      throw new TargetError('WORKTREE_DIRTY');
+    if (
+      (await this.raw('rev-parse', 'HEAD')) !== head ||
+      (await this.raw('rev-parse', target.tracking)) !== upstream
+    )
+      throw new TargetError('TARGET_DRIFT');
+    await this.checkRemoteTree(upstream);
     await this.raw('merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', upstream);
     await this.check(target);
     if ((await this.raw('rev-parse', 'HEAD')) !== upstream)

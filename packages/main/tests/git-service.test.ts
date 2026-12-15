@@ -1493,7 +1493,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
   });
 
   // DEV-090：应用自有文件（.gitignore）冲突应被自动收敛并让 rebase 走完，而不是中止。
-  it('resolveConflictAndContinue 规范化 .gitignore 冲突并完成 rebase', async () => {
+  it('resolveConflictAndContinue 拒绝推测用户规则的顺序，保留冲突现场', async () => {
     await service.initialize(root);
     configureTestIdentity(root);
     const branch = execFileSync(gitBinary(), ['branch', '--show-current'], { cwd: root })
@@ -1541,19 +1541,13 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     const gitignore = await fsp.readFile(path.join(root, '.gitignore'), 'utf8');
     expect(gitignore).toContain('<<<<<<<');
 
-    const result = await service.resolveConflictAndContinue();
-    expect(result.message).toContain('完成 rebase');
-    expect((await service.status()).rebaseInProgress).toBe(false);
-    const resolved = await fsp.readFile(path.join(root, '.gitignore'), 'utf8');
-    // 冲突标记被清除，模板只出现一次，两侧用户规则都被保留
-    expect(resolved).not.toContain('<<<<<<<');
-    expect(resolved.match(/^\.nexnote\/\*$/gm)?.length).toBe(1);
-    expect(resolved.match(/^!\.nexnote\/metadata\/$/gm)?.length).toBe(1);
-    expect(resolved).toContain('my-notes-cache/');
-    expect(resolved).toContain('my-build-output/');
-    // 本地笔记提交仍然存在（没有被 abort 撤回）
-    expect(git('log', '--oneline').toString()).toContain('local note');
-    expect(await fsp.readFile(path.join(root, 'note.md'), 'utf8')).toBe('local note\n');
+    const stages = git('ls-files', '-u');
+    await expect(service.resolveConflictAndContinue()).rejects.toMatchObject({
+      code: 'CONFLICT_NOT_SELF_RESOLVABLE',
+    });
+    expect(git('ls-files', '-u')).toEqual(stages);
+    expect(await fsp.readFile(path.join(root, '.gitignore'), 'utf8')).toBe(gitignore);
+    expect(git('show', 'ORIG_HEAD:note.md').toString()).toBe('local note\n');
   });
 
   it('resolveConflictAndContinue 遇到用户笔记冲突时拒绝并保留现场', async () => {

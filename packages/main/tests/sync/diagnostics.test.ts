@@ -69,3 +69,22 @@ it('E12: resolving one file cannot unlock a second incident, verified choices re
     expect(diag.open(a)).toHaveLength(0);
   });
 }, 30000);
+
+it('suppresses repeated failed repairs across restarts until evidence changes', async () => {
+  await scenario('failed-repair', async ({ a }) => {
+    const dir = join(dirname(a), 'profile');
+    const diag = new SyncDiagnostics(dir);
+    const id = diag.detect(a, 'git-integration', 'HEAD', 'UNMERGED_INDEX', 'snapshot');
+    diag.repair(a, 'preserve-local-and-abort', 'first', 'started', 'one');
+    diag.repair(a, 'preserve-local-and-abort', 'first', 'failed', 'one');
+    const reopened = new SyncDiagnostics(dir);
+    expect(() => reopened.repair(a, 'preserve-local-and-abort', 'first', 'started', 'two')).toThrow(
+      'REPAIR_ALREADY_FAILED',
+    );
+    reopened.repair(a, 'preserve-local-and-abort', 'second', 'started', 'three');
+    expect(reopened.open(a).find((i) => i.incidentId === id)?.phase).toBe('resolving');
+    reopened.resolve(a, id, 'verified');
+    expect(reopened.preview(a)).toContain('blocked');
+    expect(reopened.preview(a)).not.toContain('first');
+  });
+});

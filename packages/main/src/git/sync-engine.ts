@@ -1,3 +1,4 @@
+import { proveTemplate, repairTemplate } from './template-recovery';
 import type { SyncDiagnostics } from '../sync/diagnostics';
 import {
   deviceFiles,
@@ -49,9 +50,7 @@ const VERSIONED_NEXNOTE_FILES: readonly string[] = [];
 const OS_METADATA_FILES = ['.DS_Store', 'Thumbs.db', 'desktop.ini'] as const;
 
 /**
- * DEV-090：允许自动解决冲突的应用自有文件白名单。这些文件内容由应用生成，
- * 冲突只可能是模板代数差异（见 `writeDefaultGitignore`），规范化即可无损收敛。
- * 用户笔记、二进制文档等任何其它文件都不在此列——它们必须人工处理。
+ * 候选文件仍需校验所有冲突阶段和 Git 生成的工作树内容。
  */
 export const SELF_RESOLVABLE_CONFLICT_FILES: readonly string[] = ['.gitignore'];
 const VERSIONED_NEXNOTE_PATHS = VERSIONED_NEXNOTE_FILES.map((file) => `.nexnote/${file}`);
@@ -601,9 +600,136 @@ export class SyncEngine {
   }
 
   runDoctor<T>(root: string, action: (tx: Transaction) => Promise<T>): Promise<T> {
-    return this.coordinator.run(root, 'doctor', action);
+    return this.coordinator.run(root, 'doctor', async (tx) => {
+      const result = await action(tx);
+      await this.verifyGitIncidents(tx, true);
+      return result;
+    });
   }
 
+  async attemptRepair<T>(
+    tx: Transaction,
+    action: string,
+    snapshot: string,
+    execute: () => Promise<T>,
+  ) {
+    const record = (stage: 'started' | 'failed' | 'completed' | 'transient') =>
+      this.diagnostics?.repair(tx.root, action, snapshot, stage, tx.operationId);
+    tx.assertHeld();
+    record('started');
+    try {
+      const result = await execute();
+      tx.assertHeld();
+      record('completed');
+      return result;
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? '';
+      record(
+        [
+          'NETWORK_ERROR',
+          'AUTH_FAILED',
+          'LOCK_BLOCKED',
+          'TARGET_DRIFT',
+          'REMOTE_MERGE_CONFLICT',
+          'OPERATION_TIMEOUT',
+        ].includes(code)
+          ? 'transient'
+          : 'failed',
+      );
+      throw error;
+    }
+  }
+  async integrate(tx: Transaction, mode: 'merge' | 'rebase', head: string, upstream: string) {
+    const { root } = tx;
+    if (tx.kind !== 'doctor' || root !== this.requireRoot()) throw Error('WRONG_TRANSACTION');
+    tx.assertHeld();
+    this.assertEditorSafety(root);
+    const git = this.git(root);
+    if ((await this.isRebaseOrMergeInProgress(root)) || (await git.raw(['ls-files', '-u', '-z'])))
+      throw new TargetError('OPERATION_IN_PROGRESS');
+    const adapter = new GitAdapter(git, tx);
+    const target = await adapter.bind();
+    try {
+      await adapter.integrate(target, mode, head, upstream);
+    } catch (error) {
+      tx.assertHeld();
+      const unmerged = await git.raw(['ls-files', '-u', '-z']);
+      if (unmerged && (await this.isRebaseOrMergeInProgress(root))) {
+        this.diagnostics?.detect(
+          root,
+          'git-integration',
+          'HEAD',
+          'REMOTE_MERGE_CONFLICT',
+          JSON.stringify([head, upstream, mode, unmerged]),
+          { operationId: tx.operationId, action: mode, vaultGeneration: this.generation },
+        );
+        throw new GitServiceError(
+          tCurrent('git.doctor.issue.MERGE_CONFLICT'),
+          'REMOTE_MERGE_CONFLICT',
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async verifyGitIncidents(tx: Transaction, resume: boolean) {
+    const { root } = tx;
+    const diagnostics = this.diagnostics;
+    if (!diagnostics) return;
+    const gitIncidents = diagnostics.open(root).filter((i) => i.kind === 'git-integration');
+    if (!gitIncidents.length) return;
+    const status = await this.statusFor(root);
+    if (
+      !status.repository ||
+      status.conflict ||
+      status.rebaseInProgress ||
+      status.changed ||
+      !status.branch ||
+      !status.remote ||
+      (await this.hasGitDirEntry(root, 'index.lock'))
+    )
+      return;
+    const git = this.git(root);
+    const adapter = new GitAdapter(git, tx);
+    const target = await adapter.bind();
+    const snapshot = await this.doctorFingerprint(root);
+    if (
+      !snapshot.headOid ||
+      !snapshot.remoteOid ||
+      snapshot.porcelain ||
+      (await git.raw(['ls-files', '-u', '-z']))
+    )
+      return;
+    const counts = (
+      await git.raw([
+        'rev-list',
+        '--left-right',
+        '--count',
+        snapshot.headOid + '...' + snapshot.remoteOid,
+      ])
+    ).trim();
+    if (
+      !/^\d+\s+\d+$/.test(counts) ||
+      (await git.raw(['rev-parse', target.tracking])).trim() !== snapshot.remoteOid
+    )
+      return;
+    const diverged = counts.split(/\s+/).every((v) => Number(v) > 0);
+    tx.assertHeld();
+    const evidence = JSON.stringify(snapshot);
+    for (const i of gitIncidents) {
+      if (i.code === 'DIVERGED' && diverged) continue;
+      diagnostics.resolve(root, i.incidentId, evidence);
+    }
+    if (diverged && !diagnostics.open(root).some((i) => i.code === 'DIVERGED'))
+      diagnostics.detect(root, 'git-integration', 'HEAD', 'DIVERGED', evidence, {
+        operationId: tx.operationId,
+        vaultGeneration: this.generation,
+      });
+    if (resume && !diagnostics.open(root).length) {
+      this.scheduler.manualSuccess();
+      this.scheduler.trigger('retry');
+    }
+  }
   private mutate<T>(
     root: string,
     kind: string,
@@ -645,14 +771,7 @@ export class SyncEngine {
     return this.notified({ message: result.message, root: result.root });
   }
 
-  /**
-   * DEV-090：真正完成同步——当暂停的 rebase 只冲突在应用自有文件上时，用规范内容
-   * 重建该文件（保留用户自写规则，逐字节安全），`git rebase --continue` 后推送。
-   *
-   * 与 abort 系动作的区别：abort 把本地提交撤回，同步并未完成；本方法让 rebase 走完，
-   * 因此用户不需要再手动同步。安全边界：只要冲突文件里出现任何非应用自有文件
-   * （用户笔记 / 二进制文档等），立即拒绝并保留现场交给人工，绝不覆盖用户内容。
-   */
+  /** Only exact application templates and untouched Git conflict bytes qualify. */
   async resolveConflictAndContinue(tx?: Transaction): Promise<GitOperationResult> {
     const root = this.requireRoot();
     return this.mutate(root, 'resolveConflictAndContinue', tx, async (ctx) => {
@@ -694,11 +813,24 @@ export class SyncEngine {
             'CONFLICT_NOT_SELF_RESOLVABLE',
           );
         }
-        for (const file of conflicted) await this.resolveSelfOwnedConflictFile(root, file);
-        await this.stageLiteralPaths(git, ['add'], conflicted);
+        const proof = await this.templateProof(root);
+        if (!proof)
+          throw new GitServiceError(
+            tCurrent('git.service.CONFLICT_FOREIGN_FILES', { files: '.gitignore' }),
+            'CONFLICT_NOT_SELF_RESOLVABLE',
+          );
+        await repairTemplate(
+          ctx,
+          this.coordinator,
+          git,
+          proof,
+          Buffer.from(SyncEngine.GITIGNORE_LINES.join('\n') + '\n'),
+        );
         try {
           await continueGit.raw(['rebase', '--continue']);
         } catch (error) {
+          ctx.assertHeld();
+          if ((await this.rawStatusPorcelain(root)).length) continue;
           throw new GitServiceError(
             tCurrent('git.service.CONFLICT_CONTINUE_FAILED', { message: errorMessage(error) }),
             'CONFLICT_CONTINUE_FAILED',
@@ -718,55 +850,20 @@ export class SyncEngine {
     });
   }
 
-  /**
-   * DEV-090：把一个「应用自有文件」的冲突重建为规范内容。应用模板块由应用生成，
-   * 因此直接从冲突的两侧（`:2:` 我们的、`:3:` 重放的）剥离，剩余的用户自写规则取
-   * 并集保留；绝不把冲突标记写进文件，也不覆盖两侧都不存在的用户内容。
-   *
-   * 「用户规则」的判定：行精确（trim 后）匹配应用模板里的任何一行，都视为模板残留
-   * 而非用户自写内容；只有非模板行才进并集。这样你的 `.gitignore`（两侧只有空行差
-   * 异、模板本身完全一致）能收敛成一份规范模板，不被错误地双写。
-   */
-  private async resolveSelfOwnedConflictFile(root: string, file: string): Promise<void> {
-    const safe = await safeVaultPath(root);
-    const target = path.join(safe, file);
-    const stat = await fsp.lstat(target).catch(() => null);
-    if (stat?.isSymbolicLink()) {
-      throw new GitServiceError(tCurrent('git.service.CONFLICT_FILE_SYMLINK'), 'INVALID_PATH');
-    }
-    const git = this.git(root);
-    const [ours, theirs] = await Promise.all([
-      git.raw(['show', `:2:${file}`]).catch(() => ''),
-      git.raw(['show', `:3:${file}`]).catch(() => ''),
-    ]);
-    const variants = [
-      Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`, 'utf8'),
-      Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\r\n')}\r\n`, 'utf8'),
-      Buffer.from(`${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\n')}\n`, 'utf8'),
-      Buffer.from(`${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\r\n')}\r\n`, 'utf8'),
-    ];
-    const templateLineSet = new Set<string>([
-      ...SyncEngine.GITIGNORE_LINES,
-      ...SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES,
-    ]);
-    const userLines: string[] = [];
-    const seen = new Set<string>();
-    for (const side of [ours, theirs]) {
-      const bytes = Buffer.from(side, 'utf8');
-      const stripped = removeTemplateBlocks(bytes, findTemplateBlocks(bytes, variants));
-      for (const raw of stripped.toString('utf8').split('\n')) {
-        const bare = raw.replace(/\r$/, '');
-        const trimmed = bare.trim();
-        if (!trimmed) continue;
-        if (/^(<<<<<<<|=======|>>>>>>>)/.test(trimmed)) continue;
-        if (templateLineSet.has(trimmed)) continue;
-        if (seen.has(trimmed)) continue;
-        seen.add(trimmed);
-        userLines.push(bare);
-      }
-    }
-    const content = `${[...SyncEngine.GITIGNORE_LINES, ...userLines].join('\n')}\n`;
-    await fsp.writeFile(target, content, 'utf8');
+  private templateProof(root: string) {
+    return proveTemplate(root, this.git(root), [
+      SyncEngine.GITIGNORE_LINES,
+      SyncEngine.LEGACY_ADR0016_FULL_IGNORE_LINES,
+      SyncEngine.LEGACY_ADR0003_FULL_IGNORE_LINES,
+      SyncEngine.LEGACY_ADR0003_IGNORE_LINES,
+      SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES,
+    ]).catch(() => null);
+  }
+  async canRepairTemplate(root: string) {
+    return (
+      Boolean(await this.resolveGitDirEntry(root, 'rebase-merge')) &&
+      Boolean(await this.templateProof(root))
+    );
   }
 
   /**
@@ -878,6 +975,7 @@ export class SyncEngine {
     headOid: string | null;
     remoteOid: string | null;
     targetDigest?: string;
+    stableDigest?: string;
     porcelain: string;
     files: Array<{ path: string; sha256: string | null }>;
   }> {
@@ -892,26 +990,48 @@ export class SyncEngine {
       '--format=%(refname) %(upstream) %(upstream:remotename) %(upstream:remoteref)',
       'refs/heads',
     ]);
-    const targetDigest = createHash('sha256')
+    const gitDir = path.resolve(root, (await git.raw(['rev-parse', '--git-dir'])).trim());
+    const markers = [];
+    for (const marker of [
+      'MERGE_HEAD',
+      'ORIG_HEAD',
+      'AUTO_MERGE',
+      'REBASE_HEAD',
+      'rebase-merge/orig-head',
+      'rebase-merge/onto',
+      'rebase-merge/git-rebase-todo',
+      'rebase-merge/stopped-sha',
+      'rebase-apply/orig-head',
+      'rebase-apply/onto',
+      'index.lock',
+    ]) {
+      markers.push(await fingerprint(await safeVaultPath(path.join(gitDir, marker))));
+    }
+    const stableDigest = createHash('sha256')
+      .update(JSON.stringify([markers, await git.raw(['ls-files', '--stage', '-z'])]))
       .update(refs)
       .update(JSON.stringify(await git.getRemotes(true)))
       .digest('hex');
-    const porcelain = await git.raw(['status', '--porcelain=v1']);
-    const paths = porcelain
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map((line) => line.slice(3).replace(/\\/g, '/'));
-    const files = await Promise.all(
-      paths.map(async (filePath) => {
-        try {
-          const bytes = await fsp.readFile(path.join(root, filePath));
-          return { path: filePath, sha256: createHash('sha256').update(bytes).digest('hex') };
-        } catch {
-          return { path: filePath, sha256: null };
-        }
-      }),
-    );
-    return { headOid, remoteOid, targetDigest, porcelain, files };
+    const porcelain = await git.raw([
+      '--no-optional-locks',
+      'status',
+      '--porcelain=v1',
+      '--untracked-files=all',
+      '--no-renames',
+      '-z',
+    ]);
+    const files = [];
+    for (const line of porcelain.split('\0').filter(Boolean)) {
+      const file = line.slice(3);
+      files.push({
+        path: file,
+        sha256: await fingerprint(await safeVaultPath(path.join(root, file))),
+      });
+    }
+    const targetDigest = createHash('sha256')
+      .update(stableDigest + ':' + this.generation)
+      .digest('hex');
+    return { headOid, remoteOid, targetDigest, stableDigest, porcelain, files };
   }
 
   /** Doctor 只读获取 porcelain 冲突文件列表；不暴露 git 命令给 renderer。 */
@@ -1308,6 +1428,7 @@ export class SyncEngine {
         });
       }
       const final = await this.statusFor(root);
+      await this.verifyGitIncidents(tx, false);
       this.notifyStatus(final);
       emit('done');
       return {

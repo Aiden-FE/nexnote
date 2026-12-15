@@ -8,6 +8,8 @@ export type GitSyncIssueCategory =
   | 'git-missing'
   | 'unknown';
 export type GitRepairAction =
+  | 'integrate-merge'
+  | 'integrate-rebase'
   | 'commit'
   | 'pull'
   | 'push'

@@ -29,6 +29,12 @@ type FakeGit = SyncEngine & {
 };
 function fakeGit(status: Partial<GitStatus> = {}): FakeGit {
   return {
+    attemptRepair: (
+      _tx: unknown,
+      _action: string,
+      _evidence: string,
+      run: () => Promise<unknown>,
+    ) => run(),
     runDoctor: (_root: string, action: () => Promise<unknown>) => action(),
     statusFor: vi.fn(async (): Promise<GitStatus> => ({
       repository: true,
@@ -45,6 +51,7 @@ function fakeGit(status: Partial<GitStatus> = {}): FakeGit {
     commitManual: vi.fn(async () => ({ message: 'committed', status: {} as GitStatus })),
     pull: vi.fn(async () => ({ message: 'pulled', status: {} as GitStatus })),
     push: vi.fn(async () => ({ message: 'pushed', status: {} as GitStatus })),
+    canRepairTemplate: vi.fn(async () => true),
     rawStatusPorcelain: vi.fn(async () => [] as string[]),
     doctorFingerprint: vi.fn(async () => ({
       headOid: 'head-1',
@@ -437,6 +444,8 @@ describe('常量', () => {
   it('TTL 默认 5 分钟；action 白名单包含 DEV-083 新增的 preserve/force abort', () => {
     expect(GIT_DOCTOR_TICKET_TTL_MS).toBe(5 * 60_000);
     expect(GIT_REPAIR_ACTIONS).toEqual([
+      'integrate-merge',
+      'integrate-rebase',
       'commit',
       'pull',
       'push',
@@ -520,7 +529,17 @@ describe('DEV-082 rebase-in-progress 路径', () => {
 });
 
 describe('DEV-090 应用自有文件冲突自动解决并继续', () => {
-  it('冲突文件只有 .gitignore 时默认推荐 resolve-conflict-and-continue', async () => {
+  it('未知规则或用户手改的 .gitignore 只能保留现场', async () => {
+    const git = fakeGit({ rebaseInProgress: true, conflict: true });
+    git.rawStatusPorcelain = vi.fn(async () => ['.gitignore']);
+    git.canRepairTemplate = vi.fn(async () => false);
+    const { doctor } = doctorWith(git);
+    expect((await doctor.diagnose()).plan.action).toBe('preserve-local-and-abort');
+    await expect(doctor.prepare('resolve-conflict-and-continue')).rejects.toMatchObject({
+      code: 'ACTION_NOT_ALLOWED',
+    });
+  });
+  it('仅有模板证据的 .gitignore 时默认推荐 resolve-conflict-and-continue', async () => {
     const git = fakeGit({ rebaseInProgress: true, conflict: true });
     git.rawStatusPorcelain = vi.fn(async () => ['.gitignore']);
     const { doctor } = doctorWith(git);

@@ -205,7 +205,11 @@ function GitStatusItem() {
       // NO_OPERATION 表示计划依据的状态已经消失（例如用户在终端里中止了
       // rebase）。此时继续展示旧诊断只会让用户反复点击一个永远失败的按钮；
       // 重新诊断让弹窗回到当前真实状态。
-      if ((e as { code?: string }).code === 'NO_OPERATION') {
+      if (
+        ['NO_OPERATION', 'REMOTE_MERGE_CONFLICT', 'STATE_DRIFT', 'TARGET_DRIFT'].includes(
+          (e as { code?: string }).code ?? '',
+        )
+      ) {
         await diagnose(text);
       }
     } finally {
@@ -685,6 +689,23 @@ function DoctorDialog({
         )}
         {response && <p role="status">{response}</p>}
       </div>
+      {diagnosis.issue.code === 'DIVERGED' && (
+        <div className="my-2 flex flex-wrap gap-2 text-xs">
+          {(['merge', 'rebase'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className="rounded border px-2 py-1"
+              disabled={busy}
+              onClick={() =>
+                onRepairAction(mode === 'merge' ? 'integrate-merge' : 'integrate-rebase')
+              }
+            >
+              {tr(mode === 'merge' ? 'git.doctor.integrate.merge' : 'git.doctor.integrate.rebase')}
+            </button>
+          ))}
+        </div>
+      )}
       {diagnosis.conflictFiles.length > 0 && (
         <p className="mt-1 text-[10px]">
           {tr('git.doctor.conflictFiles', {

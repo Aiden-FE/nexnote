@@ -71,3 +71,71 @@ it('E4: refuses new application writes while a merge has unmerged stages', async
     expect(git(a, 'ls-files', '-u')).toBe(stages);
   });
 });
+
+it.each(['untouched', 'edited', 'missing-proof'])(
+  'E5: verifies the exact Git-generated conflict and backs up template stages: %s',
+  async (mode) => {
+    await scenario('templates-' + mode, async ({ a, b, git, record }) => {
+      git(a, 'rm', '.gitignore');
+      git(a, 'commit', '-m', 'remove');
+      git(a, 'push');
+      git(b, 'pull', '--ff-only');
+      const template = SyncEngine.GITIGNORE_LINES.join('\n') + '\n';
+      for (const root of [a, b]) {
+        writeFileSync(
+          join(root, '.gitignore'),
+          root === a ? template : SyncEngine.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\n') + '\n',
+        );
+        git(root, 'add', '.gitignore');
+        git(root, 'commit', '-m', 'template');
+      }
+      git(b, 'push');
+      git(a, 'fetch');
+      expect(() => git(a, 'rebase', '@{u}')).toThrow();
+      if (mode === 'edited') writeFileSync(join(a, '.gitignore'), 'user edits\n');
+      if (mode === 'missing-proof') git(a, 'update-ref', '-d', 'AUTO_MERGE');
+      const original = readFileSync(join(a, '.gitignore'));
+      const stages = git(a, 'ls-files', '-u');
+      const service = new SyncEngine({ useSystemGit: true });
+      service.setRoot(a);
+      if (mode !== 'untouched') {
+        await expect(service.resolveConflictAndContinue()).rejects.toMatchObject({
+          code: 'CONFLICT_NOT_SELF_RESOLVABLE',
+        });
+        expect(readFileSync(join(a, '.gitignore'))).toEqual(original);
+        expect(git(a, 'ls-files', '-u')).toEqual(stages);
+      } else {
+        await service.resolveConflictAndContinue();
+        expect(git(a, 'ls-files', '-u')).toBe('');
+        expect(readFileSync(join(a, '.gitignore'), 'utf8')).toBe(template);
+        const recovery = join(a, '.nexnote/sync-runtime/recovery');
+        const { readdirSync } = await import('node:fs');
+        const dir = join(recovery, readdirSync(recovery)[0]!);
+        expect(readFileSync(join(dir, 'conflict'))).toEqual(original);
+        expect(readFileSync(join(dir, 'stage-3'), 'utf8')).toBe(template);
+      }
+      record('checked', { hash: digest(original) });
+    });
+  },
+  30000,
+);
+it('rejects doctor approval after a stage-only edit or reopening the same path', async () => {
+  await scenario('doctor-index', async ({ a, b, git }) => {
+    const service = new SyncEngine({ useSystemGit: true });
+    service.setRoot(a);
+    const stage = (value: string) => {
+      writeFileSync(join(a, 'doc.md'), value);
+      git(a, 'add', 'doc.md');
+      writeFileSync(join(a, 'doc.md'), 'same worktree');
+    };
+    stage('one');
+    const prior = await service.doctorFingerprint(a);
+    stage('two');
+    const next = await service.doctorFingerprint(a);
+    expect(next.porcelain).toBe(prior.porcelain);
+    expect(next.targetDigest).not.toBe(prior.targetDigest);
+    service.setRoot(b);
+    service.setRoot(a);
+    expect((await service.doctorFingerprint(a)).targetDigest).not.toBe(next.targetDigest);
+  });
+});
