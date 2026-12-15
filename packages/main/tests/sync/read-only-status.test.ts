@@ -1,7 +1,14 @@
 import { expect, it, vi } from 'vitest';
 import { SyncDiagnostics } from '../../src/sync/diagnostics';
 import { join, dirname } from 'node:path';
-import { promises as fs, readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  promises as fs,
+  realpathSync,
+  readFileSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { SyncEngine } from '../../src/git/sync-engine';
 import { scenario, digest } from './git-lab';
 
@@ -30,7 +37,7 @@ it('an external index lock defers automatic sync without creating an integration
     writeFileSync(join(a, 'doc.md'), 'local change\n');
     git(a, 'commit', '-am', 'ahead');
     const ahead = snapshot('ahead');
-    const lock = join(a, '.git/index.lock');
+    const lock = join(realpathSync.native(a), '.git/index.lock');
     writeFileSync(lock, 'external');
     try {
       await expect(engine.refreshDerived(a)).rejects.toMatchObject({ code: 'LOCK_BLOCKED' });
@@ -66,7 +73,7 @@ it('a debounced save cannot advance HEAD under another process index lock', asyn
     const bytes = Buffer.from('pending edit');
     writeFileSync(join(a, 'doc.md'), bytes);
     engine.registerWrites(a, [{ path: 'doc.md', sha256: digest(bytes) }]);
-    const lock = join(a, '.git/index.lock');
+    const lock = join(realpathSync.native(a), '.git/index.lock');
     writeFileSync(lock, 'held');
     const error = await engine.commitAuto().catch((e) => e);
     expect(git(a, 'rev-parse', 'HEAD')).toBe(before.head);
@@ -85,7 +92,7 @@ it('verifies and aligns the journal after a late index lock, never publishing tw
     const bytes = Buffer.from('late lock');
     writeFileSync(join(a, 'doc.md'), bytes);
     engine.registerWrites(a, [{ path: 'doc.md', sha256: digest(bytes) }]);
-    const lock = join(a, '.git/index.lock');
+    const lock = join(realpathSync.native(a), '.git/index.lock');
     const open = fs.open;
     const override = vi.spyOn(fs, 'open').mockImplementation(async (file, ...args) => {
       if (file === lock) writeFileSync(lock, 'held', { flag: 'wx' });
@@ -116,7 +123,7 @@ it('an auto-sync queued before a late index lock retries the journal without a s
     const bytes = Buffer.from('queued edit');
     writeFileSync(join(a, 'doc.md'), bytes);
     engine.registerWrites(a, [{ path: 'doc.md', sha256: digest(bytes) }]);
-    const lock = join(a, '.git/index.lock');
+    const lock = join(realpathSync.native(a), '.git/index.lock');
     const open = fs.open;
     let injected = false;
     const override = vi.spyOn(fs, 'open').mockImplementation(async (file, ...args) => {

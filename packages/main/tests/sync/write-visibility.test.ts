@@ -3,7 +3,7 @@ import { BinaryService } from '../../src/binary/binary-service';
 import { MetadataStore } from '../../src/document/metadata-store';
 import { metadataPathFor } from '../../src/document/document-domain';
 import { it, expect, vi } from 'vitest';
-import { promises as fs } from 'node:fs';
+import { promises as fs, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { VaultFsService } from '../../src/fs/fs-service';
 import { scenario } from './git-lab';
@@ -11,6 +11,7 @@ import { scenario } from './git-lab';
 it('does not expose the temporary name gap to a text reader or stat', async () => {
   await scenario('visibility', async ({ a }) => {
     const files = new VaultFsService(() => a);
+    const target = join(realpathSync.native(a), 'doc.md');
     const rename = fs.rename;
     let resume!: () => void;
     const release = new Promise<void>((r) => {
@@ -22,7 +23,7 @@ it('does not expose the temporary name gap to a text reader or stat', async () =
     });
     const hook = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
       await rename(from, to);
-      if (from === join(a, 'doc.md') && String(to).endsWith('.old')) {
+      if (from === target && String(to).endsWith('.old')) {
         entered();
         await release;
       }

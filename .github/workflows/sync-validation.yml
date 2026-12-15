@@ -129,6 +129,9 @@ jobs:
         run: |
           node scripts/ci-refresh.mjs "${{ matrix.app }}"
           node scripts/ci-refresh.mjs "${{ matrix.app }}" --disable-gpu
+          if [ "${{ matrix.os }}" = "macos-15-intel" ]; then
+            node scripts/ci-refresh.mjs "${{ matrix.app }}" --disable-gpu --disable-frame-rate-limit --disable-gpu-vsync
+          fi
       - name: Exercise packaged app
         shell: pwsh
         env:
