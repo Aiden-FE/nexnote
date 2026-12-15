@@ -59,6 +59,16 @@ describe('BinaryService.createEmpty (DEV-084 ticket spec)', () => {
       manager.save('xlsx', doc.path, read.data, read.sha256, false, read.baseId),
     ).rejects.toThrow(/STALE_VAULT|BINARY_BASE_UNAVAILABLE/);
   });
+  it('external deletion is a conflict and the active archive can still be saved as a copy', async () => {
+    const doc = await service.createBinary('xlsx', { title: 'Deleted' });
+    const read = await service.read('xlsx', doc.path);
+    rmSync(path.join(root, doc.path));
+    await expect(
+      service.save('xlsx', doc.path, read.data, read.sha256, false, read.baseId),
+    ).rejects.toMatchObject({ code: 'BINARY_CONFLICT' });
+    const copy = await service.save('xlsx', doc.path, read.data, read.sha256, true, read.baseId);
+    expect(existsSync(path.join(root, copy.copyPath!))).toBe(true);
+  });
   it('空白 xlsx 含 1 个空 sheet，模型可读回', async () => {
     const { path: created } = await service.createBinary('xlsx', { title: '空白表格' });
     expect(created.endsWith('.xlsx')).toBe(true);

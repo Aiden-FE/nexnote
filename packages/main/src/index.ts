@@ -87,6 +87,7 @@ async function bootstrap(): Promise<void> {
       git.preflight(root, app.hasSingleInstanceLock()),
     resumeWrites: async (root: string): Promise<void> => {
       await git.resumeMigration(root);
+      await git.resumeTransfer(root);
       await fs.writes.resume(root);
       if (root !== vaultSession.getCurrent()?.root) await git.resumePush(root);
     },
@@ -132,6 +133,10 @@ async function bootstrap(): Promise<void> {
           const settings = await readVaultSettings(root);
           git.setDebounceMs(settings.git.autoCommitIntervalMs);
           git.configureAutoSync(settings.git.autoSyncIntervalSec, settings.git.syncStrategy, true);
+          // Queue behind initialization without waiting on our own lease.
+          void git
+            .recheckBlocked()
+            .catch(() => diagnostics.record(root, { stage: 'verify-recovery', code: 'BLOCKED' }));
         }
       } finally {
         initializingRoot = undefined;
@@ -188,11 +193,15 @@ async function bootstrap(): Promise<void> {
     allowSystemGitFallback: !app.isPackaged,
     defaultDebounceMs: appStore.getAutoCommitDebounceMs(),
   });
-  powerMonitor.on('resume', () => git.scheduler.trigger('resume'));
+  const wake = (reason: 'resume' | 'online') => {
+    if (git.scheduler.state.phase === 'blocked') void git.recheckBlocked().catch(() => undefined);
+    else git.scheduler.trigger(reason);
+  };
+  powerMonitor.on('resume', () => wake('resume'));
   let online = net.isOnline();
   const networkTimer = setInterval(() => {
     const next = net.isOnline();
-    if (next && !online) git.scheduler.trigger('online');
+    if (next && !online) wake('online');
     online = next;
   }, 5000);
   networkTimer.unref();

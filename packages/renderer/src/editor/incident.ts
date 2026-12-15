@@ -40,9 +40,31 @@ export async function resolveTextConflict(
     if (!current()) throw Error('EDITOR_STATE_CHANGED');
   };
   check();
-  const disk = await invoke('fs:readTextFile', { path });
-  check();
   let info = await invoke('fs:stat', { path });
+  check();
+  if (info === null) {
+    if (choice === 'keep') {
+      const created = await invoke('fs:createTextFile', {
+        path,
+        content: local,
+        createParentDirs: true,
+      });
+      if (!created.created || !created.file) throw Error('WRITE_DRIFT');
+      info = created.file;
+    } else if (choice === 'copy') await saveTextCopy(path, local);
+    const verified = choice === 'keep' ? await hashText(local) : 'missing';
+    check();
+    await invoke('git:editorIncident', { path, kind: 'external-edit', verified });
+    try {
+      check();
+      apply(choice === 'keep' ? local : '', info);
+    } catch (error) {
+      await reportConflict(path);
+      throw error;
+    }
+    return;
+  }
+  const disk = await invoke('fs:readTextFile', { path });
   check();
   if (choice !== 'disk') {
     await saveTextCopy(path, choice === 'copy' ? local : disk);

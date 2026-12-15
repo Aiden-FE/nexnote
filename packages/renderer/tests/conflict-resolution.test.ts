@@ -40,3 +40,25 @@ it('backs up the external text first and uses its hash when keeping local', asyn
   ]);
   expect(apply).toHaveBeenCalledWith('local', expect.anything());
 });
+
+it('can save a copy when a document was deleted and validates the absence', async () => {
+  const apply = vi.fn();
+  io.mockReset().mockImplementation(async (name) => {
+    if (name === 'fs:readTextFile') throw Error('ENOENT');
+    if (name === 'fs:stat') return null;
+    if (name === 'fs:createTextFile') return { created: true };
+    return undefined;
+  });
+  await resolveTextConflict('doc.md', 'mine', 'copy', () => true, apply);
+  expect(io).toHaveBeenCalledWith('fs:createTextFile', {
+    path: 'doc (copy).md',
+    content: 'mine',
+    createParentDirs: true,
+  });
+  expect(io).toHaveBeenCalledWith('git:editorIncident', {
+    path: 'doc.md',
+    kind: 'external-edit',
+    verified: 'missing',
+  });
+  expect(apply).toHaveBeenCalledWith('', null);
+});

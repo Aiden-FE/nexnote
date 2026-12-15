@@ -11,6 +11,15 @@ interface State {
     operationId: string;
     files: Array<{ file: string; original: string | null; slot: number }>;
   };
+  transfer?: {
+    version: 1;
+    owner: string;
+    operationId: string;
+    phase: 'fetch' | 'integrate' | 'merge' | 'rebase';
+    head: string;
+    upstream?: string;
+    targetHash: string;
+  };
   push?: { owner: string; targetHash: string; head: string; upstream: string };
   version: 1;
   pending: Version[];

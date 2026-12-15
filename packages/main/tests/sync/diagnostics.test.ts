@@ -88,3 +88,52 @@ it('suppresses repeated failed repairs across restarts until evidence changes', 
     expect(reopened.preview(a)).not.toContain('first');
   });
 });
+
+it.each([0, 300])(
+  'resolves verified manual repairs on restart and respects interval %i',
+  async (interval) => {
+    await scenario('manual-recovery-' + interval, async ({ a, b, git }) => {
+      const { SyncEngine } = await import('../../src/git/sync-engine');
+      const { VaultCoordinator } = await import('../../src/sync/coordinator');
+      const { writeFileSync } = await import('node:fs');
+      const dir = join(dirname(a), 'profile');
+      const coordinator = new VaultCoordinator({ stateDir: dir });
+      const diag = new SyncDiagnostics(dir);
+      for (const root of [a, b]) {
+        writeFileSync(join(root, 'doc.md'), root === a ? 'mine' : 'peer');
+        git(root, 'commit', '-am', 'edit');
+      }
+      git(b, 'push');
+      const engine = new SyncEngine({ coordinator, useSystemGit: true, diagnostics: diag });
+      engine.setRoot(a);
+      await expect(engine.sync({ strategy: 'merge' })).rejects.toThrow('DIVERGED');
+      coordinator.schedules.update(a, (state) => {
+        state.schedule = {
+          phase: 'blocked',
+          code: 'DIVERGED',
+          sources: ['timer'],
+          retries: 1,
+          rerunRequested: false,
+        };
+      });
+      git(a, 'merge', '--no-commit', '-X', 'ours', '@{u}');
+      writeFileSync(join(a, 'doc.md'), 'mine and peer');
+      git(a, 'commit', '-am', 'resolve');
+      const queue = new VaultCoordinator({ stateDir: dir });
+      const restarted = new SyncEngine({
+        coordinator: queue,
+        useSystemGit: true,
+        diagnostics: diag,
+      });
+      restarted.setRoot(a);
+      restarted.configureAutoSync(interval, 'merge', true);
+      await restarted.recheckBlocked();
+      await queue.run(a, 'barrier', async () => {});
+      expect(diag.open(a)).toHaveLength(0);
+      expect(restarted.scheduler.state.phase).toBe(interval ? 'scheduled' : 'paused');
+      expect(git(a, 'rev-parse', 'HEAD') === git(a, 'rev-parse', '@{u}')).toBe(!!interval);
+      restarted.stopAutoSync();
+    });
+  },
+  30000,
+);

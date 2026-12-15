@@ -254,6 +254,7 @@ export class SyncEngine {
     this.assertEditorSafety(tx.root);
     const generation = this.generation;
     if (!this.derive || this.root !== tx.root) return;
+    await this.coordinator.beforeSave?.(tx);
     const git = this.git(tx.root);
     if (!(await this.isRepository(tx.root))) return;
     const source = (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim();
@@ -420,6 +421,15 @@ export class SyncEngine {
     );
   }
 
+  async recheckBlocked() {
+    const root = this.root;
+    if (!root || !this.diagnostics?.open(root).some((i) => i.kind === 'git-integration')) return;
+    const generation = this.generation;
+    await this.coordinator.run(root, 'verify-recovery', async (tx) => {
+      if (this.root !== root || this.generation !== generation) throw Error('STALE_VAULT');
+      await this.verifyGitIncidents(tx, true);
+    });
+  }
   stopAutoSync() {
     this.scheduler.stop();
   }
@@ -709,6 +719,18 @@ export class SyncEngine {
       throw new TargetError('OPERATION_IN_PROGRESS');
     const adapter = new GitAdapter(git, tx);
     const target = await adapter.bind();
+    const ledger = this.coordinator.ledger;
+    ledger.update(root, (state) => {
+      state.transfer = {
+        version: 1,
+        owner: tx.ownerToken!,
+        operationId: tx.operationId,
+        phase: mode,
+        head,
+        upstream,
+        targetHash: createHash('sha256').update(JSON.stringify(target)).digest('hex'),
+      };
+    });
     try {
       await adapter.integrate(target, mode, head, upstream);
     } catch (error) {
@@ -729,6 +751,11 @@ export class SyncEngine {
         );
       }
       throw error;
+    } finally {
+      tx.assertHeld();
+      ledger.update(root, (state) => {
+        delete state.transfer;
+      });
     }
   }
 
@@ -1344,7 +1371,8 @@ export class SyncEngine {
         );
         return;
       }
-      if (verified !== actual) throw new GitServiceError('WRITE_DRIFT', 'WRITE_DRIFT');
+      if (verified !== (actual ?? 'missing'))
+        throw new GitServiceError('WRITE_DRIFT', 'WRITE_DRIFT');
       const affected = diagnostics
         .open(root)
         .filter((i) => i.kind === kind && i.pathHash === pathHash);
@@ -1352,7 +1380,7 @@ export class SyncEngine {
       if (await this.isRebaseOrMergeInProgress(root)) throw Error('OPERATION_IN_PROGRESS');
       tx.assertHeld();
       this.registerWrites(root, [{ path: relative, sha256: actual }]);
-      for (const i of affected) diagnostics.resolve(root, i.incidentId, actual);
+      for (const i of affected) diagnostics.resolve(root, i.incidentId, actual ?? 'missing');
       if (!diagnostics.open(root).length) {
         this.scheduler.manualSuccess();
         this.scheduler.trigger('retry');
@@ -1367,6 +1395,94 @@ export class SyncEngine {
       );
   }
 
+  async resumeTransfer(root: string) {
+    if (!this.coordinator.ledger.read(root).transfer) return;
+    await this.coordinator.run(root, 'resume-transfer', async (tx) => {
+      const ledger = this.coordinator.ledger;
+      const plan = ledger.read(root).transfer;
+      if (
+        !plan ||
+        plan.version !== 1 ||
+        !['fetch', 'integrate', 'merge', 'rebase'].includes(plan.phase)
+      )
+        throw new TargetError('UNVERIFIED_TRANSFER');
+      ledger.update(root, (state) => {
+        state.transfer = { ...plan, owner: tx.ownerToken! };
+      });
+      const git = this.git(root);
+      const adapter = new GitAdapter(git, tx);
+      const explicit = plan.phase === 'merge' || plan.phase === 'rebase';
+      if (explicit && (await this.isRebaseOrMergeInProgress(root))) {
+        const ref = 'refs/nexnote/recovery/' + plan.operationId;
+        const original = (await git.raw(['rev-parse', '--verify', ref])).trim();
+        const rebase =
+          (await this.resolveGitDirEntry(root, 'rebase-merge')) ??
+          (await this.resolveGitDirEntry(root, 'rebase-apply'));
+        const from = rebase
+          ? (await fsp.readFile(path.join(rebase, 'orig-head'), 'utf8')).trim()
+          : (await git.raw(['rev-parse', 'HEAD'])).trim();
+        const onto = rebase
+          ? (await fsp.readFile(path.join(rebase, 'onto'), 'utf8')).trim()
+          : (await git.raw(['rev-parse', 'MERGE_HEAD'])).trim();
+        if (
+          (plan.phase === 'rebase') !== Boolean(rebase) ||
+          original !== plan.head ||
+          from !== original ||
+          onto !== plan.upstream ||
+          (await this.hasGitDirEntry(root, 'index.lock'))
+        )
+          throw new TargetError('TRANSFER_DRIFT');
+        tx.assertHeld();
+        const unmerged = await git.raw(['ls-files', '-u', '-z']);
+        this.diagnostics?.detect(
+          root,
+          'git-integration',
+          'HEAD',
+          unmerged ? 'REMOTE_MERGE_CONFLICT' : 'RESIDUAL_OPERATION_STATE',
+          JSON.stringify([from, onto, plan.phase, unmerged]),
+          { operationId: tx.operationId, parentOperationId: plan.operationId },
+        );
+        ledger.update(root, (state) => {
+          delete state.transfer;
+        });
+        return;
+      }
+      const target = await adapter.bind();
+      const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
+      const upstream = (await git.raw(['rev-parse', target.tracking])).trim();
+      if (
+        createHash('sha256').update(JSON.stringify(target)).digest('hex') !== plan.targetHash ||
+        (await this.isRebaseOrMergeInProgress(root)) ||
+        (await this.hasGitDirEntry(root, 'index.lock')) ||
+        (await git.raw(['--no-optional-locks', 'status', '--porcelain=v1', '-z'])) ||
+        (plan.phase === 'integrate' && plan.upstream !== upstream) ||
+        (!explicit && head !== plan.head && (plan.phase !== 'integrate' || head !== upstream))
+      )
+        throw new TargetError('TRANSFER_DRIFT');
+      if (explicit && head !== plan.head) {
+        if (
+          plan.upstream !== upstream ||
+          (
+            await git.raw(['rev-parse', '--verify', 'refs/nexnote/recovery/' + plan.operationId])
+          ).trim() !== plan.head
+        )
+          throw new TargetError('TRANSFER_DRIFT');
+        await git.raw(['merge-base', '--is-ancestor', upstream, head]);
+      }
+      if (head !== plan.head && plan.phase !== 'rebase')
+        await git.raw(['merge-base', '--is-ancestor', plan.head, head]);
+      tx.assertHeld();
+      this.diagnostics?.record(root, {
+        stage: 'transfer-recovered',
+        phase: plan.phase,
+        operationId: tx.operationId,
+        parentOperationId: plan.operationId,
+      });
+      ledger.update(root, (s) => {
+        delete s.transfer;
+      });
+    });
+  }
   async resumePush(root: string) {
     if (!this.coordinator.ledger.read(root).push) return;
     await this.coordinator.run(root, 'resume-push', async (tx) => {
@@ -1484,7 +1600,20 @@ export class SyncEngine {
           'WORKTREE_DIRTY',
         );
       emit('fetching');
+      const targetHash = createHash('sha256').update(JSON.stringify(target)).digest('hex');
+      const initialHead = (await git.raw(['rev-parse', 'HEAD'])).trim();
+      this.coordinator.ledger.update(root, (state) => {
+        state.transfer = {
+          version: 1,
+          phase: 'fetch',
+          owner: tx.ownerToken!,
+          operationId: tx.operationId,
+          targetHash,
+          head: initialHead,
+        };
+      });
       const { head, upstream, ahead, behind } = await adapter.fetch(target);
+      if (head !== initialHead) throw new TargetError('TARGET_DRIFT');
       this.diagnostics?.record(root, {
         stage: 'fetched',
         operationId: tx.operationId,
@@ -1494,7 +1623,6 @@ export class SyncEngine {
           .update(head + upstream)
           .digest('hex'),
       });
-      const targetHash = createHash('sha256').update(JSON.stringify(target)).digest('hex');
       const prior = this.coordinator.ledger.read(root).push;
       if (prior) {
         if (prior.targetHash !== targetHash) throw new TargetError('TARGET_DRIFT');
@@ -1510,14 +1638,22 @@ export class SyncEngine {
       if (behind) {
         if (action === 'push') throw new TargetError('BEHIND_REMOTE');
         emit('merging');
+        this.coordinator.ledger.update(root, (state) => {
+          state.transfer = { ...state.transfer!, phase: 'integrate', upstream };
+        });
         await adapter.fastForward(target, head, upstream);
       } else if (ahead && action !== 'pull') {
+        // Fetch has been verified. The derived transaction owns recovery from here.
+        this.coordinator.ledger.update(root, (state) => {
+          delete state.transfer;
+        });
         await this.applyDerived(tx);
         const derivedHead = (await git.raw(['rev-parse', 'HEAD'])).trim();
         if (derivedHead !== head && (await git.raw(['rev-parse', 'HEAD^'])).trim() !== head)
           throw new TargetError('TARGET_DRIFT');
         emit('pushing');
         this.coordinator.ledger.update(root, (s) => {
+          delete s.transfer;
           s.push = { owner: tx.ownerToken!, head: derivedHead, upstream, targetHash };
         });
         await adapter.push(target, derivedHead, upstream);
@@ -1556,6 +1692,12 @@ export class SyncEngine {
       if (error instanceof TargetError) throw new GitServiceError(error.message, error.code);
       if (error instanceof GitServiceError) throw error;
       throw this.remoteOperationError(action, error);
+    } finally {
+      tx.assertHeld();
+      if (this.coordinator.ledger.read(root).transfer?.operationId === tx.operationId)
+        this.coordinator.ledger.update(root, (s) => {
+          delete s.transfer;
+        });
     }
   }
 

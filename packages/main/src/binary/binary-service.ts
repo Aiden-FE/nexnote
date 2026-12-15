@@ -73,7 +73,7 @@ export class BinaryService {
     return root;
   }
 
-  private async readBytes(relPath: string, kind: BinaryKind): Promise<Buffer> {
+  private async readBytes(relPath: string, kind: BinaryKind, saving = false): Promise<Buffer> {
     if (formatForPath(relPath) !== kind) {
       throw new BinaryServiceError(
         tCurrent('binary.error.NOT_MATCH', { kind, path: relPath }),
@@ -84,6 +84,8 @@ export class BinaryService {
     try {
       return await fsp.readFile(abs);
     } catch (e) {
+      if (saving && (e as NodeJS.ErrnoException).code === 'ENOENT')
+        throw new BinaryServiceError(tCurrent('binary.error.CONFLICT'), 'BINARY_CONFLICT');
       throw new BinaryServiceError(
         tCurrent('binary.error.READ_FAILED', { path: relPath, message: (e as Error).message }),
         'READ_FAILED',
@@ -293,7 +295,7 @@ export class BinaryService {
       throw Error('BINARY_BASE_UNAVAILABLE');
     base?.session.check();
     if (asCopy && !base) throw Error('BINARY_BASE_UNAVAILABLE');
-    const current = asCopy ? base!.bytes : await this.readBytes(relPath, kind);
+    const current = asCopy ? base!.bytes : await this.readBytes(relPath, kind, true);
     const actual = createHash('sha256').update(current).digest('hex');
     if (actual !== expectedSha256) {
       throw new BinaryServiceError(tCurrent('binary.error.CONFLICT'), 'BINARY_CONFLICT');

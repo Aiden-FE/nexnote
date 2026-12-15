@@ -72,7 +72,7 @@ it('E4: refuses new application writes while a merge has unmerged stages', async
   });
 });
 
-it.each(['untouched', 'edited', 'missing-proof'])(
+it.each(['untouched', 'edited', 'missing-proof', 'extra-stage'])(
   'E5: verifies the exact Git-generated conflict and backs up template stages: %s',
   async (mode) => {
     await scenario('templates-' + mode, async ({ a, b, git, record }) => {
@@ -92,6 +92,10 @@ it.each(['untouched', 'edited', 'missing-proof'])(
       git(b, 'push');
       git(a, 'fetch');
       expect(() => git(a, 'rebase', '@{u}')).toThrow();
+      if (mode === 'extra-stage') {
+        writeFileSync(join(a, 'secret.md'), 'not part of rebase');
+        git(a, 'add', 'secret.md');
+      }
       if (mode === 'edited') writeFileSync(join(a, '.gitignore'), 'user edits\n');
       if (mode === 'missing-proof') git(a, 'update-ref', '-d', 'AUTO_MERGE');
       const original = readFileSync(join(a, '.gitignore'));
@@ -137,5 +141,24 @@ it('rejects doctor approval after a stage-only edit or reopening the same path',
     service.setRoot(b);
     service.setRoot(a);
     expect((await service.doctorFingerprint(a)).targetDigest).not.toBe(next.targetDigest);
+  });
+});
+
+it('E4: no derived plan or write during a stopped interactive rebase with clean index', async () => {
+  await scenario('paused-edit', async ({ a, snapshot }) => {
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(a, '.git/rebase-merge'));
+    writeFileSync(join(a, '.git/rebase-merge/head-name'), 'refs/heads/main');
+    const before = snapshot('paused');
+    const engine = new SyncEngine({ useSystemGit: true });
+    engine.setRoot(a);
+    let calls = 0;
+    engine.setDerivation(async () => {
+      calls++;
+      return [];
+    });
+    await expect(engine.refreshDerived(a)).rejects.toThrow('DERIVED_WRITE_BLOCKED');
+    expect(calls).toBe(0);
+    expect(snapshot('still-paused')).toEqual(before);
   });
 });

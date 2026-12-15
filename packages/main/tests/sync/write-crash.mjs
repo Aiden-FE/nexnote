@@ -28,10 +28,47 @@ registerHooks({
 const { VaultCoordinator } = await import('../../src/sync/coordinator.ts');
 const { WriteGate } = await import('../../src/sync/write-gate.ts');
 const root = process.argv[2];
-if (['push', 'migrate'].includes(process.argv[3])) {
+if (['merge', 'rebase'].includes(process.argv[3])) {
   const { SyncEngine } = await import('../../src/git/sync-engine.ts');
   const { GitAdapter } = await import('../../src/git/git-adapter.ts');
-  if (process.argv[3] === 'migrate')
+  const { GitSyncDoctor } = await import('../../src/git/git-sync-doctor.ts');
+  const run = GitAdapter.prototype.integrate;
+  GitAdapter.prototype.integrate = async function (...args) {
+    try {
+      await run.apply(this, args);
+    } catch {
+      process.exit(81);
+    }
+  };
+  const engine = new SyncEngine({
+    useSystemGit: true,
+    coordinator: new VaultCoordinator({ stateDir: join(dirname(root), 'profile') }),
+  });
+  engine.setRoot(root);
+  const doctor = new GitSyncDoctor({ git: engine, getRoot: () => root });
+  const approval = await doctor.prepare('integrate-' + process.argv[3]);
+  await doctor.execute(approval.ticket);
+  process.exit(1);
+}
+if (
+  ['push', 'migrate', 'migrate-after', 'fetch', 'ff-before', 'ff-after'].includes(process.argv[3])
+) {
+  const { SyncEngine } = await import('../../src/git/sync-engine.ts');
+  const { GitAdapter } = await import('../../src/git/git-adapter.ts');
+  const phase = process.argv[3];
+  const fetch = GitAdapter.prototype.fetch;
+  if (phase === 'fetch')
+    GitAdapter.prototype.fetch = async function (...args) {
+      await fetch.apply(this, args);
+      process.exit(78);
+    };
+  const ff = GitAdapter.prototype.fastForward;
+  if (phase === 'ff-after' || phase === 'migrate-after')
+    GitAdapter.prototype.fastForward = async function (...args) {
+      await ff.apply(this, args);
+      process.exit(79);
+    };
+  if (phase === 'migrate' || phase === 'ff-before')
     GitAdapter.prototype.fastForward = async () => process.exit(77);
   const push = GitAdapter.prototype.push;
   GitAdapter.prototype.push = async function (...args) {

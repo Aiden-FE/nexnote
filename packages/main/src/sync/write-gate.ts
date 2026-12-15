@@ -211,6 +211,11 @@ export class WriteGate {
       !plan ||
       plan.digest !== planDigest(initial) ||
       (plan.kind !== 'save' &&
+        !(
+          plan.kind === 'template-repair' &&
+          initial.entries.length === 1 &&
+          initial.entries[0]?.path === '.gitignore'
+        ) &&
         plan.kind !== 'restoreFile' &&
         !(plan.kind === 'derived' && plan.source && this.hooks.checkSource))
     )
@@ -226,7 +231,7 @@ export class WriteGate {
       this.coordinator.ledger.update(tx.root, (state) => {
         state.plan = { ...plan, owner: tx.ownerToken! };
       });
-      await this.finish(tx, journal, plan.source);
+      await this.finish(tx, journal, plan.source, plan.kind === 'template-repair');
     });
   }
 
@@ -240,7 +245,12 @@ export class WriteGate {
     this.hooks.onPhase?.({ ...journal });
   }
 
-  private async finish(tx: Transaction, journal: Journal, source = this.hooks.source) {
+  private async finish(
+    tx: Transaction,
+    journal: Journal,
+    source = this.hooks.source,
+    template = false,
+  ) {
     const dir = runtimeDirectory(tx.root);
     const prefix = join(dir, journal.operationId + '-');
     try {
@@ -332,7 +342,7 @@ export class WriteGate {
         this.coordinator.ledger.update(tx.root, (state) => {
           state.derived = { source, entries: journal.entries.map((e) => [e.path, e.expected]) };
         });
-      } else
+      } else if (!template)
         this.hooks.onApplied?.(
           tx.root,
           journal.entries.filter((e) => !e.directory),

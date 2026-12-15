@@ -298,7 +298,34 @@ export async function saveConflictCopy() {
   });
   if (!result.copyPath || current !== session || payload !== dirtyPayload)
     throw Error('BINARY_STATE_CHANGED');
-  await reloadAfterConflict();
+  const exists = await invoke('fs:exists', { path: current.path });
+  if (current !== session || payload !== dirtyPayload) throw Error('BINARY_STATE_CHANGED');
+  if (exists) await reloadAfterConflict();
+  else {
+    const copy = await loadDocument(current.kind, result.copyPath);
+    try {
+      if (copy.sha256 !== result.sha256 || current !== session || payload !== dirtyPayload)
+        throw Error('BINARY_STATE_CHANGED');
+      await invoke('git:editorIncident', {
+        path: current.path,
+        kind: 'binary-editor',
+        verified: 'missing',
+      });
+      if (current !== session || payload !== dirtyPayload) {
+        await invoke('git:editorIncident', { path: current.path, kind: 'binary-editor' });
+        throw Error('BINARY_STATE_CHANGED');
+      }
+    } catch (error) {
+      release(copy);
+      throw error;
+    }
+    release(current);
+    session = copy;
+    dirtyPayload = null;
+    userActive = false;
+    flushFailureCode = null;
+    emit();
+  }
   return result.copyPath;
 }
 

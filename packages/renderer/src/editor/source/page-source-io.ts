@@ -78,7 +78,11 @@ export async function saveSourceText(params: {
       ? diskText !== params.baseText
       : baseVersion && !sameVersion(baseVersion, current)
   ) {
-    return { kind: 'conflict', path, diskVersion: current };
+    return {
+      kind: 'conflict',
+      path,
+      diskVersion: current ?? baseVersion ?? { modifiedAt: 'missing', size: 0 },
+    };
   }
 
   let targetPath = path;
@@ -128,7 +132,8 @@ export async function saveSourceText(params: {
       return {
         kind: 'conflict',
         path,
-        diskVersion: fileVersionOf(await io.stat(path)) ?? baseVersion,
+        diskVersion: fileVersionOf(await io.stat(path)) ??
+          baseVersion ?? { modifiedAt: 'missing', size: 0 },
       };
     }
   } else written = await io.write(targetPath, finalText);

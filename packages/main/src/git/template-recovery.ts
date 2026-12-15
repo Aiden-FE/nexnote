@@ -13,6 +13,10 @@ export async function proveTemplate(
   git: SimpleGit,
   templates: readonly (readonly string[])[],
 ) {
+  const pending = (await git.raw(['diff', '--cached', '--no-renames', '--name-only', '-z']))
+    .split('\0')
+    .filter(Boolean);
+  if (pending.some((path) => path !== file)) throw Error('UNRELATED_STAGED_CHANGES');
   const stages = await git.raw(['ls-files', '-u', '-z']);
   const sides = new Map<string, Buffer>();
   for (const line of stages.split('\0').filter(Boolean)) {
@@ -95,7 +99,7 @@ export async function repairTemplate(
   )
     throw Error('RECOVERY_DRIFT');
   await new WriteGate(coordinator).apply(
-    { ...tx, operationId, parentOperationId: tx.operationId },
+    { ...tx, kind: 'template-repair', operationId, parentOperationId: tx.operationId },
     [{ path: file, base: digest(proof.bytes), bytes: replacement }],
   );
   tx.assertHeld();
@@ -108,6 +112,9 @@ export async function repairTemplate(
   const staged = (await git.binaryCatFile(['blob', ':' + file])) as Buffer;
   if (
     !staged.equals(replacement) ||
+    (await git.raw(['diff', '--cached', '--no-renames', '--name-only', '-z']))
+      .split('\0')
+      .some((path) => path && path !== file) ||
     (await fingerprint(proof.target)) !== digest(replacement) ||
     (await git.raw(['ls-files', '-u', '-z']))
   )
