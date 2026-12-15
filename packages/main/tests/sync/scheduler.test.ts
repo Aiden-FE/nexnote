@@ -147,3 +147,22 @@ it.each([
     expect(scheduler.state).toMatchObject({ phase, code });
   },
 );
+
+it('coalesces a 500-file watcher burst without 500 persistent schedule and status writes', async () => {
+  const observe = vi.fn();
+  let release!: () => void;
+  const active = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const scheduler = new AutoSyncScheduler(async (begin) => {
+    begin('one');
+    await active;
+  }, observe);
+  scheduler.configure();
+  for (let i = 0; i < 500; i++) scheduler.trigger('external');
+  const count = observe.mock.calls.length;
+  expect(scheduler.state.rerunRequested).toBe(true);
+  release();
+  scheduler.stop();
+  expect(count).toBe(4);
+});

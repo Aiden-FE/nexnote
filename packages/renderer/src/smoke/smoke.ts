@@ -3228,8 +3228,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
         undo(dev047View) === true && dev047Text() === beforeFormat,
       );
       redo(dev047View); // 保留格式化后状态，供后续场景使用
-      await sleep(2_500); // 防抖保存 + IPC 写盘
-      const dev047FormattedOnDisk = await invoke('fs:readTextFile', { path: dev047Path });
+      let dev047FormattedOnDisk = '';
+      const saveDeadline = performance.now() + 12_000;
+      do {
+        await sleep(150);
+        dev047FormattedOnDisk = await invoke('fs:readTextFile', { path: dev047Path });
+      } while (!dev047FormattedOnDisk.includes('* item') && performance.now() < saveDeadline);
       check(
         'DEV-047 格式化全文写盘：frontmatter 原样、规范化正文落盘',
         dev047FormattedOnDisk.startsWith('---\ntitle: DEV-047\n---\n') &&

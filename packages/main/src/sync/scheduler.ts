@@ -121,10 +121,12 @@ export class AutoSyncScheduler {
       sources: [...new Set([...this.state.sources, source])],
     };
     if (this.active) {
-      this.set({
-        ...next,
-        rerunRequested: this.state.phase === 'running' || this.state.rerunRequested,
-      });
+      const rerunRequested = this.state.phase === 'running' || this.state.rerunRequested;
+      if (rerunRequested === this.state.rerunRequested && this.state.sources.includes(source)) {
+        // The durable request already represents this trigger. Persist the latest
+        // timestamp with the next transition instead of rewriting it per file.
+        this.state = { ...next, rerunRequested };
+      } else this.set({ ...next, rerunRequested });
       return;
     }
     clearTimeout(this.timer);
