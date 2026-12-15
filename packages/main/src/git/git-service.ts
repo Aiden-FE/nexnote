@@ -1,4 +1,4 @@
-import { VaultCoordinator } from '../sync/coordinator';
+import { VaultCoordinator, type Transaction } from '../sync/coordinator';
 import { createHash } from 'node:crypto';
 import { constants, mkdirSync } from 'node:fs';
 import { promises as fsp } from 'node:fs';
@@ -369,7 +369,9 @@ export class GitService {
     this.cancelAutoCommit();
     this.autoTimer = setTimeout(
       () => {
-        void this.commitAuto(summary).catch(() => undefined);
+        void this.commitAuto(summary).catch(() => {
+          if (this.root && !this.autoTimer) this.scheduleAutoCommit(summary);
+        });
       },
       Math.max(0, ms),
     );
@@ -455,9 +457,26 @@ export class GitService {
     await this.notifyCurrentStatus();
   }
 
-  async commitManual(message: string): Promise<GitOperationResult> {
+  runDoctor<T>(root: string, action: (tx: Transaction) => Promise<T>): Promise<T> {
+    return this.coordinator.run(root, 'doctor', action);
+  }
+
+  private mutate<T>(
+    root: string,
+    kind: string,
+    tx: Transaction | undefined,
+    action: (context: Transaction) => Promise<T>,
+  ) {
+    if (!tx) return this.coordinator.run(root, kind, action);
+    if (tx.kind !== 'doctor' || tx.root !== root) throw new Error('WRONG_TRANSACTION');
+    tx.assertHeld();
+    return action(tx);
+  }
+
+  async commitManual(message: string, tx?: Transaction): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, 'commitManual', async () => {
+    return this.mutate(root, 'commitManual', tx, async (ctx) => {
+      ctx.assertHeld();
       const text = cleanSummary(message);
       if (!text) throw new GitServiceError(tCurrent('git.service.EMPTY_MESSAGE'), 'EMPTY_MESSAGE');
       if (await this.isRebaseOrMergeInProgress(root)) {
@@ -482,9 +501,10 @@ export class GitService {
    * `rebase --abort` nor `merge --abort` touches worktree files; both restore
    * the pre-operation HEAD and index.
    */
-  async abortInProgressRebaseOrMerge(): Promise<GitOperationResult> {
+  async abortInProgressRebaseOrMerge(tx?: Transaction): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, 'abortInProgressRebaseOrMerge', async () => {
+    return this.mutate(root, 'abortInProgressRebaseOrMerge', tx, async (ctx) => {
+      ctx.assertHeld();
       const git = this.git(root);
       const [hasRebase, hasMerge] = await Promise.all([
         this.hasGitDirEntry(root, 'rebase-merge').then((v) =>
@@ -511,9 +531,10 @@ export class GitService {
    * 因此用户不需要再手动同步。安全边界：只要冲突文件里出现任何非应用自有文件
    * （用户笔记 / 二进制文档等），立即拒绝并保留现场交给人工，绝不覆盖用户内容。
    */
-  async resolveConflictAndContinue(): Promise<GitOperationResult> {
+  async resolveConflictAndContinue(tx?: Transaction): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, 'resolveConflictAndContinue', async () => {
+    return this.mutate(root, 'resolveConflictAndContinue', tx, async (ctx) => {
+      ctx.assertHeld();
       const git = this.git(root);
       const isRebase =
         Boolean(await this.resolveGitDirEntry(root, 'rebase-merge')) ||
@@ -641,9 +662,10 @@ export class GitService {
    * 备份原始分支上相对 rebase 目标的本地提交，再中止 rebase。
    * `orig-head` 是 rebase 前的分支 HEAD；`git rebase --abort` 本身会恢复它。
    */
-  async preserveLocalAndAbortRebaseOrMerge(): Promise<PreserveLocalAbortResult> {
+  async preserveLocalAndAbortRebaseOrMerge(tx?: Transaction): Promise<PreserveLocalAbortResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, 'preserveLocalAndAbortRebaseOrMerge', async () => {
+    return this.mutate(root, 'preserveLocalAndAbortRebaseOrMerge', tx, async (ctx) => {
+      ctx.assertHeld();
       const git = this.git(root);
       const rebaseMergeDir = await this.resolveGitDirEntry(root, 'rebase-merge');
       const rebaseApplyDir = await this.resolveGitDirEntry(root, 'rebase-apply');
@@ -1007,9 +1029,10 @@ export class GitService {
     }));
   }
 
-  async pull(input: { force?: boolean } = {}): Promise<GitOperationResult> {
+  async pull(input: { force?: boolean } = {}, tx?: Transaction): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, 'pull', async () => {
+    return this.mutate(root, 'pull', tx, async (ctx) => {
+      ctx.assertHeld();
       // 待提交的自动写入必须先落地：直接 cancelAutoCommit() 等于把它丢掉，
       // 留下 dirty 工作区让本次拉取必然失败（历史缺陷之一）。
       await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'));
@@ -1032,6 +1055,7 @@ export class GitService {
         // --no-rebase pins the merge strategy: without it modern Git aborts divergent
         // pulls with "Need to specify how to reconcile divergent branches", which would
         // hide a genuine conflict behind a generic network/auth error.
+        ctx.assertHeld();
         await git.pull(remote, status.current, { '--no-rebase': null });
       } catch (error) {
         // A failed pull can leave conflict markers and an unmerged index.
@@ -1043,15 +1067,17 @@ export class GitService {
     });
   }
 
-  async push(): Promise<GitOperationResult> {
+  async push(tx?: Transaction): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, 'push', async () => {
+    return this.mutate(root, 'push', tx, async (ctx) => {
+      ctx.assertHeld();
       try {
         const git = this.git(root);
         const status = await git.status();
         const remote = status.current ? await this.branchRemote(git, status.current) : null;
         if (!remote || !status.current)
           throw new GitServiceError(tCurrent('git.service.NO_REMOTE_PUSH'), 'NO_REMOTE');
+        ctx.assertHeld();
         await this.git(root).push(['-u', remote, status.current]);
       } catch (error) {
         await this.notifyCurrentStatus();
@@ -1073,7 +1099,7 @@ export class GitService {
    */
   async sync(options: SyncOptions): Promise<SyncResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, options.automatic ? 'auto-sync' : 'sync', async () => {
+    return this.coordinator.run(root, options.automatic ? 'auto-sync' : 'sync', async (tx) => {
       const emit = (event: SyncProgressEvent) => {
         try {
           options.onProgress?.(event);
@@ -1112,7 +1138,9 @@ export class GitService {
         const remote = preStatus.current ? await this.branchRemote(git, preStatus.current) : null;
         if (!remote || !preStatus.current)
           throw new GitServiceError(tCurrent('git.service.NO_REMOTE_SYNC'), 'NO_REMOTE');
+        tx.assertHeld();
         await git.fetch(remote);
+        tx.assertHeld();
         const afterFetch = await git.status();
         if (afterFetch.behind > 0) {
           const phase = options.strategy === 'rebase' ? 'rebasing' : 'merging';
@@ -1123,6 +1151,7 @@ export class GitService {
                 ? tCurrent('git.service.progress.rebasing')
                 : tCurrent('git.service.progress.merging'),
           });
+          tx.assertHeld();
           if (options.strategy === 'rebase') {
             await git.raw(['rebase', `${remote}/${preStatus.current}`]);
           } else {
@@ -1132,6 +1161,7 @@ export class GitService {
         const postMerge = await git.status();
         if (postMerge.ahead > 0) {
           emit({ phase: 'pushing', message: tCurrent('git.service.progress.pushing') });
+          tx.assertHeld();
           await git.push(['-u', remote, preStatus.current]);
         }
         emit({ phase: 'done' });
@@ -1161,7 +1191,7 @@ export class GitService {
     const safeParent = await safeVaultPath(parentDir);
     const safeTarget = await safeVaultPath(path.join(safeParent, name));
     await this.git(safeParent).clone(url, safeTarget);
-    this.setRoot(safeTarget);
+
     return this.notified({ message: tCurrent('git.service.cloneSuccess'), root: safeTarget });
   }
 

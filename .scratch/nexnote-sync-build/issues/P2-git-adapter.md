@@ -1,7 +1,8 @@
 # GitAdapter、分支绑定与提交隔离
 
 Stage: P2
-Status: blocked
+Status: in_progress
+Owner: Codex (2026-12-15)
 Blocked by: [单写入协调器、租约与生命周期](P1-coordinator.md)
 
 ## 代码范围

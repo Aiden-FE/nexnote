@@ -29,6 +29,7 @@ type FakeGit = GitService & {
 };
 function fakeGit(status: Partial<GitStatus> = {}): FakeGit {
   return {
+    runDoctor: (_root: string, action: () => Promise<unknown>) => action(),
     statusFor: vi.fn(async (): Promise<GitStatus> => ({
       repository: true,
       branch: 'main',
@@ -152,7 +153,6 @@ describe('ADR-0023 doctor service text language authority', () => {
       'fatal: unrelated plumbing failure',
     );
   });
-
 });
 
 describe('classifySyncError（异常分类兜底）', () => {

@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from './vault/app-store';
 import { VaultSession } from './vault/vault-session';
+import { VaultCoordinator } from './sync/coordinator';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { VaultFsService } from './fs/fs-service';
 import { AppWriteTracker } from './fs/app-write-tracker';
 import { VaultWatchService } from './fs/watch-service';
@@ -79,6 +82,25 @@ async function bootstrap(): Promise<void> {
   const vaultSession = new VaultSession({
     appStore,
     windows,
+    coordinator: new VaultCoordinator({
+      observe({ root, ...event }) {
+        const vaultKey = createHash('sha256').update(root).digest('hex');
+        const dir = join(app.getPath('userData'), 'sync', vaultKey);
+        mkdirSync(dir, { recursive: true });
+        appendFileSync(
+          join(dir, 'operations.jsonl'),
+          JSON.stringify({ ...event, at: Date.now() }) + '\n',
+        );
+      },
+    }),
+    freezeInput: () => {
+      const win = windows?.getMainWindow();
+      const enabled = win?.isEnabled();
+      if (enabled) win?.setEnabled(false);
+      return () => {
+        if (enabled && win && !win.isDestroyed()) win.setEnabled(true);
+      };
+    },
     flushEditors: async () => {
       const win = windows?.getMainWindow();
       if (win) {

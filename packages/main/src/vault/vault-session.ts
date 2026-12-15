@@ -20,6 +20,7 @@ export class VaultSession {
       windows: WindowManager;
       coordinator?: VaultCoordinator;
       flushEditors?: () => Promise<void>;
+      freezeInput?: () => () => void;
       /** vault 变化回调（DEV-003 文件监视等外部联动；open 时先完成初始化再提交 session） */
       onChanged?: (vault: VaultInfo | null) => void | Promise<void>;
     },
@@ -35,8 +36,13 @@ export class VaultSession {
     const next = this.transitions.then(async () => {
       const previous = this.currentVault;
       if (!previous) return change();
-      await this.deps.flushEditors?.();
-      return this.coordinator.drain(previous.root, change);
+      const resume = this.deps.freezeInput?.();
+      try {
+        await this.deps.flushEditors?.();
+        return await this.coordinator.drain(previous.root, change);
+      } finally {
+        resume?.();
+      }
     });
     this.transitions = next.then(
       () => undefined,
