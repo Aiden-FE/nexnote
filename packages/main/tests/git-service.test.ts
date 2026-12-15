@@ -1414,11 +1414,11 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     expect(await service.operationInProgress()).toBe(false);
   });
 
-  it('abortInProgressRebaseOrMerge 清理 rebase-merge/ 并回到干净 HEAD', async () => {
+  it('preserveLocalAndAbortRebaseOrMerge 清理 rebase-merge/ 并回到干净 HEAD', async () => {
     const { cleanup } = await setupPausedRebase();
     try {
       const before = execFileSync(gitBinary(), ['rev-parse', 'HEAD'], { cwd: root }).toString();
-      const result = await service.abortInProgressRebaseOrMerge();
+      const result = await service.preserveLocalAndAbortRebaseOrMerge();
       expect(result.message).toMatch(/中止/);
       const gitDirRaw = execFileSync(gitBinary(), ['rev-parse', '--git-dir'], {
         cwd: root,
@@ -1443,12 +1443,12 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     }
   });
 
-  it('abortInProgressRebaseOrMerge 在没有进行中操作时抛 NO_OPERATION', async () => {
+  it('preserveLocalAndAbortRebaseOrMerge 在没有进行中操作时抛 NO_OPERATION', async () => {
     await service.initialize(root);
     await fsp.writeFile(path.join(root, 'doc.md'), 'hi\n');
     await registerEdit(path.join(root, 'doc.md'));
     await service.commitAuto('seed');
-    await expect(service.abortInProgressRebaseOrMerge()).rejects.toMatchObject({
+    await expect(service.preserveLocalAndAbortRebaseOrMerge()).rejects.toMatchObject({
       code: 'NO_OPERATION',
     });
   });
@@ -1706,7 +1706,7 @@ describe.runIf(runIfGit())('同步链路：等待中的自动提交不再被丢�
     expect(await service.operationInProgress()).toBe(false);
   });
 
-  it('commitAuto 在 rebase 暂停时重新排队，rebase 结束后自动补交', async () => {
+  it('commitAuto 在 rebase 暂停时保留意图，重新验证后补交', async () => {
     await service.initialize(root);
     const rebaseDir = path.join(root, '.git', 'rebase-merge');
     mkdirSync(rebaseDir, { recursive: true });
@@ -1718,12 +1718,15 @@ describe.runIf(runIfGit())('同步链路：等待中的自动提交不再被丢�
       await service.commitAuto('保存页面');
       const duringRebase = await service.timeline();
       expect(duringRebase.some((entry) => entry.message.includes('保存页面'))).toBe(false);
-      // 跳过 ≠ 放弃：必须重新排队，否则工作区会永久 dirty。
+      const retry = vi.spyOn(service, 'commitAuto');
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      expect(retry).not.toHaveBeenCalled();
+      retry.mockRestore();
       expect(service.hasPendingAutoCommit()).toBe(true);
     } finally {
       rmSync(rebaseDir, { recursive: true, force: true });
     }
-    // rebase 结束后（debounce 已被测试工厂设为 50ms）自动补交。
+    await service.recheckBlocked();
     const deadline = Date.now() + 10_000;
     let timeline = await service.timeline();
     while (

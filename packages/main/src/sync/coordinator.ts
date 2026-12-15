@@ -142,6 +142,8 @@ export class VaultCoordinator {
   private async transaction<T>(op: Operation, work: (tx: Transaction) => Promise<T>) {
     let lease;
     try {
+      const commit = op.kind === 'resume-commit' ? this.ledger.read(op.root).commit : undefined;
+      if (op.kind === 'resume-commit' && !commit?.owner) throw new LeaseError('UNVERIFIED_COMMIT');
       const upgrade = op.kind === 'resume-upgrade' ? this.ledger.read(op.root).upgrade : undefined;
       if (op.kind === 'resume-upgrade' && !upgrade?.owner)
         throw new LeaseError('INVALID_MIGRATION');
@@ -165,9 +167,15 @@ export class VaultCoordinator {
           recoveringPush ||
           !!migration ||
           !!transfer ||
+          !!commit ||
           !!upgrade,
         expectedOwner:
-          plan?.owner ?? push?.owner ?? migration?.owner ?? transfer?.owner ?? upgrade?.owner,
+          commit?.owner ??
+          plan?.owner ??
+          push?.owner ??
+          migration?.owner ??
+          transfer?.owner ??
+          upgrade?.owner,
       });
     } catch (error) {
       this.observe({
@@ -198,6 +206,8 @@ export class VaultCoordinator {
           existsSync(join(op.root, '.nexnote/sync-runtime/write.json'))
         )
           throw new LeaseError('WRITE_RECOVERY_REQUIRED');
+        if (op.kind !== 'resume-commit' && this.ledger.read(op.root).commit)
+          throw new LeaseError('COMMIT_RECOVERY_REQUIRED');
         if (op.kind !== 'resume-migration' && this.ledger.read(op.root).migration)
           throw new LeaseError('MIGRATION_RECOVERY_REQUIRED');
         if (
@@ -227,6 +237,7 @@ export class VaultCoordinator {
             'resume-push',
             'resume-migration',
             'resume-transfer',
+            'resume-commit',
             'resume-upgrade',
           ].includes(op.kind) ||
             success),

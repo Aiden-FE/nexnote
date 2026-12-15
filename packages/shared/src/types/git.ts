@@ -13,9 +13,7 @@ export type GitRepairAction =
   | 'commit'
   | 'pull'
   | 'push'
-  | 'abort-rebase-or-merge'
   | 'preserve-local-and-abort'
-  | 'force-abort-rebase-or-merge'
   | 'resolve-conflict-and-continue';
 export interface GitSyncIssue {
   category: GitSyncIssueCategory;

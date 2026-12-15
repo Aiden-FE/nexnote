@@ -104,6 +104,9 @@ it('keeps legacy patches intact and blocks residual sequencer work across reopen
     engine.setRoot(a);
     const before = snapshot('before');
     expect((await engine.preflight(a, true)).preserve).toBe(true);
+    const { GitSyncDoctor } = await import('../../src/git/git-sync-doctor');
+    const doctor = new GitSyncDoctor({ git: engine, getRoot: () => a });
+    expect((await doctor.diagnose()).plan.action).toBeNull();
     await engine.recheckBlocked();
     expect(diag.open(a).map((i) => i.code)).toContain('RESIDUAL_OPERATION_STATE');
     await expect(engine.sync({ strategy: 'merge' })).rejects.toThrow('OPERATION_IN_PROGRESS');
@@ -115,5 +118,20 @@ it('keeps legacy patches intact and blocks residual sequencer work across reopen
     expect(diag.preview(a)).toContain('legacy-recovery');
     expect(diag.preview(a)).not.toContain('secret patch');
     expect(diag.open(a)).toHaveLength(0);
+  });
+}, 30000);
+
+it('syncs ordinary Markdown setext headings without a local conflict', async () => {
+  await scenario('setext', async ({ a, git, snapshot }) => {
+    const { digest } = await import('./git-lab');
+    const text = 'Title\n=======\nBody\n';
+    const engine = new SyncEngine({ useSystemGit: true });
+    engine.setRoot(a);
+    writeFileSync(join(a, 'doc.md'), text);
+    engine.registerWrites(a, [{ path: 'doc.md', sha256: digest(text) }]);
+    expect((await engine.status()).conflict).toBe(false);
+    await engine.sync({ strategy: 'merge' });
+    expect(git(a, 'show', '@{u}:doc.md')).toBe(text.trim());
+    expect(snapshot('synced').status).toBe('');
   });
 }, 30000);

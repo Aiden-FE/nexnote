@@ -57,6 +57,7 @@ export class AutoSyncScheduler {
     }
     if (restored?.phase === 'blocked' && restored.code !== 'VAULT_SWITCHING') {
       this.set(restored);
+      if (restored.code === 'LOCK_BLOCKED') this.arm(0, 'restart');
       return;
     }
     if (restored && ['running', 'pending', 'backoff'].includes(restored.phase)) {
@@ -99,7 +100,13 @@ export class AutoSyncScheduler {
     if (this.interval && !this.active) this.schedule();
   }
   trigger(source: Trigger) {
-    if (!this.interval || this.state.phase === 'blocked') return;
+    if (!this.interval) return;
+    if (
+      this.state.phase === 'blocked' &&
+      (this.state.code !== 'LOCK_BLOCKED' ||
+        !['retry', 'restart', 'resume', 'online'].includes(source))
+    )
+      return;
     if (this.state.phase === 'backoff' && !['retry', 'online', 'restart'].includes(source)) return;
     const now = Date.now();
     const next = {
@@ -156,9 +163,10 @@ export class AutoSyncScheduler {
         phase: retry ? 'backoff' : 'blocked',
         code: failed,
         retries,
-        dueAt: retry ? Date.now() + delay : undefined,
+        dueAt: retry ? Date.now() + delay : lock ? Date.now() + this.interval : undefined,
       });
       if (retry) this.arm(delay, 'retry');
+      else if (lock) this.arm(this.interval, 'retry');
       return;
     }
     if (!followup && this.state.rerunRequested) {

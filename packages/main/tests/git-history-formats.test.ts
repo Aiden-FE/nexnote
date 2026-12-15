@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { promises as fsp, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,6 +47,19 @@ describe.runIf(runIfGit())('Git 文档历史多格式', () => {
     await fsp.writeFile(path.join(root, 'report.docx'), Buffer.from('PK\u0003\u0004docx-bytes'));
     await fsp.mkdir(path.join(root, '.nexnote', 'metadata'), { recursive: true });
     await fsp.writeFile(path.join(root, '.nexnote', 'metadata', 'cGFnZS5tZA.json'), '{}');
+    service.registerWrites(
+      root,
+      await Promise.all(
+        ['page.md', 'note.markdown', 'report.docx', '.nexnote/metadata/cGFnZS5tZA.json'].map(
+          async (file) => ({
+            path: file,
+            sha256: createHash('sha256')
+              .update(await fsp.readFile(path.join(root, file)))
+              .digest('hex'),
+          }),
+        ),
+      ),
+    );
     await service.commitManual('multi-format');
 
     const history = await service.confidenceHistory();

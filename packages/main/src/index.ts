@@ -86,6 +86,7 @@ async function bootstrap(): Promise<void> {
     preflight: (root: string): Promise<{ preserve: boolean }> =>
       git.preflight(root, app.hasSingleInstanceLock()),
     resumeWrites: async (root: string): Promise<void> => {
+      await git.resumeCommit(root);
       await git.resumeMigration(root);
       await git.resumeTransfer(root);
       await fs.writes.resume(root);

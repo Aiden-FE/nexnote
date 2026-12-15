@@ -92,3 +92,47 @@ it.each(['merge', 'rebase'])(
   },
   30000,
 );
+
+it.each(['before-index', 'after-index', 'drift'])(
+  'recovers a journaled local commit after %s exit',
+  async (phase) => {
+    await scenario('local-commit-' + phase, async ({ a, git, snapshot }) => {
+      writeFileSync(join(a, 'other.md'), 'staged');
+      git(a, 'add', 'other.md');
+      writeFileSync(join(a, 'other.md'), 'worktree');
+      writeFileSync(join(a, 'doc.md'), 'new');
+      const before = snapshot('before');
+      const child = spawnSync(
+        process.execPath,
+        [
+          join(import.meta.dirname, 'write-crash.mjs'),
+          a,
+          'commit-' + (phase === 'drift' ? 'before-index' : phase),
+        ],
+        { windowsHide: true, timeout: 20000, encoding: 'utf8' },
+      );
+      expect(child.status, child.stderr).toBe(phase === 'after-index' ? 85 : 84);
+      const changed = snapshot('exit');
+      expect(changed.head).not.toBe(before.head);
+      const coordinator = new VaultCoordinator({ stateDir: join(dirname(a), 'profile') });
+      const app = new SyncEngine({ useSystemGit: true, coordinator });
+      app.setRoot(a);
+      if (phase === 'drift') {
+        writeFileSync(join(a, 'doc.md'), 'other staged');
+        git(a, 'add', 'doc.md');
+        await expect(app.resumeCommit(a)).rejects.toThrow('INDEX_DRIFT');
+        expect(git(a, 'show', ':doc.md')).toBe('other staged');
+        return;
+      }
+      await app.resumeCommit(a);
+      await app.resumeCommit(a);
+      expect(git(a, 'show', ':other.md')).toBe('staged');
+      expect(readFileSync(join(a, 'other.md'), 'utf8')).toBe('worktree');
+      expect(git(a, 'show', ':doc.md')).toBe('new');
+      expect(snapshot('after').head).toBe(changed.head);
+      expect(coordinator.ledger.read(a).pending).toHaveLength(0);
+      await coordinator.run(a, 'probe', async () => {});
+    });
+  },
+  30000,
+);

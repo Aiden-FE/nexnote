@@ -52,6 +52,8 @@ if (['merge', 'rebase'].includes(process.argv[3])) {
 }
 if (
   [
+    'commit-before-index',
+    'commit-after-index',
     'backup',
     'after-rules',
     'before-index',
@@ -75,13 +77,13 @@ if (
   };
   const open = promises.open;
   promises.open = async function (file, ...args) {
-    if (phase === 'before-index' && String(file).endsWith('index.lock')) process.exit(84);
+    if (phase.endsWith('before-index') && String(file).endsWith('index.lock')) process.exit(84);
     return open.call(this, file, ...args);
   };
   const rename = promises.rename;
   promises.rename = async function (from, to) {
     const result = await rename.call(this, from, to);
-    if (phase === 'after-index' && String(from).endsWith('index.lock')) process.exit(85);
+    if (phase.endsWith('after-index') && String(from).endsWith('index.lock')) process.exit(85);
     return result;
   };
   const apply = WriteGate.prototype.apply;
@@ -113,6 +115,17 @@ if (
     coordinator: new VaultCoordinator({ stateDir: join(dirname(root), 'profile') }),
   });
   engine.setRoot(root);
+  if (phase.startsWith('commit-')) {
+    engine.registerWrites(root, [
+      {
+        path: 'doc.md',
+        sha256: createHash('sha256')
+          .update(readFileSync(join(root, 'doc.md')))
+          .digest('hex'),
+      },
+    ]);
+    await engine.commitAuto('example');
+  }
   await engine.sync({ strategy: 'rebase' });
   process.exit(1);
 }

@@ -632,17 +632,17 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     const root = created.data.root;
     const git = services.git as unknown as {
       root: string | null;
-      autoTimer: ReturnType<typeof setTimeout> | null;
+      commitDebounce: ReturnType<typeof setTimeout> | null;
     };
     await ipc.invoke('git:recordAutoCommit', { summary: '未提交', debounceMs: 60_000 });
     expect(git.root).toBe(root);
-    expect(git.autoTimer).not.toBeNull();
+    expect(git.commitDebounce).not.toBeNull();
 
     const closed = (await ipc.invoke('vault:close')) as { ok: boolean };
     expect(closed.ok).toBe(true);
     expect(session.getCurrent()).toBeNull();
     expect(git.root).toBeNull();
-    expect(git.autoTimer).toBeNull();
+    expect(git.commitDebounce).toBeNull();
   });
 
   it('所有写操作路径都会安排自动提交（DEV-083：vault:saveLayout 不再触发）', async () => {
@@ -650,14 +650,14 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     const { services } = makeServices();
     registerAllIpcHandlers(ipc, services);
     await ipc.invoke('vault:create', { parentDir: tmp, name: 'all-mutations', initGit: true });
-    const git = services.git as unknown as { autoTimer: ReturnType<typeof setTimeout> | null };
+    const git = services.git as unknown as { commitDebounce: ReturnType<typeof setTimeout> | null };
 
     await ipc.invoke('fs:createNote', { parentDir: '', name: 'One' });
-    expect(git.autoTimer).not.toBeNull();
+    expect(git.commitDebounce).not.toBeNull();
     services.git.cancelAutoCommit();
 
     await ipc.invoke('fs:renameLinked', { from: 'One.md', to: 'Two.md' });
-    expect(git.autoTimer).not.toBeNull();
+    expect(git.commitDebounce).not.toBeNull();
     services.git.cancelAutoCommit();
 
     // DEV-083/ADR-0016：layout 仅本地保留，vault:saveLayout 不再 scheduleAutoCommit。
@@ -670,7 +670,7 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
         dockWidth: 320,
       },
     });
-    expect(git.autoTimer).toBeNull();
+    expect(git.commitDebounce).toBeNull();
   });
 
   it('git:statusChanged 事件在写入、自动提交、手动提交后发送', async () => {

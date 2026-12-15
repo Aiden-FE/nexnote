@@ -22,10 +22,8 @@ export const GIT_REPAIR_ACTIONS: readonly GitRepairAction[] = [
   'commit',
   'pull',
   'push',
-  'abort-rebase-or-merge',
   'resolve-conflict-and-continue',
   'preserve-local-and-abort',
-  'force-abort-rebase-or-merge',
 ];
 
 const ISSUE_MESSAGE_KEYS: Record<string, string> = {
@@ -62,10 +60,8 @@ const REPAIR_ACTION_KEYS: Record<GitRepairAction, string> = {
   commit: 'git.doctor.action.commit',
   pull: 'git.doctor.action.pull',
   push: 'git.doctor.action.push',
-  'abort-rebase-or-merge': 'git.doctor.action.abort-rebase-or-merge',
   'resolve-conflict-and-continue': 'git.doctor.action.resolve-conflict-and-continue',
   'preserve-local-and-abort': 'git.doctor.action.preserve-local-and-abort',
-  'force-abort-rebase-or-merge': 'git.doctor.action.force-abort-rebase-or-merge',
 };
 
 /** 分类 / 修复命令预览这类用户可读服务状态在主进程按当前语言成文。 */
@@ -342,7 +338,6 @@ function planFor(
       // DEV-083: rebase/merge 暂停时的默认推荐动作改为「保留本地 ahead 提交并中止」。
       // 这避免了 `git rebase --abort` 把用户未推送的笔记提交也撤回的副作用——
       // 用户感知到的「内容被还原」正是这个根源。
-      // 旧的 `abort-rebase-or-merge` 仍然保留在白名单里供显式降级使用。
       if (status.rebaseInProgress) {
         return {
           action: 'preserve-local-and-abort',
@@ -527,20 +522,10 @@ export class GitSyncDoctor {
         'CONFLICT_PRESENT',
       );
     const allowedAction = diagnosis.plan.action;
-    // DEV-083: REBASE_IN_PROGRESS 的 plan 默认推荐 preserve-local-and-abort，
-    // 但弹窗同时提供 force-abort（用户显式放弃本地）与旧 abort 入口；
-    // 三个 abort 系 action 都被允许签发票据，安全边界由 execute 的
-    // TOCTOU + SyncEngine 层保持。
-    // DEV-090: 冲突可自动收敛时额外允许 resolve-conflict-and-continue。
-    const abortFamily: readonly GitRepairAction[] = [
-      'abort-rebase-or-merge',
-      'preserve-local-and-abort',
-      'force-abort-rebase-or-merge',
-    ];
     const actionAllowed =
       (code === 'DIVERGED' && (action === 'integrate-merge' || action === 'integrate-rebase')) ||
       allowedAction === action ||
-      (code === 'REBASE_IN_PROGRESS' && abortFamily.includes(action));
+      (code === 'REBASE_IN_PROGRESS' && action === 'preserve-local-and-abort');
     if (!actionAllowed)
       throw new GitSyncDoctorError(
         tCurrent('git.doctor.error.ACTION_NOT_ALLOWED', {
@@ -608,9 +593,7 @@ export class GitSyncDoctor {
       // blanket STATE_DRIFT. Resolve that case first so users get an accurate
       // "already resolved" message instead of "you must re-diagnose".
       if (
-        (entry.action === 'abort-rebase-or-merge' ||
-          entry.action === 'preserve-local-and-abort' ||
-          entry.action === 'force-abort-rebase-or-merge' ||
+        (entry.action === 'preserve-local-and-abort' ||
           entry.action === 'resolve-conflict-and-continue') &&
         !(snapshot.rebaseInProgress ?? false)
       )
@@ -626,9 +609,7 @@ export class GitSyncDoctor {
       // unmerged index, so it is allowed through this guard too.
       if (
         snapshot.conflict &&
-        entry.action !== 'abort-rebase-or-merge' &&
         entry.action !== 'preserve-local-and-abort' &&
-        entry.action !== 'force-abort-rebase-or-merge' &&
         entry.action !== 'resolve-conflict-and-continue'
       )
         throw new GitSyncDoctorError(
@@ -666,9 +647,6 @@ export class GitSyncDoctor {
         } else if (entry.action === 'pull') {
           await this.deps.git.pull({}, tx);
           message = tCurrent('git.doctor.result.pull');
-        } else if (entry.action === 'abort-rebase-or-merge') {
-          await this.deps.git.abortInProgressRebaseOrMerge(tx);
-          message = tCurrent('git.doctor.result.abort');
         } else if (entry.action === 'resolve-conflict-and-continue') {
           try {
             message = (await this.deps.git.resolveConflictAndContinue(tx)).message;
@@ -709,9 +687,6 @@ export class GitSyncDoctor {
             recoveryDir: result.recoveryDir,
           };
           message = result.message;
-        } else if (entry.action === 'force-abort-rebase-or-merge') {
-          await this.deps.git.abortInProgressRebaseOrMerge(tx);
-          message = tCurrent('git.doctor.result.forceAbort');
         } else {
           await this.deps.git.push(tx);
           message = tCurrent('git.doctor.result.push');
@@ -796,7 +771,7 @@ export class GitSyncDoctor {
     if (!root || this.deps.getRoot() !== root) throw Error('STALE_VAULT');
     const { issue, status } = diagnosis;
     const content =
-      '请用简体中文解释此 Git 同步状态及安全下一步。只输出简短说明，不输出命令或索要凭据。\\n' +
+      '请用简体中文解释此 Git 同步状态及安全下一步。只输出简短说明，不输出命令或索要凭据。\n' +
       JSON.stringify({
         category: issue.category,
         code: issue.code,

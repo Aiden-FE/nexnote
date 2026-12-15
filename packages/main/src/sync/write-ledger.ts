@@ -7,6 +7,17 @@ type Version = [string, string | null];
 interface State {
   schedule?: ScheduleState;
   lastSuccessAt?: number;
+  commit?: {
+    version: 1;
+    owner: string;
+    operationId: string;
+    branch: string;
+    head: string;
+    tree: string;
+    index: string;
+    paths: string[];
+    consume: Version[];
+  };
   upgrade?: {
     version: 1;
     owner: string;

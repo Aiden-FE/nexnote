@@ -641,14 +641,11 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.repair': '执行本地修复',
   'git.doctor.preserveAbort': '保留笔记并中止',
   'git.doctor.preserveAbortRebase': '保留笔记并中止 rebase',
-  'git.doctor.discardLocal': '放弃本地改动',
   'git.doctor.dismiss': '忽略',
   'git.doctor.busy.resolving': '正在解决…',
   'git.doctor.busy.preserving': '正在保留…',
-  'git.doctor.busy.aborting': '正在中止…',
   'git.doctor.busy.repairing': '正在修复…',
   'git.doctor.title.continueRepair': '改为备份本地提交并中止 rebase（同步不会完成）',
-  'git.doctor.title.discardLocal': '会丢弃你未推送的笔记提交——仅在你想完全放弃本地修改时使用',
   'git.doctor.issue.NOT_A_REPOSITORY': '当前目录不是 Git 仓库',
   'git.doctor.issue.REBASE_IN_PROGRESS': '存在未完成的 rebase/merge',
   'git.doctor.issue.MERGE_CONFLICT': '存在未解决的合并冲突',
@@ -682,14 +679,10 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.staged': '暂存区已有独立版本，请先在 Git 中核对。',
   'git.doctor.action.pull': 'git pull --no-rebase（拒绝脏工作区）',
   'git.doctor.action.push': 'git push（普通推送，从不 force）',
-  'git.doctor.action.abort-rebase-or-merge':
-    'git rebase --abort（或 git merge --abort，按当前状态选择）',
   'git.doctor.action.resolve-conflict-and-continue':
     '规范化应用自有文件（.gitignore）→ git rebase --continue → git push',
   'git.doctor.action.preserve-local-and-abort':
-    '备份原始本地提交到 .nexnote/.rebase-recovery/ → git rebase --abort（恢复原分支）',
-  'git.doctor.action.force-abort-rebase-or-merge':
-    'git rebase --abort（丢弃 ahead commits，不备份）',
+    '将本地提交、暂存区和工作树备份到 .nexnote/sync-runtime/recovery/，核验后中止整合',
   'git.doctor.status.branch': '当前分支 {branch}',
   'git.doctor.status.changed': '{count} 个未提交文件',
   'git.doctor.status.ahead': '领先远程 {count} 个提交',
@@ -710,10 +703,8 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.error.DOCTOR_UNAVAILABLE': 'Git doctor 未初始化',
   'git.doctor.result.commit': '已提交本地变更',
   'git.doctor.result.pull': '已拉取远程更新',
-  'git.doctor.result.abort': '已中止未完成的 rebase/merge',
   'git.doctor.recoveryNotice':
     '已中止整合。冲突期间的编辑可能只保留在备份中，请核对知识库内的 {dir}。',
-  'git.doctor.result.forceAbort': '已丢弃本地 ahead commits 并中止 rebase',
   'git.doctor.result.push': '已推送本地提交',
   'vault.error.name.EMPTY': '名称不能为空',
   'vault.error.name.TOO_LONG': '名称过长（≤64 字符）',
@@ -2405,16 +2396,12 @@ export const MESSAGES_EN_US = {
   'git.doctor.repair': 'Run local repair',
   'git.doctor.preserveAbort': 'Keep notes and abort',
   'git.doctor.preserveAbortRebase': 'Keep notes and abort rebase',
-  'git.doctor.discardLocal': 'Discard local changes',
   'git.doctor.dismiss': 'Dismiss',
   'git.doctor.busy.resolving': 'Resolving…',
   'git.doctor.busy.preserving': 'Preserving…',
-  'git.doctor.busy.aborting': 'Aborting…',
   'git.doctor.busy.repairing': 'Repairing…',
   'git.doctor.title.continueRepair':
     'Back up local commits and abort the rebase instead (sync will not complete)',
-  'git.doctor.title.discardLocal':
-    'This discards unpushed note commits—use only when you want to abandon local changes',
   'git.doctor.issue.NOT_A_REPOSITORY': 'The current directory is not a Git repository',
   'git.doctor.issue.REBASE_IN_PROGRESS': 'A rebase/merge is unfinished',
   'git.doctor.issue.MERGE_CONFLICT': 'There are unresolved merge conflicts',
@@ -2453,14 +2440,10 @@ export const MESSAGES_EN_US = {
   'git.doctor.staged': 'Review the independently staged version in Git first.',
   'git.doctor.action.pull': 'git pull --no-rebase (rejects a dirty worktree)',
   'git.doctor.action.push': 'git push (ordinary push; never force)',
-  'git.doctor.action.abort-rebase-or-merge':
-    'git rebase --abort (or git merge --abort, based on the current state)',
   'git.doctor.action.resolve-conflict-and-continue':
     'Normalize app-owned files (.gitignore) → git rebase --continue → git push',
   'git.doctor.action.preserve-local-and-abort':
-    'Back up original local commits to .nexnote/.rebase-recovery/ → git rebase --abort (restore original branch)',
-  'git.doctor.action.force-abort-rebase-or-merge':
-    'git rebase --abort (discards ahead commits without backup)',
+    'Back up commits, index and working files under .nexnote/sync-runtime/recovery/, verify them and abort integration',
   'git.doctor.status.branch': 'Current branch {branch}',
   'git.doctor.status.changed': '{count} uncommitted files',
   'git.doctor.status.ahead': '{count} commits ahead of remote',
@@ -2483,10 +2466,8 @@ export const MESSAGES_EN_US = {
   'git.doctor.error.DOCTOR_UNAVAILABLE': 'The Git doctor is not initialized',
   'git.doctor.result.commit': 'Local changes committed',
   'git.doctor.result.pull': 'Remote updates pulled',
-  'git.doctor.result.abort': 'Unfinished rebase/merge aborted',
   'git.doctor.recoveryNotice':
     'Integration aborted. Edits made during the conflict may exist only in the backup. Check {dir} in your vault.',
-  'git.doctor.result.forceAbort': 'Local ahead commits discarded and rebase aborted',
   'git.doctor.result.push': 'Local commits pushed',
   'vault.error.name.EMPTY': 'Name cannot be empty',
   'vault.error.name.TOO_LONG': 'Name is too long (64 characters maximum)',

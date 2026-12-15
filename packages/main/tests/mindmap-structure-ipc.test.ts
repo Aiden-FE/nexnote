@@ -1,3 +1,4 @@
+import { VaultFsService } from '../src/fs/fs-service';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -38,6 +39,7 @@ async function vault(): Promise<string> {
 
 function servicesFor(root: string): IpcServices {
   return {
+    fs: new VaultFsService(() => root),
     vaultSession: { getCurrent: () => ({ root }) },
     // sidecar 写入后要触发自动提交（否则未跟踪 sidecar 会长期把工作区卡成 dirty）。
     git: {

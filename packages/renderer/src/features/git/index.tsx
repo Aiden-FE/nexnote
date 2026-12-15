@@ -277,7 +277,7 @@ function GitStatusItem() {
           data-testid="status-git-health"
           onClick={() => void diagnose()}
         >
-          {tr('git.health.' + status.runtime.phase)}
+          {tr(`git.health.${status.runtime.phase}`)}
         </button>
       )}
       {status.conflict && (
@@ -686,9 +686,7 @@ function DoctorDialog({
   const editorBlocked = health?.incidents.some((i) => i.kind !== 'git-integration');
   const canRepair =
     diagnosis.plan.action !== null && (!editorBlocked || diagnosis.issue.category === 'conflict');
-  const isRebaseRepair =
-    diagnosis.plan.action === 'preserve-local-and-abort' ||
-    diagnosis.plan.action === 'abort-rebase-or-merge';
+  const isRebaseRepair = diagnosis.plan.action === 'preserve-local-and-abort';
   // DEV-090：应用自有文件冲突可自动收敛并继续同步——这是「真正解决」，作为首选。
   const isContinueRepair = diagnosis.plan.action === 'resolve-conflict-and-continue';
   const issueText = doctorIssueText(diagnosis.issue);
@@ -703,7 +701,7 @@ function DoctorDialog({
       {health && (
         <section data-testid="sync-health" className="my-2 grid gap-1 border-y py-2 text-xs">
           <strong>
-            {tr('git.health.' + health.phase)} {health.code}
+            {tr(`git.health.${health.phase}`)} {health.code}
           </strong>
           <p>
             {tr('git.health.last')}{' '}
@@ -719,7 +717,7 @@ function DoctorDialog({
           )}
           {health.incidents.map((i, n) => (
             <p key={n}>
-              {tr('git.health.' + i.kind)} · {i.code} · {i.phase}
+              {tr(`git.health.${i.kind}`)} · {i.code} · {i.phase}
             </p>
           ))}
           {editorBlocked && <p>{tr('git.health.resolveEditor')}</p>}
@@ -870,15 +868,6 @@ function DoctorDialog({
               className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
             >
               {busy ? tr('git.doctor.busy.preserving') : tr('git.doctor.preserveAbortRebase')}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onRepairAction('force-abort-rebase-or-merge')}
-              className="rounded border border-destructive/40 px-2 py-1 text-xs text-destructive disabled:opacity-60"
-              title={tr('git.doctor.title.discardLocal')}
-            >
-              {busy ? tr('git.doctor.busy.aborting') : tr('git.doctor.discardLocal')}
             </button>
           </>
         ) : canRepair ? (

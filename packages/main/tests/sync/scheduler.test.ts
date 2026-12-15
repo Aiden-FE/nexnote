@@ -102,3 +102,27 @@ it('retries a dropped transport on online', async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(s.state.phase).toBe('scheduled');
 });
+
+it.each(['restart', 'online', 'timer'] as const)(
+  'rechecks a prolonged lease block on %s without losing the request',
+  async (mode) => {
+    vi.useFakeTimers();
+    let held = true;
+    const run = vi.fn(async () => {
+      if (held) throw Object.assign(Error('locked'), { code: 'LOCK_BLOCKED' });
+    });
+    const app = new AutoSyncScheduler(run);
+    app.configure(300);
+    app.trigger('timer');
+    await vi.advanceTimersByTimeAsync(35000);
+    expect(app.state.phase).toBe('blocked');
+    const before = run.mock.calls.length;
+    held = false;
+    if (mode === 'restart') app.configure(300, app.state);
+    if (mode === 'online') app.trigger('online');
+    await vi.advanceTimersByTimeAsync(mode === 'timer' ? 310000 : 100);
+    expect(run.mock.calls.length).toBe(before + 1);
+    expect(app.state.phase).toBe('scheduled');
+    app.stop();
+  },
+);

@@ -441,7 +441,7 @@ describe('AI 解释（脱敏降级）', () => {
 });
 
 describe('常量', () => {
-  it('TTL 默认 5 分钟；action 白名单包含 DEV-083 新增的 preserve/force abort', () => {
+  it('TTL 默认 5 分钟；中止操作必须先保留本地内容', () => {
     expect(GIT_DOCTOR_TICKET_TTL_MS).toBe(5 * 60_000);
     expect(GIT_REPAIR_ACTIONS).toEqual([
       'integrate-merge',
@@ -449,10 +449,8 @@ describe('常量', () => {
       'commit',
       'pull',
       'push',
-      'abort-rebase-or-merge',
       'resolve-conflict-and-continue',
       'preserve-local-and-abort',
-      'force-abort-rebase-or-merge',
     ]);
   });
   it('GitSyncDoctorError 携带稳定 code', () => {
@@ -495,22 +493,30 @@ describe('DEV-082 rebase-in-progress 路径', () => {
 
   it('命令返回成功但操作标记残留时禁止报修复成功', async () => {
     const git = fakeGit({ rebaseInProgress: true });
-    git.abortInProgressRebaseOrMerge = vi.fn(async () => ({
-      message: '已中止未完成的 rebase/merge',
-      status: {} as GitStatus,
+    git.preserveLocalAndAbortRebaseOrMerge = vi.fn(async () => ({
+      message: 'verified',
+      root: 'vault',
+      preservedHead: 'a',
+      recoveryRef: 'ref',
+      replayStatus: 'not-needed' as const,
+      aheadCount: 0,
+      exported: 0,
+      replayed: 0,
+      failed: [],
+      recoveryDir: 'backup',
     }));
     const { doctor } = doctorWith(git);
-    const { ticket } = await doctor.prepare('force-abort-rebase-or-merge');
+    const { ticket } = await doctor.prepare('preserve-local-and-abort');
     expect(ticket).toMatch(/^[0-9a-f-]{36}$/i);
     await expect(doctor.execute(ticket)).rejects.toMatchObject({ code: 'REPAIR_UNVERIFIED' });
-    expect(git.abortInProgressRebaseOrMerge).toHaveBeenCalledOnce();
+    expect(git.preserveLocalAndAbortRebaseOrMerge).toHaveBeenCalledOnce();
   });
 
   it('execute 期间 rebase 已自然结束 → NO_OPERATION，doctor 不再触发 abort', async () => {
     const git = fakeGit({ rebaseInProgress: true });
-    git.abortInProgressRebaseOrMerge = vi.fn();
+    git.preserveLocalAndAbortRebaseOrMerge = vi.fn();
     const { doctor } = doctorWith(git);
-    const { ticket } = await doctor.prepare('force-abort-rebase-or-merge');
+    const { ticket } = await doctor.prepare('preserve-local-and-abort');
     // simulate the rebase being resolved or aborted before the user clicked confirm
     git.statusFor.mockResolvedValue({
       repository: true,
@@ -524,7 +530,7 @@ describe('DEV-082 rebase-in-progress 路径', () => {
       usingSystemGit: false,
     });
     await expect(doctor.execute(ticket)).rejects.toMatchObject({ code: 'NO_OPERATION' });
-    expect(git.abortInProgressRebaseOrMerge).not.toHaveBeenCalled();
+    expect(git.preserveLocalAndAbortRebaseOrMerge).not.toHaveBeenCalled();
   });
 });
 

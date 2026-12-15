@@ -46,14 +46,12 @@ export function normalizeDebounceMs(raw: unknown): number {
   return Math.min(DEBOUNCE_RANGE_MS.max, Math.max(DEBOUNCE_RANGE_MS.min, Math.round(n)));
 }
 
-const VERSIONED_NEXNOTE_FILES: readonly string[] = [];
 const OS_METADATA_FILES = ['.DS_Store', 'Thumbs.db', 'desktop.ini'] as const;
 
 /**
  * 候选文件仍需校验所有冲突阶段和 Git 生成的工作树内容。
  */
 export const SELF_RESOLVABLE_CONFLICT_FILES: readonly string[] = ['.gitignore'];
-const VERSIONED_NEXNOTE_PATHS = VERSIONED_NEXNOTE_FILES.map((file) => `.nexnote/${file}`);
 const OS_METADATA_FILES_LOWER = OS_METADATA_FILES.map((file) => file.toLowerCase());
 
 export function isVaultSyncGuardedPath(file: string): boolean {
@@ -70,7 +68,7 @@ export function isVaultSyncGuardedPath(file: string): boolean {
   if (normalized.toLowerCase().startsWith('.nexnote/metadata/')) {
     return (segments.at(-1) ?? '').includes('.tmp-');
   }
-  return !VERSIONED_NEXNOTE_PATHS.includes(normalized);
+  return true;
 }
 
 export class GitServiceError extends Error {
@@ -187,7 +185,7 @@ export class SyncEngine {
   private systemFallbackWarned = false;
   private readonly defaultDebounceMs: number;
   private readonly minCommitIntervalMs: number;
-  private autoTimer: ReturnType<typeof setTimeout> | null = null;
+  private commitDebounce: ReturnType<typeof setTimeout> | null = null;
   private lastCommitAt = 0;
   private statusListener: ((status: GitStatus) => void) | null = null;
   private commitListener: ((root: string, files: string[]) => void) | null = null;
@@ -313,7 +311,7 @@ export class SyncEngine {
     if (status.files.some((f) => derived.has(f.path) && f.index !== ' '))
       throw Error('DERIVED_DRIFT');
     const message = 'nexnote:derived:confidence ' + source;
-    await this.commit(tx.root, message, derived, verify);
+    await this.commit(tx, message, derived, verify);
     tx.assertHeld();
     const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
     if (!(await isDerivedCommit(git, head, message))) throw Error('INVALID_DERIVATION');
@@ -426,10 +424,19 @@ export class SyncEngine {
 
   async recheckBlocked() {
     const root = this.root;
-    if (!root || !this.diagnostics?.open(root).some((i) => i.kind === 'git-integration')) return;
+    if (
+      !root ||
+      (!this.hasPendingAutoCommit() &&
+        !this.diagnostics?.open(root).some((i) => i.kind === 'git-integration'))
+    )
+      return;
     const generation = this.generation;
     await this.coordinator.run(root, 'verify-recovery', async (tx) => {
       if (this.root !== root || this.generation !== generation) throw Error('STALE_VAULT');
+      if (this.hasPendingAutoCommit() && !(await this.hasPendingGitOperation(root))) {
+        this.assertEditorSafety(root);
+        await this.flushInside(tCurrent('git.service.autoSummarySavePage'), tx);
+      }
       await this.verifyGitIncidents(tx, true);
     });
   }
@@ -563,7 +570,7 @@ export class SyncEngine {
     const git = this.git(safe);
     if (!(await this.isRepository(safe))) await git.init();
     await this.ensureSyncGuard(safe, tx);
-    await this.commit(safe, INITIAL_MESSAGE());
+    await this.commit(tx, INITIAL_MESSAGE());
     const result = {
       message: tCurrent('git.service.initializeSuccess'),
       status: await this.statusFor(safe),
@@ -580,25 +587,25 @@ export class SyncEngine {
     // Per-call overrides are subject to the same safety floor as persisted settings.
     const ms = debounceMs === undefined ? this.debounceMs : normalizeDebounceMs(debounceMs);
     this.cancelAutoCommit();
-    this.autoTimer = setTimeout(
+    this.commitDebounce = setTimeout(
       () => {
-        void this.commitAuto(summary).catch(() => {
-          if (this.root && !this.autoTimer) this.scheduleAutoCommit(summary);
-        });
+        void this.commitAuto(summary).catch(() =>
+          this.notifyCurrentStatus().catch(() => undefined),
+        );
       },
       Math.max(0, ms),
     );
   }
 
   cancelAutoCommit(): void {
-    if (this.autoTimer) clearTimeout(this.autoTimer);
-    this.autoTimer = null;
+    if (this.commitDebounce) clearTimeout(this.commitDebounce);
+    this.commitDebounce = null;
   }
 
   /** 是否存在排队中的自动提交计时器（关窗/sync 前据此决定是否需要 flush）。 */
   hasPendingAutoCommit(): boolean {
     return (
-      this.autoTimer !== null ||
+      this.commitDebounce !== null ||
       !!(this.root && this.coordinator.ledger.read(this.root).pending.length)
     );
   }
@@ -625,7 +632,7 @@ export class SyncEngine {
   async operationInProgress(): Promise<boolean> {
     const root = this.root;
     if (!root) return false;
-    return this.isRebaseOrMergeInProgress(root);
+    return this.hasPendingGitOperation(root);
   }
 
   async commitAuto(
@@ -647,34 +654,27 @@ export class SyncEngine {
     // A paused rebase/merge must never receive another layout commit: doing so
     // is what scrambled the todo list and stacked unstaged changes on top of
     // the conflict. Surface status so the UI shows the rebase badge instead.
-    if (await this.isRebaseOrMergeInProgress(root)) {
+    if (await this.hasPendingGitOperation(root)) {
       await this.notifyCurrentStatus();
-      // 跳过 ≠ 放弃：重新排队，冲突解决/中止后自动补交，避免工作区永久 dirty
-      // 导致后续每次 sync 都被 WORKTREE_DIRTY 拦下。
-      this.scheduleAutoCommit(summary);
+      // Keep the durable write batch until the next verified recovery or sync.
       return;
     }
     const wait = this.minCommitIntervalMs - (Date.now() - this.lastCommitAt);
     if (wait > 0 && options.skipThrottle !== true) {
-      this.autoTimer = setTimeout(() => void this.commitAuto(summary).catch(() => undefined), wait);
+      this.commitDebounce = setTimeout(
+        () => void this.commitAuto(summary).catch(() => undefined),
+        wait,
+      );
       return;
     }
     const git = this.git(root);
     const status = await git.status();
     if (this.hasUnresolvedConflict(status) || (await this.hasConflictMarkers(root, status))) {
       await this.notifyCurrentStatus();
-      this.scheduleAutoCommit(summary);
-      return;
-    }
-    // Skip a layout-only auto-commit when the versioned config/layout blobs are
-    // already byte-identical to HEAD. This stops the recurring pattern of many
-    // "保存知识库布局" commits that rewrite config.json without a real change.
-    if (await this.versionedConfigAlreadyAtHead(root, summary)) {
-      await this.notifyCurrentStatus();
       return;
     }
     if (this.coordinator.ledger.read(root).derived) await this.applyDerived(tx);
-    await this.commit(root, `${AUTO_PREFIX} ${cleanSummary(summary)}`);
+    await this.commit(tx, `${AUTO_PREFIX} ${cleanSummary(summary)}`);
     await this.applyDerived(tx);
     await this.notifyCurrentStatus();
   }
@@ -725,7 +725,7 @@ export class SyncEngine {
     tx.assertHeld();
     this.assertEditorSafety(root);
     const git = this.git(root);
-    if ((await this.isRebaseOrMergeInProgress(root)) || (await git.raw(['ls-files', '-u', '-z'])))
+    if ((await this.hasPendingGitOperation(root)) || (await git.raw(['ls-files', '-u', '-z'])))
       throw new TargetError('OPERATION_IN_PROGRESS');
     const adapter = new GitAdapter(git, tx);
     const target = await adapter.bind();
@@ -746,7 +746,7 @@ export class SyncEngine {
     } catch (error) {
       tx.assertHeld();
       const unmerged = await git.raw(['ls-files', '-u', '-z']);
-      if (unmerged && (await this.isRebaseOrMergeInProgress(root))) {
+      if (unmerged && (await this.hasPendingGitOperation(root))) {
         this.diagnostics?.detect(
           root,
           'git-integration',
@@ -849,7 +849,7 @@ export class SyncEngine {
       ctx.assertHeld();
       const text = cleanSummary(message);
       if (!text) throw new GitServiceError(tCurrent('git.service.EMPTY_MESSAGE'), 'EMPTY_MESSAGE');
-      if (await this.isRebaseOrMergeInProgress(root)) {
+      if (await this.hasPendingGitOperation(root)) {
         throw new GitServiceError(
           tCurrent('git.service.REBASE_IN_PROGRESS_COMMIT'),
           'REBASE_IN_PROGRESS',
@@ -887,11 +887,11 @@ export class SyncEngine {
             throw new GitServiceError('STATE_DRIFT', 'STATE_DRIFT');
         };
         await ensureUnchanged();
-        await this.commit(root, MANUAL_PREFIX + ' ' + text, batch, ensureUnchanged);
+        await this.commit(ctx, MANUAL_PREFIX + ' ' + text, batch, ensureUnchanged);
         this.coordinator.ledger.update(root, (state) => {
           state.pending = state.pending.filter(([file]) => !batch.has(file));
         });
-      } else await this.commit(root, MANUAL_PREFIX + ' ' + text);
+      } else await this.commit(ctx, MANUAL_PREFIX + ' ' + text);
       await this.applyDerived(ctx);
       const result = {
         message: tCurrent('git.service.manualCommitCreated'),
@@ -900,11 +900,6 @@ export class SyncEngine {
       this.notifyStatus(result.status);
       return result;
     });
-  }
-
-  async abortInProgressRebaseOrMerge(tx?: Transaction): Promise<GitOperationResult> {
-    const result = await this.preserveLocalAndAbortRebaseOrMerge(tx);
-    return this.notified({ message: result.message, root: result.root });
   }
 
   /** Only exact application templates and untouched Git conflict bytes qualify. */
@@ -1079,29 +1074,6 @@ export class SyncEngine {
       .catch(() => false);
   }
 
-  /**
-   * True when a layout auto-commit has no actual tracked-file changes left by the
-   * time the debounce fires. After DEV-083/ADR-0016 `.nexnote/config.json` and
-   * `.nexnote/layout.json` are no longer tracked, so layout-only timer firings
-   * produce an empty `git diff --name-only` and can be skipped without losing any
-   * committed state.
-   */
-  private async versionedConfigAlreadyAtHead(root: string, summary: string): Promise<boolean> {
-    if (summary !== tCurrent('git.service.layoutSummary')) return false;
-    const git = this.git(root);
-    const hasHead = Boolean(
-      (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim(),
-    );
-    if (!hasHead) return false;
-    const modified = (await git.raw(['diff', '--name-only', '-z', '--no-renames']))
-      .split('\0')
-      .filter(Boolean);
-    const untracked = (await git.raw(['ls-files', '-z', '--others', '--exclude-standard']))
-      .split('\0')
-      .filter(Boolean);
-    return modified.length === 0 && untracked.length === 0;
-  }
-
   private cachedStatus?: GitStatus;
   private runtime(root: string): GitStatus['runtime'] {
     const { phase, operationId, code, retries, dueAt } = this.scheduler.state;
@@ -1227,8 +1199,11 @@ export class SyncEngine {
     }
     const status = await git.status();
     const remote = status.current ? await this.branchRemote(git, status.current) : null;
+    const rebaseInProgress = await this.hasPendingGitOperation(root, true);
     const conflict =
-      this.hasUnresolvedConflict(status) || (await this.hasConflictMarkers(root, status));
+      this.hasUnresolvedConflict(status) ||
+      (await this.hasConflictMarkers(root, status)) ||
+      (!rebaseInProgress && (await this.hasPendingGitOperation(root)));
     const result: GitStatus = {
       ...(root === this.root && this.diagnostics ? { runtime: this.runtime(root) } : {}),
       repository: true,
@@ -1238,7 +1213,7 @@ export class SyncEngine {
       behind: status.behind,
       remote,
       conflict,
-      rebaseInProgress: await this.isRebaseOrMergeInProgress(root),
+      rebaseInProgress,
       usingSystemGit: runtime.source === 'system',
     };
     if (root === this.root) this.cachedStatus = result;
@@ -1417,7 +1392,7 @@ export class SyncEngine {
         .open(root)
         .filter((i) => i.kind === kind && i.pathHash === pathHash);
       if (!affected.length) return;
-      if (await this.isRebaseOrMergeInProgress(root)) throw Error('OPERATION_IN_PROGRESS');
+      if (await this.hasPendingGitOperation(root)) throw Error('OPERATION_IN_PROGRESS');
       tx.assertHeld();
       this.registerWrites(root, [{ path: relative, sha256: actual }]);
       for (const i of affected) diagnostics.resolve(root, i.incidentId, actual ?? 'missing');
@@ -1450,7 +1425,7 @@ export class SyncEngine {
     const current = await fingerprint(await safeVaultPath(path.join(root, '.gitignore')));
     if (
       digest(Buffer.from(JSON.stringify(binding))) !== plan.binding ||
-      (await this.isRebaseOrMergeInProgress(root)) ||
+      (await this.hasPendingGitOperation(root)) ||
       (await this.hasGitDirEntry(root, 'index.lock')) ||
       (current !== plan.ignore && current !== plan.rules)
     )
@@ -1486,7 +1461,7 @@ export class SyncEngine {
       plan.rules = rules;
       update();
       await this.commit(
-        root,
+        tx,
         'nexnote: migrate device-local settings',
         new Map([['.gitignore', rules]]),
         async (tree) => {
@@ -1533,6 +1508,54 @@ export class SyncEngine {
       delete state.plan;
     });
   }
+  async resumeCommit(root: string) {
+    const ledger = this.coordinator.ledger;
+    if (!ledger.read(root).commit) return;
+    await this.coordinator.run(root, 'resume-commit', async (tx) => {
+      const plan = ledger.read(root).commit;
+      if (plan?.version !== 1 || !plan.paths.length || (await this.hasPendingGitOperation(root)))
+        throw new TargetError('UNVERIFIED_COMMIT');
+      plan.owner = tx.ownerToken!;
+      ledger.update(root, (state) => {
+        state.commit = plan;
+      });
+      const git = this.git(root);
+      const branch = (await git.raw(['symbolic-ref', 'HEAD'])).trim();
+      if (branch !== plan.branch) throw new TargetError('TARGET_DRIFT');
+      const head = (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim();
+      const index = await git.raw(['ls-files', '--stage', '-z']);
+      const unchanged = digest(Buffer.from(index)) === plan.index;
+      if (head === plan.head) {
+        if (!unchanged) throw new TargetError('INDEX_DRIFT');
+      } else {
+        const actual = (await git.raw(['log', '-1', '--format=%T %P', 'HEAD'])).trim();
+        if (actual !== [plan.tree, plan.head].join(' ').trim())
+          throw new TargetError('TARGET_DRIFT');
+        if (unchanged) {
+          const temp = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-resume-index-'));
+          try {
+            tx.assertHeld();
+            await this.alignIndex(root, git, index, plan.paths, temp);
+          } finally {
+            await fsp.rm(temp, { recursive: true, force: true });
+          }
+        }
+        const changed = (
+          await git.raw(['diff', '--cached', '--no-renames', '--name-only', '-z'])
+        ).split('\0');
+        if (plan.paths.some((p) => changed.includes(p))) throw new TargetError('INDEX_DRIFT');
+      }
+      tx.assertHeld();
+      ledger.update(root, (state) => {
+        if (head !== plan.head) {
+          const consumed = new Map(plan.consume);
+          state.pending = state.pending.filter(([file, sha]) => consumed.get(file) !== sha);
+        }
+        delete state.commit;
+      });
+    });
+  }
+
   async resumeMigration(root: string) {
     const state = this.coordinator.ledger.read(root);
     if (state.upgrade) {
@@ -1562,7 +1585,7 @@ export class SyncEngine {
       const git = this.git(root);
       const adapter = new GitAdapter(git, tx);
       const explicit = plan.phase === 'merge' || plan.phase === 'rebase';
-      if (explicit && (await this.isRebaseOrMergeInProgress(root))) {
+      if (explicit && (await this.hasPendingGitOperation(root))) {
         const ref = 'refs/nexnote/recovery/' + plan.operationId;
         const original = (await git.raw(['rev-parse', '--verify', ref])).trim();
         const rebase =
@@ -1602,7 +1625,7 @@ export class SyncEngine {
       const upstream = (await git.raw(['rev-parse', target.tracking])).trim();
       if (
         createHash('sha256').update(JSON.stringify(target)).digest('hex') !== plan.targetHash ||
-        (await this.isRebaseOrMergeInProgress(root)) ||
+        (await this.hasPendingGitOperation(root)) ||
         (await this.hasGitDirEntry(root, 'index.lock')) ||
         (await git.raw(['--no-optional-locks', 'status', '--porcelain=v1', '-z'])) ||
         (plan.phase === 'integrate' && plan.upstream !== upstream) ||
@@ -1643,7 +1666,7 @@ export class SyncEngine {
       });
       const git = this.git(root);
       if (
-        (await this.isRebaseOrMergeInProgress(root)) ||
+        (await this.hasPendingGitOperation(root)) ||
         (await this.hasGitDirEntry(root, 'index.lock'))
       )
         throw new TargetError('OPERATION_IN_PROGRESS');
@@ -1685,7 +1708,7 @@ export class SyncEngine {
       tx.assertHeld();
       const prior = (await git.raw(['rev-parse', '--verify', target.tracking])).trim();
       const local = (await git.raw(['rev-parse', '--verify', 'HEAD'])).trim();
-      if ((await this.isRebaseOrMergeInProgress(root)) || (await git.raw(['ls-files', '-u', '-z'])))
+      if ((await this.hasPendingGitOperation(root)) || (await git.raw(['ls-files', '-u', '-z'])))
         throw new TargetError('OPERATION_IN_PROGRESS');
       const result = await adapter.fetch(target);
       const { head, upstream, ahead, behind } = result;
@@ -1702,7 +1725,7 @@ export class SyncEngine {
       };
       this.diagnostics?.record(root, { ...context, stage: 'fetched' });
       if (head !== local) throw new TargetError('TARGET_DRIFT');
-      const marker = await this.isRebaseOrMergeInProgress(root);
+      const marker = await this.hasPendingGitOperation(root);
       const unmerged = await git.raw(['ls-files', '-u', '-z']);
       tx.assertHeld();
       if (marker || unmerged) {
@@ -1733,16 +1756,14 @@ export class SyncEngine {
     };
     try {
       this.assertEditorSafety(root);
-      if (await this.isRebaseOrMergeInProgress(root))
-        throw new TargetError('OPERATION_IN_PROGRESS');
+      if (await this.hasPendingGitOperation(root)) throw new TargetError('OPERATION_IN_PROGRESS');
       if (this.coordinator.ledger.read(root).derived) await this.applyDerived(tx);
       let migrated:
         { target: Awaited<ReturnType<GitAdapter['bind']>>; upstream: string } | undefined;
       const legacy = await trackedDeviceFiles(git);
       if (legacy.length) {
         const target = await adapter.bind();
-        if (await this.isRebaseOrMergeInProgress(root))
-          throw new TargetError('OPERATION_IN_PROGRESS');
+        if (await this.hasPendingGitOperation(root)) throw new TargetError('OPERATION_IN_PROGRESS');
         const status = await git.status();
         if (status.files.some((f) => !legacy.includes(f.path) || f.index !== ' '))
           throw new TargetError('MIGRATION_STAGED');
@@ -1790,8 +1811,7 @@ export class SyncEngine {
           );
       }
       const target = migrated?.target ?? (await adapter.bind());
-      if (await this.isRebaseOrMergeInProgress(root))
-        throw new TargetError('OPERATION_IN_PROGRESS');
+      if (await this.hasPendingGitOperation(root)) throw new TargetError('OPERATION_IN_PROGRESS');
       await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'), tx);
       const status = await git.status();
       if (status.files.length)
@@ -1973,7 +1993,7 @@ export class SyncEngine {
         });
         await gate.apply(tx, [{ path: relative, bytes, base }]);
         await this.commit(
-          root,
+          tx,
           `${RESTORE_PREFIX} restore ${relative} from ${commit.slice(0, 8)}`,
           new Map([[relative, digest(bytes)]]),
           () => this.verifySource(root, head),
@@ -2012,12 +2032,12 @@ export class SyncEngine {
    * 它只是 rebase 停留期间指向最近 checkout 提交的伪引用，可能在 rebase 机制
    * 结束后残留；孤立的 REBASE_HEAD 下 `git status` 完全干净，git 不认为有任何
    * 操作进行中。历史缺陷：状态检测把它算作“rebase 进行中”，而
-   * abortInProgressRebaseOrMerge / preserveLocalAndAbortRebaseOrMerge /
+   * preserveLocalAndAbortRebaseOrMerge /
    * resolveConflictAndContinue 都只认上面三个标记，导致部分设备永久显示
    * “存在未完成的 rebase/merge”，同时每次修复都正确地报 NO_OPERATION，
    * commitAuto/commitManual 也被同一个误报锁死。
    */
-  private async isRebaseOrMergeInProgress(root: string): Promise<boolean> {
+  private async hasPendingGitOperation(root: string, integrationOnly = false): Promise<boolean> {
     const git = this.git(root);
     const gitDirRaw = await git.raw(['rev-parse', '--git-dir']).catch(() => '');
     const gitDir = gitDirRaw.trim();
@@ -2032,7 +2052,7 @@ export class SyncEngine {
       'sequencer',
     ];
     const checks = await Promise.all(
-      markers.map((name) =>
+      (integrationOnly ? markers.slice(0, 3) : markers).map((name) =>
         fsp
           .access(path.join(base, name))
           .then(() => true)
@@ -2049,7 +2069,16 @@ export class SyncEngine {
     const changedFiles = status.files.map((file) => file.path).filter(Boolean);
     for (const file of changedFiles) {
       const contents = await fsp.readFile(path.join(root, file), 'utf8').catch(() => null);
-      if (contents && /^(<<<<<<< |=======|>>>>>>> )/m.test(contents)) return true;
+      if (!contents) continue;
+      let start = false,
+        divider = false;
+      for (const line of contents.split(/\r?\n/)) {
+        if (line.startsWith('<<<<<<< ')) {
+          start = true;
+          divider = false;
+        } else if (start && line === '=======') divider = true;
+        else if (divider && line.startsWith('>>>>>>> ')) return true;
+      }
     }
     return false;
   }
@@ -2098,12 +2127,14 @@ export class SyncEngine {
     }
   }
   private async commit(
-    root: string,
+    tx: Transaction,
     message: string,
     derived?: Map<string, string | null>,
     beforeCommit?: (tree: string) => Promise<void>,
     migration: string[] = [],
   ): Promise<void> {
+    const { root } = tx;
+    tx.assertHeld();
     this.assertEditorSafety(root);
     const automatic = derived !== undefined || message.startsWith(AUTO_PREFIX);
     const registeredOnly = automatic || message.startsWith(MANUAL_PREFIX);
@@ -2112,9 +2143,8 @@ export class SyncEngine {
     await this.verifyBatch(root, batch);
     const git = this.git(root);
     await this.ensureIdentity(git);
-    const hasHead = Boolean(
-      (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim(),
-    );
+    const originalHead = (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim();
+    const hasHead = !!originalHead;
     // --no-renames reports both endpoints of a rename as separate add/delete entries;
     // with rename detection the source would collapse into the destination.
     const stagedBefore = new Set(
@@ -2252,11 +2282,52 @@ export class SyncEngine {
       }
       const tree = (await isolated.raw(['write-tree'])).trim();
       await beforeCommit?.(tree);
-      await isolated.commit(message);
-      if ((await git.raw(['rev-parse', 'HEAD^{tree}'])).trim() !== tree)
-        throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
+      tx.assertHeld();
+      const ledger = this.coordinator.ledger;
+      const independent = !ledger.read(root).upgrade;
+      if (independent) {
+        const branch = (await git.raw(['symbolic-ref', 'HEAD'])).trim();
+        const current = (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim();
+        if (current !== originalHead) throw new TargetError('TARGET_DRIFT');
+        ledger.update(root, (state) => {
+          state.commit = {
+            version: 1,
+            owner: tx.ownerToken!,
+            operationId: tx.operationId,
+            branch,
+            head: originalHead,
+            tree,
+            index: digest(Buffer.from(indexBefore))!,
+            paths: committed,
+            consume: [...batch].filter(([file]) => !conflictsWithStaged(file)),
+          };
+        });
+      }
+      tx.assertHeld();
+      try {
+        await isolated.commit(message);
+        if ((await git.raw(['rev-parse', 'HEAD^{tree}'])).trim() !== tree)
+          throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
+      } catch (error) {
+        // A rejected hook has no commit to finish. Keep the pending batch for retry.
+        tx.assertHeld();
+        if (
+          independent &&
+          originalHead &&
+          (await git.raw(['rev-parse', '--verify', 'HEAD'])).trim() === originalHead &&
+          (await git.raw(['ls-files', '--stage', '-z'])) === indexBefore
+        )
+          ledger.update(root, (state) => {
+            delete state.commit;
+          });
+        throw error;
+      }
       await this.alignIndex(root, git, indexBefore, committed, temp);
       consume();
+      if (independent)
+        ledger.update(root, (state) => {
+          delete state.commit;
+        });
       this.lastCommitAt = Date.now();
       if (!derived) this.commitListener?.(root, committed);
     } finally {
@@ -2501,7 +2572,7 @@ export class SyncEngine {
     if (updateRules) batch.set('.gitignore', await updateRules());
     if (binary.length || batch.size) {
       await this.commit(
-        root,
+        tx,
         'nexnote: stop tracking binary documents',
         batch,
         async () => {
@@ -2532,7 +2603,7 @@ export class SyncEngine {
       );
     tx.assertHeld();
     const git = this.git(root);
-    if ((await this.isRebaseOrMergeInProgress(root)) || (await git.raw(['ls-files', '-u'])).length)
+    if ((await this.hasPendingGitOperation(root)) || (await git.raw(['ls-files', '-u'])).length)
       return;
     const staged = (await git.raw(['diff', '--cached', '--name-only', '-z', '--no-renames']))
       .split('\0')
