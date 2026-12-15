@@ -24,7 +24,14 @@ const outputDir =
   process.env.NEXNOTE_SMOKE_OUTPUT_DIR ?? mkdtempSync(join(tmpdir(), 'nexnote-smoke-results-'));
 rmSync(outputDir, { recursive: true, force: true });
 console.log(`[smoke:ci] writable evidence directory: ${outputDir}`);
-const child = spawn(appPath, [], {
+// This measures foreground interaction even when a headless runner or
+// another window occludes the desktop. Never pass these flags to normal launches.
+const interactionArgs = [
+  '--disable-background-timer-throttling',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+];
+const child = spawn(appPath, interactionArgs, {
   env: {
     ...process.env,
     NEXNOTE_SMOKE: '1',
