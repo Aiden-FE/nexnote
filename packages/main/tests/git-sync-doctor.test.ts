@@ -9,8 +9,8 @@ import {
   classifySyncIssue,
   sanitizeDiagnosticText,
 } from '../src/git/git-sync-doctor';
-import type { GitService } from '../src/git/git-service';
-import { GitServiceError } from '../src/git/git-service';
+import type { SyncEngine } from '../src/git/sync-engine';
+import { GitServiceError } from '../src/git/sync-engine';
 import type { GitStatus } from '@nexnote/shared';
 
 // Silence @typescript-eslint/no-unused-vars when the only references live inside
@@ -19,8 +19,8 @@ import type { GitStatus } from '@nexnote/shared';
 const _gitServiceErrorRef = GitServiceError;
 void _gitServiceErrorRef;
 
-/** 可控 GitService 替身：statusFor / commitManual / pull / push 全部可编程。 */
-type FakeGit = GitService & {
+/** 可控 SyncEngine 替身：statusFor / commitManual / pull / push 全部可编程。 */
+type FakeGit = SyncEngine & {
   statusFor: ReturnType<typeof vi.fn>;
   commitManual: ReturnType<typeof vi.fn>;
   pull: ReturnType<typeof vi.fn>;

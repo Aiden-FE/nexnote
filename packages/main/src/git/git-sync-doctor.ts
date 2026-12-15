@@ -9,8 +9,8 @@ import type {
   GitSyncIssue,
   GitSyncIssueCategory,
 } from '@nexnote/shared';
-import type { GitService } from './git-service';
-import { GitServiceError, SELF_RESOLVABLE_CONFLICT_FILES, sanitizeRemoteText } from './git-service';
+import type { SyncEngine } from './sync-engine';
+import { GitServiceError, SELF_RESOLVABLE_CONFLICT_FILES, sanitizeRemoteText } from './sync-engine';
 import type { AiService } from '../ai/ai-service';
 import { tCurrent } from '@nexnote/shared';
 
@@ -104,12 +104,12 @@ interface DoctorTicket {
   root: string;
   action: GitRepairAction;
   snapshot: GitDoctorStatusSnapshot;
-  fingerprint?: Awaited<ReturnType<GitService['doctorFingerprint']>>;
+  fingerprint?: Awaited<ReturnType<SyncEngine['doctorFingerprint']>>;
   expiresAt: number;
 }
 
 export interface GitSyncDoctorDeps {
-  git: GitService;
+  git: SyncEngine;
   /** 可选：未配置 AI 时自动降级为规则解释（explanationSource: 'rules'）。 */
   ai?: Pick<AiService, 'chatCompletion'>;
   getRoot: () => string | null;
@@ -127,7 +127,7 @@ function snapshotOf(
     conflict: boolean;
     rebaseInProgress?: boolean;
   },
-  fingerprint?: Awaited<ReturnType<GitService['doctorFingerprint']>>,
+  fingerprint?: Awaited<ReturnType<SyncEngine['doctorFingerprint']>>,
 ): GitDoctorStatusSnapshot {
   const snapshot: GitDoctorStatusSnapshot = {
     branch: status.branch,
@@ -152,7 +152,7 @@ function sameFiles(
   );
 }
 
-type DoctorFingerprint = Awaited<ReturnType<GitService['doctorFingerprint']>>;
+type DoctorFingerprint = Awaited<ReturnType<SyncEngine['doctorFingerprint']>>;
 
 /** 诊断快照若带内容指纹则直接复用，避免 prepare 二次读仓库。 */
 function fingerprintFromSnapshot(snapshot: GitDoctorStatusSnapshot): DoctorFingerprint | undefined {
@@ -519,7 +519,7 @@ export class GitSyncDoctor {
     // DEV-083: REBASE_IN_PROGRESS 的 plan 默认推荐 preserve-local-and-abort，
     // 但弹窗同时提供 force-abort（用户显式放弃本地）与旧 abort 入口；
     // 三个 abort 系 action 都被允许签发票据，安全边界由 execute 的
-    // TOCTOU + GitService 层保持。
+    // TOCTOU + SyncEngine 层保持。
     // DEV-090: 冲突可自动收敛时额外允许 resolve-conflict-and-continue。
     const abortFamily: readonly GitRepairAction[] = [
       'abort-rebase-or-merge',
@@ -555,7 +555,7 @@ export class GitSyncDoctor {
 
   /**
    * 显式确认执行：ticket 一次性消费 + TTL + root/action/status 三重 TOCTOU 校验。
-   * 只调用 GitService 既有安全路径（commitManual / pull / push），无其它命令入口。
+   * 只调用 SyncEngine 既有安全路径（commitManual / pull / push），无其它命令入口。
    */
   async execute(ticket: string): Promise<GitDoctorRepairExecuteResult> {
     const entry = this.tickets.get(ticket);
@@ -700,7 +700,7 @@ export class GitSyncDoctor {
 
   private async fingerprintOf(
     root: string,
-  ): Promise<Awaited<ReturnType<GitService['doctorFingerprint']>> | undefined> {
+  ): Promise<Awaited<ReturnType<SyncEngine['doctorFingerprint']>> | undefined> {
     try {
       return await this.deps.git.doctorFingerprint(root);
     } catch {
@@ -714,9 +714,9 @@ export class GitSyncDoctor {
    */
   private async captureSnapshot(
     root: string,
-    status: Awaited<ReturnType<GitService['statusFor']>>,
+    status: Awaited<ReturnType<SyncEngine['statusFor']>>,
   ): Promise<
-    [GitDoctorStatusSnapshot, Awaited<ReturnType<GitService['doctorFingerprint']>> | undefined]
+    [GitDoctorStatusSnapshot, Awaited<ReturnType<SyncEngine['doctorFingerprint']>> | undefined]
   > {
     if (!status.repository)
       return [snapshotOf(status), { headOid: null, remoteOid: null, porcelain: '', files: [] }];

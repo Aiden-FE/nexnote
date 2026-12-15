@@ -2,7 +2,7 @@ import { digest, type Change } from '../sync/write-gate';
 import type { ConfidenceFactor, ConfidenceResult, GraphSnapshot } from '@nexnote/shared';
 import { promises as fsp } from 'node:fs';
 import * as nodePath from 'node:path';
-import type { GitFileHistoryIndex, GitService } from '../git/git-service';
+import type { GitFileHistoryIndex, SyncEngine } from '../git/sync-engine';
 import type { LinkIndexService } from '../indexer/index-service';
 import { readVaultConfig } from '../vault/vault-manager';
 import { setFrontmatterNumber } from '../fs/page-ops';
@@ -185,7 +185,7 @@ export class ConfidenceService {
 
   constructor(
     private readonly index: LinkIndexService,
-    private readonly git: GitService,
+    private readonly git: SyncEngine,
     private readonly onComputed: (paths: string[] | null) => void = () => undefined,
     private readonly onError: (error: unknown) => void = () => undefined,
     recordAppWrite?: (absPath: string, expected: string | null, operationId: string) => void,

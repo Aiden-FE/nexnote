@@ -2,12 +2,12 @@ import { VaultFsService } from '../../src/fs/fs-service';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { it, expect } from 'vitest';
-import { GitService } from '../../src/git/git-service';
+import { SyncEngine } from '../../src/git/sync-engine';
 import { scenario, digest, commitBarrier } from './git-lab';
 
 it('isolates a registered batch from staged-only bytes and unregistered edits', async () => {
   await scenario('batch', async ({ a, git, snapshot, record }) => {
-    const app = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+    const app = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0 });
     app.setRoot(a);
     const name = '-[草稿] !.xlsx';
     const bytes = Buffer.from([0, 13, 10, 255, 10]);
@@ -37,7 +37,7 @@ it('isolates a registered batch from staged-only bytes and unregistered edits', 
 
 it('never overwrites a competing git add during the commit hook', async () => {
   await scenario('index-drift', async ({ a, git, snapshot }) => {
-    const app = new GitService({ useSystemGit: true });
+    const app = new SyncEngine({ useSystemGit: true });
     app.setRoot(a);
     const path = join(a, 'doc.md');
     writeFileSync(path, 'mine');
@@ -60,7 +60,7 @@ it('never overwrites a competing git add during the commit hook', async () => {
 
 it('only commits the application write, including on manual commit', async () => {
   await scenario('fs-register', async ({ a, git, snapshot }) => {
-    const app = new GitService({ useSystemGit: true });
+    const app = new SyncEngine({ useSystemGit: true });
     app.setRoot(a);
     const fs = new VaultFsService(() => a, undefined, app);
     await fs.writeTextFile('doc.md', 'saved');

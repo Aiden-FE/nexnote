@@ -583,9 +583,9 @@ check('dugite 为 optionalDependency 且发布门禁校验 bundled Git payload',
     )
   )
     throw new Error('git runtime resolver must fail closed without system fallback');
-  const gitService = readFileSync(resolve(root, 'packages/main/src/git/git-service.ts'), 'utf8');
+  const gitService = readFileSync(resolve(root, 'packages/main/src/git/sync-engine.ts'), 'utf8');
   if (!/GIT_BINARY_MISSING/.test(gitService))
-    throw new Error('GitService must surface GIT_BINARY_MISSING instead of silent PATH fallback');
+    throw new Error('SyncEngine must surface GIT_BINARY_MISSING instead of silent PATH fallback');
   const verifyScript = readFileSync(resolve(root, 'scripts/verify-bundled-git.mjs'), 'utf8');
   if (!/app\.asar\.unpacked/.test(verifyScript) || !/::error::/.test(verifyScript))
     throw new Error('verify-bundled-git must walk asar.unpacked and emit GitHub annotations');

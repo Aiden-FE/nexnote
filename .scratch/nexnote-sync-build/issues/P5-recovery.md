@@ -1,7 +1,8 @@
 # 冲突、自愈、诊断与旧库迁移
 
 Stage: P5
-Status: blocked
+Status: in_progress
+Owner: Codex (2026-12-15)
 Blocked by: [自动同步状态机与请求调度](P4-scheduler.md)
 
 ## 代码范围

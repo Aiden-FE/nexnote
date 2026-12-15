@@ -19,7 +19,7 @@ export function registerSettingsHandlers(registrar: IpcRegistrar): void {
       const root = services.vaultSession.getCurrent()?.root;
       if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
       const settings = await readVaultSettings(root);
-      // vault config 是自动提交间隔的唯一权威；每次加载都回灌 GitService，
+      // vault config 是自动提交间隔的唯一权威；每次加载都回灌 SyncEngine，
       // 保证重启/切换 vault 后立即采用持久化值。
       services.git.setDebounceMs(settings.git.autoCommitIntervalMs);
       return ok(settings);
@@ -42,6 +42,11 @@ export function registerSettingsHandlers(registrar: IpcRegistrar): void {
       const updated = await saveVaultSettings(root, payload.patch, services.fs);
       // vault config 是自动提交间隔的唯一权威；UI 保存后立即应用。
       services.git.setDebounceMs(updated.git.autoCommitIntervalMs);
+      if (
+        payload.patch.git?.autoSyncIntervalSec !== undefined ||
+        payload.patch.git?.syncStrategy !== undefined
+      )
+        services.git.configureAutoSync(updated.git.autoSyncIntervalSec, updated.git.syncStrategy);
       services.windows.sendToMainWindow('settings:changed', {
         global: services.settings.get(),
         vault: updated,

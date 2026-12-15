@@ -5,12 +5,12 @@ import { scenario, digest } from './git-lab';
 import { VaultCoordinator } from '../../src/sync/coordinator';
 import { VaultFsService } from '../../src/fs/fs-service';
 import { WriteGate } from '../../src/sync/write-gate';
-import { GitService } from '../../src/git/git-service';
+import { SyncEngine } from '../../src/git/sync-engine';
 import { VaultSession } from '../../src/vault/vault-session';
 
 function desktop(root: string) {
   const coordinator = new VaultCoordinator({ stateDir: join(dirname(root), 'profile') });
-  const git = new GitService({ coordinator, useSystemGit: true, minCommitIntervalMs: 0 });
+  const git = new SyncEngine({ coordinator, useSystemGit: true, minCommitIntervalMs: 0 });
   const fs = new VaultFsService(() => root, undefined, git, coordinator);
   const session = new VaultSession({
     coordinator,

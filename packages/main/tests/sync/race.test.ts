@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { VaultCoordinator } from '../../src/sync/coordinator';
-import { GitService } from '../../src/git/git-service';
+import { SyncEngine } from '../../src/git/sync-engine';
 import { scenario, commitBarrier, digest } from './git-lab';
 
 it.each(['manual', 'timer'])(
@@ -16,7 +16,7 @@ it.each(['manual', 'timer'])(
           events.push(event.kind + '-' + event.stage + (event.code ?? ''));
         },
       });
-      const app = new GitService({ useSystemGit: true, coordinator });
+      const app = new SyncEngine({ useSystemGit: true, coordinator });
       app.setRoot(a);
       const before = snapshot('before');
       writeFileSync(join(a, 'doc.md'), 'edited\n');

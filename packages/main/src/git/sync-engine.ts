@@ -1,3 +1,4 @@
+import { AutoSyncScheduler, type ScheduleState } from '../sync/scheduler';
 import { confidenceOnly, isDerivedCommit } from './derived-commit';
 import { WriteGate, type Change, digest, fingerprint } from '../sync/write-gate';
 import { GitAdapter, TargetError } from './git-adapter';
@@ -75,8 +76,9 @@ export class GitServiceError extends Error {
   }
 }
 
-export interface GitServiceOptions {
+export interface SyncEngineOptions {
   coordinator?: VaultCoordinator;
+  onSchedule?: (root: string, state: ScheduleState) => void;
   /** 生产默认使用 dugite 的嵌入式 Git；因安装损坏不可用时仅开发环境退回系统 Git。 */
   useSystemGit?: boolean;
   /**
@@ -96,6 +98,7 @@ export interface SyncProgressEvent {
 
 export interface SyncOptions {
   automatic?: boolean;
+  onStarted?: (id: string) => void;
   strategy: 'rebase' | 'merge';
   onProgress?: (event: SyncProgressEvent) => void;
 }
@@ -165,7 +168,7 @@ export function sanitizeGitProcessEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   return result;
 }
 
-export class GitService {
+export class SyncEngine {
   private root: string | null = null;
   private useSystemGit: boolean;
   private readonly allowSystemGitFallback: boolean;
@@ -182,12 +185,8 @@ export class GitService {
   /** DEV-072：本进程生命周期内的网络代理配置；从 SettingsService 注入。 */
   private networkProxyEnv: NodeJS.ProcessEnv | null = null;
   private networkCliConfig: string[] | null = null;
-  /** DEV-073：定时自动同步计时器（vault 活跃时按 vault 配置触发 sync）。 */
-  private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
-  private autoSyncIntervalSec = 0;
-  private autoSyncStrategy: 'rebase' | 'merge' = 'rebase';
-  /** 自动同步失败退避倍数（1 → 4）。下一跳延迟按当前倍率计算。 */
-  private autoSyncBackoff = 1;
+  readonly scheduler: AutoSyncScheduler;
+  private strategy: 'merge' | 'rebase' = 'rebase';
 
   /**
    * 分支绑定的上游远程；`branch.<name>.remote` 显式配置优先，
@@ -308,8 +307,28 @@ export class GitService {
       delete s.derived;
     });
   }
-  constructor(options: GitServiceOptions = {}) {
+  constructor(options: SyncEngineOptions = {}) {
     this.coordinator = options.coordinator ?? new VaultCoordinator();
+    this.scheduler = new AutoSyncScheduler(
+      (start) =>
+        this.sync({
+          automatic: true,
+          strategy: this.strategy,
+          onStarted: start,
+          onProgress: this.syncProgressListener ?? undefined,
+        }),
+      (state) => {
+        if (!this.root) return;
+        this.coordinator.schedules.update(this.root, (s) => {
+          s.schedule = state;
+        });
+        options.onSchedule?.(this.root, state);
+      },
+    );
+    this.coordinator.onQueued = (op) => {
+      if (op.root === this.root && op.kind === 'save' && this.scheduler.state.phase === 'running')
+        this.scheduler.trigger('write');
+    };
     this.useSystemGit = options.useSystemGit ?? false;
     this.allowSystemGitFallback = options.allowSystemGitFallback ?? false;
     this.defaultDebounceMs = normalizeDebounceMs(options.defaultDebounceMs ?? DEFAULT_DEBOUNCE_MS);
@@ -342,57 +361,17 @@ export class GitService {
     this.syncProgressListener = listener;
   }
 
-  /** DEV-073：配置自动同步。intervalSec=0 关闭；网络失败自动退避（指数递增到 4×interval）。 */
-  configureAutoSync(intervalSec: number, strategy: 'rebase' | 'merge'): void {
-    this.autoSyncIntervalSec = Math.max(0, Math.round(intervalSec));
-    this.autoSyncStrategy = strategy;
-    this.stopAutoSyncTimer();
-    this.autoSyncBackoff = 1;
-    if (this.autoSyncIntervalSec <= 0) return;
-    this.scheduleAutoSyncTick(this.autoSyncIntervalSec * 1000);
-  }
-
-  /**
-   * 单跳自动同步：用 `setTimeout` 链而不是 `setInterval` —— 后者在创建时就把
-   * 周期算死了，失败退避（backoff）永远不会生效（历史缺陷之一）。
-   */
-  private scheduleAutoSyncTick(delayMs: number): void {
-    this.stopAutoSyncTimer();
-    this.autoSyncTimer = setTimeout(
-      () => {
-        this.autoSyncTimer = null;
-        if (!this.root || this.autoSyncIntervalSec <= 0) return;
-        void this.sync({
-          automatic: true,
-          strategy: this.autoSyncStrategy,
-          onProgress: this.syncProgressListener ?? undefined,
-        })
-          .then(
-            () => {
-              this.autoSyncBackoff = 1;
-            },
-            () => {
-              this.autoSyncBackoff = Math.min(this.autoSyncBackoff * 2, 4);
-            },
-          )
-          .finally(() => {
-            if (this.autoSyncIntervalSec <= 0 || !this.root) return;
-            this.scheduleAutoSyncTick(this.autoSyncIntervalSec * 1000 * this.autoSyncBackoff);
-          });
-      },
-      Math.max(0, delayMs),
+  configureAutoSync(intervalSec = 300, strategy: 'merge' | 'rebase' = 'rebase', restore = false) {
+    if (!this.root) return;
+    this.strategy = strategy;
+    this.scheduler.configure(
+      intervalSec,
+      restore ? this.coordinator.schedules.read(this.root).schedule : undefined,
     );
   }
 
-  private stopAutoSyncTimer(): void {
-    if (this.autoSyncTimer) clearTimeout(this.autoSyncTimer);
-    this.autoSyncTimer = null;
-  }
-
-  stopAutoSync(): void {
-    this.stopAutoSyncTimer();
-    this.autoSyncIntervalSec = 0;
-    this.autoSyncBackoff = 1;
+  stopAutoSync() {
+    this.scheduler.stop();
   }
 
   /** 实际生效的 Git 是否来自系统 PATH（含开发环境 payload 缺失的回退）。 */
@@ -677,7 +656,7 @@ export class GitService {
           throw new GitServiceError(tCurrent('git.service.NO_CONFLICT_FILES'), 'NO_OPERATION');
         }
         const foreign = conflicted.filter(
-          (file) => !GitService.SELF_RESOLVABLE_CONFLICT_FILES.includes(file),
+          (file) => !SyncEngine.SELF_RESOLVABLE_CONFLICT_FILES.includes(file),
         );
         if (foreign.length > 0) {
           throw new GitServiceError(
@@ -733,14 +712,14 @@ export class GitService {
       git.raw(['show', `:3:${file}`]).catch(() => ''),
     ]);
     const variants = [
-      Buffer.from(`${GitService.GITIGNORE_LINES.join('\n')}\n`, 'utf8'),
-      Buffer.from(`${GitService.GITIGNORE_LINES.join('\r\n')}\r\n`, 'utf8'),
-      Buffer.from(`${GitService.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\n')}\n`, 'utf8'),
-      Buffer.from(`${GitService.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\r\n')}\r\n`, 'utf8'),
+      Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`, 'utf8'),
+      Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\r\n')}\r\n`, 'utf8'),
+      Buffer.from(`${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\n')}\n`, 'utf8'),
+      Buffer.from(`${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\r\n')}\r\n`, 'utf8'),
     ];
     const templateLineSet = new Set<string>([
-      ...GitService.GITIGNORE_LINES,
-      ...GitService.LEGACY_GITIGNORE_ALLOWLIST_LINES,
+      ...SyncEngine.GITIGNORE_LINES,
+      ...SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES,
     ]);
     const userLines: string[] = [];
     const seen = new Set<string>();
@@ -758,7 +737,7 @@ export class GitService {
         userLines.push(bare);
       }
     }
-    const content = `${[...GitService.GITIGNORE_LINES, ...userLines].join('\n')}\n`;
+    const content = `${[...SyncEngine.GITIGNORE_LINES, ...userLines].join('\n')}\n`;
     await fsp.writeFile(target, content, 'utf8');
   }
 
@@ -1147,11 +1126,44 @@ export class GitService {
     return this.mutate(root, 'push', tx, (ctx) => this.transfer(ctx, 'push'));
   }
 
+  async resumePush(root: string) {
+    if (!this.coordinator.ledger.read(root).push) return;
+    await this.coordinator.run(root, 'resume-push', async (tx) => {
+      const prior = this.coordinator.ledger.read(root).push;
+      if (!prior) throw new TargetError('PUSH_UNVERIFIED');
+      this.coordinator.ledger.update(root, (state) => {
+        state.push = { ...prior, owner: tx.ownerToken! };
+      });
+      const git = this.git(root);
+      if (
+        (await this.isRebaseOrMergeInProgress(root)) ||
+        (await this.hasGitDirEntry(root, 'index.lock'))
+      )
+        throw new TargetError('OPERATION_IN_PROGRESS');
+      const adapter = new GitAdapter(git, tx);
+      const target = await adapter.bind();
+      if (createHash('sha256').update(JSON.stringify(target)).digest('hex') !== prior.targetHash)
+        throw new TargetError('TARGET_DRIFT');
+      const local = (await git.raw(['rev-parse', 'HEAD'])).trim();
+      if ((await git.raw(['merge-base', local, prior.head])).trim() !== prior.head)
+        throw new TargetError('PUSH_UNVERIFIED');
+      // Leave the pending push intact. The next automatic or manual transaction
+      // fetches the pinned branch before deciding whether any push is needed.
+    });
+  }
+
   async sync(options: SyncOptions): Promise<SyncResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, options.automatic ? 'auto-sync' : 'sync', (ctx) =>
-      this.transfer(ctx, 'sync', options),
+    const result = await this.coordinator.run(
+      root,
+      options.automatic ? 'auto-sync' : 'sync',
+      (ctx) => {
+        options.onStarted?.(ctx.operationId);
+        return this.transfer(ctx, 'sync', options);
+      },
     );
+    if (!options.automatic && this.root === root) this.scheduler.manualSuccess();
+    return result;
   }
 
   private async transfer(
@@ -1194,6 +1206,18 @@ export class GitService {
         );
       emit('fetching');
       const { head, upstream, ahead, behind } = await adapter.fetch(target);
+      const targetHash = createHash('sha256').update(JSON.stringify(target)).digest('hex');
+      const prior = this.coordinator.ledger.read(root).push;
+      if (prior) {
+        if (prior.targetHash !== targetHash) throw new TargetError('TARGET_DRIFT');
+        if (prior.head !== upstream && prior.upstream !== upstream) {
+          const base = (await git.raw(['merge-base', prior.head, upstream])).trim();
+          if (base !== prior.head) throw new TargetError('PUSH_UNVERIFIED');
+        }
+        this.coordinator.ledger.update(root, (s) => {
+          delete s.push;
+        });
+      }
       if (ahead && behind) throw new TargetError('DIVERGED');
       if (behind) {
         if (action === 'push') throw new TargetError('BEHIND_REMOTE');
@@ -1205,7 +1229,14 @@ export class GitService {
         if (derivedHead !== head && (await git.raw(['rev-parse', 'HEAD^'])).trim() !== head)
           throw new TargetError('TARGET_DRIFT');
         emit('pushing');
+        this.coordinator.ledger.update(root, (s) => {
+          s.push = { owner: tx.ownerToken!, head: derivedHead, upstream, targetHash };
+        });
         await adapter.push(target, derivedHead, upstream);
+        tx.assertHeld();
+        this.coordinator.ledger.update(root, (s) => {
+          delete s.push;
+        });
       }
       const final = await this.statusFor(root);
       this.notifyStatus(final);
@@ -1705,47 +1736,47 @@ export class GitService {
       const bomBytes = Buffer.from([0xef, 0xbb, 0xbf]);
       const hasBom = existing.subarray(0, bomBytes.length).equals(bomBytes);
       const originalUserBytes = hasBom ? existing.subarray(bomBytes.length) : existing;
-      const templateBytes = Buffer.from(`${GitService.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
+      const templateBytes = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
       const crlfTemplateBytes = Buffer.from(
-        `${GitService.GITIGNORE_LINES.join('\r\n')}\r\n`,
+        `${SyncEngine.GITIGNORE_LINES.join('\r\n')}\r\n`,
         'utf8',
       );
       // DEV-083/ADR-0016 migration: also strip the legacy ADR-0003 allowlist
       // block (the `!/.nexnote/config.json` / `!/.nexnote/layout.json` lines) so
       // older vaults fall back to the new full-`.nexnote/` ignore template.
       const legacyAllowlistLf = Buffer.from(
-        `${GitService.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\n')}\n`,
+        `${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\n')}\n`,
         'utf8',
       );
       const legacyAllowlistCrlf = Buffer.from(
-        `${GitService.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\r\n')}\r\n`,
+        `${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\r\n')}\r\n`,
         'utf8',
       );
       // DEV-100 migration: strip the ADR-0016 full-`.nexnote/` ignore block so the
       // metadata-sidecar exception template replaces it instead of being overridden
       // by a leftover user-position `.nexnote/` rule.
       const legacyFullIgnoreLf = Buffer.from(
-        `${GitService.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\n')}\n`,
+        `${SyncEngine.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\n')}\n`,
         'utf8',
       );
       const legacyFullIgnoreCrlf = Buffer.from(
-        `${GitService.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\r\n')}\r\n`,
+        `${SyncEngine.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\r\n')}\r\n`,
         'utf8',
       );
       const legacyAdr0003FullLf = Buffer.from(
-        `${GitService.LEGACY_ADR0003_FULL_IGNORE_LINES.join('\n')}\n`,
+        `${SyncEngine.LEGACY_ADR0003_FULL_IGNORE_LINES.join('\n')}\n`,
         'utf8',
       );
       const legacyAdr0003FullCrlf = Buffer.from(
-        `${GitService.LEGACY_ADR0003_FULL_IGNORE_LINES.join('\r\n')}\r\n`,
+        `${SyncEngine.LEGACY_ADR0003_FULL_IGNORE_LINES.join('\r\n')}\r\n`,
         'utf8',
       );
       const legacyAdr0003Lf = Buffer.from(
-        `${GitService.LEGACY_ADR0003_IGNORE_LINES.join('\n')}\n`,
+        `${SyncEngine.LEGACY_ADR0003_IGNORE_LINES.join('\n')}\n`,
         'utf8',
       );
       const legacyAdr0003Crlf = Buffer.from(
-        `${GitService.LEGACY_ADR0003_IGNORE_LINES.join('\r\n')}\r\n`,
+        `${SyncEngine.LEGACY_ADR0003_IGNORE_LINES.join('\r\n')}\r\n`,
         'utf8',
       );
       const templateBlocks = findTemplateBlocks(originalUserBytes, [

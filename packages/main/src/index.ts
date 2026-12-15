@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, safeStorage, shell } from 'electron';
+import { app, net, powerMonitor, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from './vault/app-store';
@@ -25,7 +25,7 @@ import { AiStore } from './ai/ai-store';
 import { AiService } from './ai/ai-service';
 import { RetrievalService } from './retrieval/retrieval-service';
 import { createSecretVault } from './ai/secret-store';
-import { GitService } from './git/git-service';
+import { SyncEngine } from './git/sync-engine';
 import { GitSyncDoctor } from './git/git-sync-doctor';
 import { ConfidenceService } from './confidence/confidence-service';
 import { PluginService } from './plugins/plugin-service';
@@ -82,7 +82,10 @@ async function bootstrap(): Promise<void> {
   const vaultSession = new VaultSession({
     appStore,
     windows,
-    resumeWrites: async (root: string): Promise<void> => fs.writes.resume(root),
+    resumeWrites: async (root: string): Promise<void> => {
+      await fs.writes.resume(root);
+      if (root !== vaultSession.getCurrent()?.root) await git.resumePush(root);
+    },
     coordinator: new VaultCoordinator({
       stateDir: join(app.getPath('userData'), 'sync'),
       observe({ root, ...event }) {
@@ -126,6 +129,11 @@ async function bootstrap(): Promise<void> {
         git.setRoot(root);
         index.setRoot(root);
         await watch.sync();
+        if (root) {
+          const settings = await readVaultSettings(root);
+          git.setDebounceMs(settings.git.autoCommitIntervalMs);
+          git.configureAutoSync(settings.git.autoSyncIntervalSec, settings.git.syncStrategy, true);
+        }
       } finally {
         initializingRoot = undefined;
       }
@@ -159,6 +167,8 @@ async function bootstrap(): Promise<void> {
     isRecentAppWrite: (absPath) => appWrites.matches(absPath),
     emit: (event) => {
       windows?.sendToMainWindow('fs:changed', event);
+      if (!event.origin && (event.kind === 'add' || event.kind === 'change'))
+        git.scheduler.trigger('external');
       const root = vaultSession.getCurrent()?.root ?? null;
       if (event.kind === 'add' || event.kind === 'change' || event.kind === 'unlink') {
         index.scheduleUpdate(event.path, root);
@@ -169,12 +179,33 @@ async function bootstrap(): Promise<void> {
     },
     onError: (e) => log('watch error:', e),
   });
-  const git = new GitService({
+  const git = new SyncEngine({
+    onSchedule: (root, state) => {
+      const dir = join(
+        app.getPath('userData'),
+        'sync',
+        createHash('sha256').update(root).digest('hex'),
+      );
+      mkdirSync(dir, { recursive: true });
+      appendFileSync(
+        join(dir, 'operations.jsonl'),
+        JSON.stringify({ ...state, stage: 'schedule', at: Date.now() }) + '\n',
+      );
+    },
     coordinator: vaultSession.coordinator,
     useSystemGit: appStore.getUseSystemGit(),
     allowSystemGitFallback: !app.isPackaged,
     defaultDebounceMs: appStore.getAutoCommitDebounceMs(),
   });
+  powerMonitor.on('resume', () => git.scheduler.trigger('resume'));
+  let online = net.isOnline();
+  const networkTimer = setInterval(() => {
+    const next = net.isOnline();
+    if (next && !online) git.scheduler.trigger('online');
+    online = next;
+  }, 5000);
+  networkTimer.unref();
+  app.once('will-quit', () => clearInterval(networkTimer));
   const fs = new VaultFsService(
     () => vaultSession.getCurrent()?.root ?? null,
     appWrites,

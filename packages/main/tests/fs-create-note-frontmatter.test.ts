@@ -11,7 +11,7 @@ import { VaultFsService } from '../src/fs/fs-service';
 import { VaultWatchService } from '../src/fs/watch-service';
 import { PluginService } from '../src/plugins/plugin-service';
 import { SkillService } from '../src/skills/skill-service';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
 import { LinkIndexService } from '../src/indexer/index-service';
 import type { IpcServices } from '../src/ipc/services';
 import { AiStore } from '../src/ai/ai-store';
@@ -73,7 +73,7 @@ function makeServices(): { services: IpcServices; session: VaultSession } {
     store: new AiStore(path.join(tmp, 'ai.json'), plainFakeVault()),
     sendEvent: () => undefined,
   });
-  const git = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+  const git = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0 });
   const services: IpcServices = {
     windows: windows as never,
     appStore: store,

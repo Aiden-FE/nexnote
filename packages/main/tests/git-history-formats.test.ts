@@ -3,7 +3,7 @@ import { promises as fsp, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
 
 const SKIP = process.env.NEXNOTE_SKIP_GIT_TESTS === '1';
 
@@ -23,12 +23,12 @@ function systemGitAvailable(): boolean {
 const runIfGit = (): boolean => !SKIP && systemGitAvailable();
 
 let root: string;
-let service: GitService;
+let service: SyncEngine;
 
 beforeEach(() => {
   if (!runIfGit()) return;
   root = mkdtempSync(path.join(tmpdir(), 'nexnote-git-formats-'));
-  service = new GitService({ useSystemGit: true, defaultDebounceMs: 50, minCommitIntervalMs: 0 });
+  service = new SyncEngine({ useSystemGit: true, defaultDebounceMs: 50, minCommitIntervalMs: 0 });
   service.setRoot(root);
 });
 

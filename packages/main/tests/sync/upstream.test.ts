@@ -1,11 +1,11 @@
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { GitService } from '../../src/git/git-service';
+import { SyncEngine } from '../../src/git/sync-engine';
 import { scenario, digest } from './git-lab';
 
 function service(root: string) {
-  const git = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+  const git = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0 });
   git.setRoot(root);
   return git;
 }

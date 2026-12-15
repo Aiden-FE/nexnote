@@ -129,10 +129,6 @@ function GitStatusItem() {
     },
     [],
   );
-  // vault 切换时让主进程按当前 vault 的自动同步配置启停计时器。
-  useEffect(() => {
-    void invoke('git:configureAutoSync').catch(() => undefined);
-  }, [vault?.root]);
   const diagnose = async (failureMessage?: string) => {
     if (failureMessage) setError(failureMessage);
     try {

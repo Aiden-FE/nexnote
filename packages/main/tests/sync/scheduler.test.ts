@@ -1,0 +1,104 @@
+import { expect, it, vi, afterEach } from 'vitest';
+import { AutoSyncScheduler } from '../../src/sync/scheduler';
+
+afterEach(() => vi.useRealTimers());
+
+it('E1: default is 300 s, paused stays paused across wake and online', async () => {
+  vi.useFakeTimers();
+  const run = vi.fn(async () => {});
+  const scheduler = new AutoSyncScheduler(run);
+  scheduler.configure();
+  await vi.advanceTimersByTimeAsync(299999);
+  expect(run).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(run).toHaveBeenCalledOnce();
+  scheduler.configure(0);
+  scheduler.trigger('online');
+  scheduler.trigger('resume');
+  await vi.advanceTimersByTimeAsync(900000);
+  expect(scheduler.state.phase).toBe('paused');
+  expect(run).toHaveBeenCalledOnce();
+});
+
+it('E2: 100 requests queued together, 100 while running, at most one follow-up', async () => {
+  vi.useFakeTimers();
+  let start!: () => void;
+  let release!: () => void;
+  const run = vi.fn(async (begin: (id: string) => void) => {
+    start = () => begin('id');
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  });
+  const s = new AutoSyncScheduler(run);
+  s.configure(1);
+  for (let i = 0; i < 100; i++) s.trigger('online');
+  expect(run).toHaveBeenCalledOnce();
+  start();
+  for (let i = 0; i < 100; i++) s.trigger('resume');
+  release();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(run).toHaveBeenCalledTimes(2);
+  start();
+  s.trigger('resume');
+  release();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(s.state.phase).toBe('scheduled');
+});
+
+it('E9: transient failure backs off and resets, unsafe state stays blocked', async () => {
+  vi.useFakeTimers();
+  const run = vi
+    .fn()
+    .mockRejectedValueOnce(Error('network down'))
+    .mockRejectedValueOnce(Error('network down'))
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(Object.assign(Error('diverged'), { code: 'DIVERGED' }));
+  const s = new AutoSyncScheduler(run);
+  s.configure(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(s.state.phase).toBe('backoff');
+  await vi.advanceTimersByTimeAsync(5999);
+  expect(run).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(s.state.phase).toBe('scheduled');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(s.state.phase).toBe('blocked');
+  s.trigger('online');
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(run).toHaveBeenCalledTimes(4);
+});
+
+it('E7: cancellation during drain cannot permanently block reopening', async () => {
+  vi.useFakeTimers();
+  const run = vi
+    .fn()
+    .mockRejectedValueOnce(Object.assign(Error('cancelled'), { code: 'VAULT_SWITCHING' }))
+    .mockResolvedValue(undefined);
+  const old = new AutoSyncScheduler(run);
+  old.configure();
+  old.trigger('resume');
+  await vi.advanceTimersByTimeAsync(0);
+  const reopened = new AutoSyncScheduler(run);
+  reopened.configure(300, old.state);
+  reopened.trigger('online');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(reopened.state.phase).toBe('scheduled');
+});
+it('retries a dropped transport on online', async () => {
+  vi.useFakeTimers();
+  const run = vi
+    .fn()
+    .mockRejectedValueOnce(Error('fatal: the remote end hung up unexpectedly'))
+    .mockResolvedValue(undefined);
+  const s = new AutoSyncScheduler(run);
+  s.configure();
+  s.trigger('resume');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(s.state.phase).toBe('backoff');
+  s.trigger('online');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(s.state.phase).toBe('scheduled');
+});

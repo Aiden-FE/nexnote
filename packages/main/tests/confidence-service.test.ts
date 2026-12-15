@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { defaultVaultConfig } from '@nexnote/shared';
 import { setCurrentLanguage } from '@nexnote/shared';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
 import { LinkIndexService } from '../src/indexer/index-service';
 import { computeConfidenceResults, ConfidenceService } from '../src/confidence/confidence-service';
 import { writeVaultConfig } from '../src/vault/vault-manager';
@@ -35,7 +35,7 @@ function commit(root: string, message: string): void {
 async function freshVaultWithHistory(): Promise<{
   root: string;
   index: LinkIndexService;
-  git: GitService;
+  git: SyncEngine;
 }> {
   const root = await makeVault();
   git(root, ['init']);
@@ -45,7 +45,7 @@ async function freshVaultWithHistory(): Promise<{
   await page(root, 'source.md', '# Source\n\n[[Target]]\n');
   commit(root, 'initial');
   const index = new LinkIndexService();
-  const gitService = new GitService({ useSystemGit: true });
+  const gitService = new SyncEngine({ useSystemGit: true });
   index.setRoot(root);
   gitService.setRoot(root);
   return { root, index, git: gitService };
@@ -123,7 +123,7 @@ describe('DEV-008 confidence engine', () => {
     await page(root, 'a.md', '# A\n');
     await page(root, 'b.md', '# B\n');
     const index = new LinkIndexService();
-    const git = new GitService({ useSystemGit: true });
+    const git = new SyncEngine({ useSystemGit: true });
     index.setRoot(root);
     git.setRoot(root);
     const service = new ConfidenceService(index, git);
@@ -187,7 +187,7 @@ describe('DEV-008 confidence engine', () => {
       ),
     );
     const index = new LinkIndexService();
-    const git = new GitService({ useSystemGit: true });
+    const git = new SyncEngine({ useSystemGit: true });
     index.setRoot(root);
     git.setRoot(root);
     const service = new ConfidenceService(

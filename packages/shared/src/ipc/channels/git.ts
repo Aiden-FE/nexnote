@@ -62,7 +62,6 @@ export const GIT_CHANNELS = [
   'git:pull',
   'git:push',
   'git:sync',
-  'git:configureAutoSync',
   'git:previewRestore',
   'git:restoreFile',
   'git:setUseSystemGit',
@@ -111,7 +110,6 @@ export interface GitChannelMap {
     response: Result<{ milliseconds: number }>;
   };
   'git:doctor:diagnose': { request: void; response: Result<GitDoctorDiagnosis> };
-  'git:configureAutoSync': { request: void; response: Result<void> };
   'git:doctor:repairPrepare': {
     request: { action: GitRepairAction };
     response: Result<GitDoctorRepairPrepareResult>;

@@ -2,7 +2,7 @@ import type { ChannelRequest, ChannelResponse, IpcChannel, Result } from '@nexno
 import { isIpcChannel, tCurrent } from '@nexnote/shared';
 import type { IpcServices } from './services';
 import { validatePayload } from './validation';
-import { sanitizeRemoteText } from '../git/git-service';
+import { sanitizeRemoteText } from '../git/sync-engine';
 
 /** 与 electron.ipcMain 兼容的最小接口（单测用假实现替换）。 */
 export interface IpcMainLike {

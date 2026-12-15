@@ -9,7 +9,7 @@ import {
   saveVaultLayout,
   validateVaultRoot,
 } from '../vault/vault-manager';
-import { sanitizeRemoteText } from '../git/git-service';
+import { sanitizeRemoteText } from '../git/sync-engine';
 import type {
   RecentVaultEntry,
   VaultInfo,
@@ -82,7 +82,12 @@ export function registerVaultHandlers(registrar: IpcRegistrar): void {
         try {
           current = await restoreInFlight;
         } catch (error) {
-          if (!services.vaultSession.getCurrent()) services.appStore.setLastVault(null);
+          if (
+            !services.vaultSession.getCurrent() &&
+            ((error as Error).message === 'RESTORED_VAULT_NOT_REPOSITORY' ||
+              (error as { code?: string }).code === 'INVALID_PATH')
+          )
+            services.appStore.setLastVault(null);
           restoreAttempted = false;
           throw error;
         } finally {
@@ -209,7 +214,7 @@ export function registerVaultHandlers(registrar: IpcRegistrar): void {
         const opened = await services.vaultSession.open(safeTarget, () =>
           services.git.ensureSyncGuard(safeTarget),
         );
-        // 真实 post-clone status：从 GitService 查询，包含 branch/ahead/behind/remote 等
+        // 真实 post-clone status：从 SyncEngine 查询，包含 branch/ahead/behind/remote 等
         const status = await services.git.status();
         services.windows.sendToMainWindow('git:statusChanged', status);
         return ok({ vault: opened, status });

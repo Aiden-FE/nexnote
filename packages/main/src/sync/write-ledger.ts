@@ -1,9 +1,12 @@
+import type { ScheduleState } from './scheduler';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 type Version = [string, string | null];
 interface State {
+  schedule?: ScheduleState;
+  push?: { owner: string; targetHash: string; head: string; upstream: string };
   version: 1;
   pending: Version[];
   plan?: { journal: string; digest: string; owner: string; kind: string; source?: string };
@@ -13,10 +16,13 @@ interface State {
 // replacement bytes, never its own authority to install them.
 export class WriteLedger {
   private memory = new Map<string, State>();
-  constructor(private readonly dir?: string) {}
+  constructor(
+    private readonly dir?: string,
+    private readonly name = 'writes.json',
+  ) {}
   private file(root: string) {
     const key = createHash('sha256').update(root).digest('hex');
-    return join(this.dir!, key, 'writes.json');
+    return join(this.dir!, key, this.name);
   }
   read(root: string): State {
     const empty: State = { version: 1, pending: [] };

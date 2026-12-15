@@ -1,6 +1,6 @@
 # NexNote 桌面同步重构实施追踪
 
-创建于 2026-12-15。已验收 4/7。P4 由 Codex 于 2026-12-15 认领。
+创建于 2026-12-15。已验收 5/7。P5 由 Codex 于 2026-12-15 认领。
 
 [架构决策地图](../nexnote-sync/map.md)已关闭。以下票据跟踪代码和验证进度。P0–P6 按依赖推进，同一版本整体交付。保留 Git 数据与上游，自动同步默认开启，禁止双内核、影子运行和旧内核回退。
 
@@ -10,8 +10,8 @@
 | P1 | [单写入协调器、租约与生命周期](issues/P1-coordinator.md) | P0 | verified | [Codex 2026-12-15](issues/P1-coordinator.md#测试证据) |
 | P2 | [GitAdapter、分支绑定与提交隔离](issues/P2-git-adapter.md) | P1 | verified | [Codex 2026-12-15](issues/P2-git-adapter.md#测试证据) |
 | P3 | [应用写盘与派生写入事务](issues/P3-writes.md) | P2 | verified | [Codex 2026-12-15](issues/P3-writes.md#测试证据) |
-| P4 | [自动同步状态机与请求调度](issues/P4-scheduler.md) | P3 | in_progress | NOT_RUN |
-| P5 | [冲突、自愈、诊断与旧库迁移](issues/P5-recovery.md) | P4 | blocked | NOT_RUN |
+| P4 | [自动同步状态机与请求调度](issues/P4-scheduler.md) | P3 | verified | [Codex 2026-12-15](issues/P4-scheduler.md#测试证据) |
+| P5 | [冲突、自愈、诊断与旧库迁移](issues/P5-recovery.md) | P4 | in_progress | NOT_RUN |
 | P6 | [旧路径清除、成品验收与发布](issues/P6-release.md) | P5 | blocked | NOT_RUN |
 
 ## 更新规则

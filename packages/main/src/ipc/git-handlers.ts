@@ -7,7 +7,7 @@ import type {
   GitStatus,
 } from '@nexnote/shared';
 import type { IpcRegistrar } from './registrar';
-import { GitServiceError } from '../git/git-service';
+import { GitServiceError } from '../git/sync-engine';
 import { GitSyncDoctorError } from '../git/git-sync-doctor';
 import { readVaultSettings, saveVaultSettings } from '../vault/vault-manager';
 
@@ -100,31 +100,21 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     async (_payload, services): Promise<Result<GitOperationResult>> => {
       const vault = services.vaultSession.getCurrent();
       if (!vault) throw new GitServiceError(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
+      const generation = services.vaultSession.generation;
       const vaultSettings = await readVaultSettings(vault.root);
+      if (
+        services.vaultSession.getCurrent()?.root !== vault.root ||
+        generation !== services.vaultSession.generation
+      )
+        throw new GitServiceError('STALE_VAULT', 'STALE_VAULT');
       const strategy = vaultSettings.git.syncStrategy === 'merge' ? 'merge' : 'rebase';
       const result = await services.git.sync({
         strategy,
         onProgress: (event) => services.windows.sendToMainWindow('git:syncProgress', event),
       });
-      // 把自动同步应用到当前 vault 的配置（每次 sync 时刷新——简化 vault 切换时重启计时器的复杂度）。
-      services.git.configureAutoSync(vaultSettings.git.autoSyncIntervalSec, strategy);
       return ok(result);
     },
   );
-
-  registrar.register('git:configureAutoSync', async (_payload, services): Promise<Result<void>> => {
-    const vault = services.vaultSession.getCurrent();
-    if (!vault) {
-      services.git.stopAutoSync();
-      return ok(undefined);
-    }
-    const vaultSettings = await readVaultSettings(vault.root);
-    services.git.configureAutoSync(
-      vaultSettings.git.autoSyncIntervalSec,
-      vaultSettings.git.syncStrategy === 'merge' ? 'merge' : 'rebase',
-    );
-    return ok(undefined);
-  });
 
   registrar.register(
     'git:previewRestore',
@@ -163,7 +153,7 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     if (!root) {
       throw new GitServiceError(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
     }
-    // legacy channel 仍可用，但写入 vault config 这一唯一权威，再回灌 GitService。
+    // legacy channel 仍可用，但写入 vault config 这一唯一权威，再回灌 SyncEngine。
     const updated = await saveVaultSettings(
       root,
       {

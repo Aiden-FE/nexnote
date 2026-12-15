@@ -12,7 +12,7 @@ import { VaultFsService } from '../src/fs/fs-service';
 import { VaultWatchService } from '../src/fs/watch-service';
 import { PluginService } from '../src/plugins/plugin-service';
 import { SkillService } from '../src/skills/skill-service';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
 import { resolveInstalledGitRuntime } from '../src/git/git-runtime';
 import { LinkIndexService } from '../src/indexer/index-service';
 import { IPC_CHANNELS, setCurrentLanguage } from '@nexnote/shared';
@@ -61,7 +61,7 @@ class FakeWindows {
 let tmp: string;
 
 beforeEach(async () => {
-  // GitService intentionally rejects inherited unsafe editor overrides; keep this
+  // SyncEngine intentionally rejects inherited unsafe editor overrides; keep this
   // integration suite isolated from a developer shell's GIT_EDITOR setting.
   vi.stubEnv('GIT_EDITOR', undefined);
   __resetVaultStateRestore();
@@ -92,7 +92,7 @@ function makeServices(): {
     store: new AiStore(path.join(tmp, 'ai.json'), plainFakeVault()),
     sendEvent: () => undefined,
   });
-  const git = new GitService({
+  const git = new SyncEngine({
     coordinator: session.coordinator,
     useSystemGit: true,
     minCommitIntervalMs: 0,
@@ -788,7 +788,7 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
       milliseconds: 1,
     })) as { ok: boolean; data: { milliseconds: number } };
     expect(clamped.ok).toBe(true);
-    // vault config clamp 到 2000ms（vault 设置范围），GitService 取该值
+    // vault config clamp 到 2000ms（vault 设置范围），SyncEngine 取该值
     expect(clamped.data.milliseconds).toBe(2_000);
     expect(services.git.getDebounceMs()).toBe(2_000);
     const vaultSettings = (await ipc.invoke('settings:getVault')) as {

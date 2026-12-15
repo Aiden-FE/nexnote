@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { VaultFsService } from '../src/fs/fs-service';
 import { ChatService, SESSION_DIR } from '../src/chat/chat-service';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
 import { defaultVaultConfig, setCurrentLanguage } from '@nexnote/shared';
 import { readVaultConfig } from '../src/vault/vault-manager';
 import { LinkIndexService } from '../src/indexer/index-service';
@@ -211,7 +211,7 @@ describe('ChatService 会话内部 JSONL 存储（ADR-0007）', () => {
   });
 
   it('sessions 目录保持 Git 忽略（DEV-083/ADR-0016：整 .nexnote/ ignore）', async () => {
-    const git = new GitService({ useSystemGit: true });
+    const git = new SyncEngine({ useSystemGit: true });
     await git.writeDefaultGitignore(vaultRoot);
     const ignore = await readFile(path.join(vaultRoot, '.gitignore'), 'utf8');
     expect(ignore).toContain('.nexnote/');

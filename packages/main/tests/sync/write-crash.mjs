@@ -28,6 +28,22 @@ registerHooks({
 const { VaultCoordinator } = await import('../../src/sync/coordinator.ts');
 const { WriteGate } = await import('../../src/sync/write-gate.ts');
 const root = process.argv[2];
+if (process.argv[3] === 'push') {
+  const { SyncEngine } = await import('../../src/git/sync-engine.ts');
+  const { GitAdapter } = await import('../../src/git/git-adapter.ts');
+  const push = GitAdapter.prototype.push;
+  GitAdapter.prototype.push = async function (...args) {
+    await push.apply(this, args);
+    process.exit(76);
+  };
+  const engine = new SyncEngine({
+    useSystemGit: true,
+    coordinator: new VaultCoordinator({ stateDir: join(dirname(root), 'profile') }),
+  });
+  engine.setRoot(root);
+  await engine.sync({ strategy: 'rebase' });
+  process.exit(1);
+}
 const { promises } = await import('node:fs');
 const rename = promises.rename;
 const unlink = promises.unlink;

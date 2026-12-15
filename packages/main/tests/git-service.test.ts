@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { simpleGit } from 'simple-git';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  GitService,
+  SyncEngine,
   sanitizeGitProcessEnv,
   GitServiceError,
   DEFAULT_DEBOUNCE_MS,
@@ -15,7 +15,7 @@ import {
   isVaultSyncGuardedPath,
   normalizeDebounceMs,
   sanitizeRemoteText,
-} from '../src/git/git-service';
+} from '../src/git/sync-engine';
 import type { GitStatus } from '@nexnote/shared';
 
 const SKIP = process.env.NEXNOTE_SKIP_GIT_TESTS === '1';
@@ -67,7 +67,7 @@ function configureTestIdentity(repository: string): void {
 const runIfGit = (): boolean => !SKIP && systemGitAvailable();
 
 let root: string;
-let service: GitService;
+let service: SyncEngine;
 async function registerEdit(abs: string) {
   const bytes = await fsp.readFile(abs).catch((e: NodeJS.ErrnoException) => {
     if (e.code === 'ENOENT') return null;
@@ -90,7 +90,7 @@ beforeEach(() => {
 
   vi.stubEnv('GIT_CONFIG_GLOBAL', process.platform === 'win32' ? 'NUL' : '/dev/null');
   coordinator = new VaultCoordinator();
-  service = new GitService({
+  service = new SyncEngine({
     coordinator,
     useSystemGit: true,
     defaultDebounceMs: 50,
@@ -111,7 +111,7 @@ afterEach(async () => {
   removeTempTree(root);
 });
 
-describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
+describe.runIf(runIfGit())('SyncEngine（系统 Git，临时仓库）', () => {
   it('initialize 创建仓库、写 .gitignore（ADR-0016 整 .nexnote/ ignore）、提交初始版本', async () => {
     // DEV-083：`.nexnote/` 整目录 ignore，UI/config 状态仅在本设备保留。
     await fsp.mkdir(path.join(root, '.nexnote', 'index'), { recursive: true });
@@ -657,7 +657,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     const git = simpleGit({ baseDir: root, binary: gitBinary() });
     await git.init();
     const userBefore = Buffer.from(`!/.DS_Store${eol}`, 'utf8');
-    const template = Buffer.from(`${GitService.GITIGNORE_LINES.join(eol)}${eol}`, 'utf8');
+    const template = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join(eol)}${eol}`, 'utf8');
     const userAfter = Buffer.from(`# tail${eol}`, 'utf8');
     await fsp.writeFile(
       path.join(root, '.gitignore'),
@@ -668,7 +668,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await service.ensureSyncGuard(root);
 
     const result = await fsp.readFile(path.join(root, '.gitignore'));
-    const canonical = Buffer.from(`${GitService.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
+    const canonical = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
     expect(result.subarray(0, canonical.length)).toEqual(canonical);
     expect(result.subarray(canonical.length)).toEqual(Buffer.concat([userBefore, userAfter]));
     expect(countBufferOccurrences(result, canonical)).toBe(1);
@@ -681,7 +681,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
   ])('$label 非行首伪模板不遮蔽后续合法模板', async ({ eol }) => {
     const git = simpleGit({ baseDir: root, binary: gitBinary() });
     await git.init();
-    const template = Buffer.from(`${GitService.GITIGNORE_LINES.join(eol)}${eol}`, 'utf8');
+    const template = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join(eol)}${eol}`, 'utf8');
     const inline = Buffer.concat([Buffer.from('# inline ', 'utf8'), template]);
     const between = Buffer.from(`!/.DS_Store${eol}${eol}`, 'utf8');
     await fsp.writeFile(path.join(root, '.gitignore'), Buffer.concat([inline, between, template]));
@@ -690,7 +690,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await service.ensureSyncGuard(root);
 
     const result = await fsp.readFile(path.join(root, '.gitignore'));
-    const canonical = Buffer.from(`${GitService.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
+    const canonical = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
     expect(result.subarray(0, canonical.length)).toEqual(canonical);
     expect(result.subarray(canonical.length)).toEqual(Buffer.concat([inline, between]));
     expect(
@@ -704,7 +704,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     const git = simpleGit({ baseDir: root, binary: gitBinary() });
     await git.init();
     const prefix = Buffer.from('before.txt\r\n\r\n', 'utf8');
-    const crlfTemplate = Buffer.from(`${GitService.GITIGNORE_LINES.join('\r\n')}\r\n`, 'utf8');
+    const crlfTemplate = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\r\n')}\r\n`, 'utf8');
     const suffix = Buffer.from('\r\nafter.txt\r\n', 'utf8');
     await fsp.writeFile(
       path.join(root, '.gitignore'),
@@ -714,7 +714,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await service.ensureSyncGuard(root);
 
     const result = await fsp.readFile(path.join(root, '.gitignore'));
-    const canonical = Buffer.from(`${GitService.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
+    const canonical = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
     expect(result.subarray(0, canonical.length)).toEqual(canonical);
     expect(countBufferOccurrences(result, canonical)).toBe(1);
     expect(result.includes(prefix.subarray(0, 'before.txt'.length))).toBe(true);
@@ -820,7 +820,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     expect(normalizeDebounceMs(1500.4)).toBe(1500);
   });
 
-  it('setDebounceMs 持久化到 GitService 并被 scheduleAutoCommit 使用', async () => {
+  it('setDebounceMs 持久化到 SyncEngine 并被 scheduleAutoCommit 使用', async () => {
     await service.initialize(root);
     const accepted = service.setDebounceMs(1234);
     expect(accepted).toBe(1234);
@@ -1193,7 +1193,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
 // DEV-076：sync 阶段事件应经 syncProgressListener 全局可监听。
 // 包括自动同步触发的那一次——修复前 setInterval 内部传 onProgress: undefined，
 // 导致 UI 完全静默收不到阶段/终态文案，spinner 也没法收尾。
-describe.runIf(runIfGit())('DEV-076 GitService syncProgressListener 全局可达', () => {
+describe.runIf(runIfGit())('DEV-076 SyncEngine syncProgressListener 全局可达', () => {
   it('未绑定目标时直接报告 error，不发虚假的 fetching 事件', async () => {
     await service.initialize(root);
     const events: Array<{ phase: string; message?: string }> = [];
@@ -1281,7 +1281,7 @@ describe.runIf(runIfGit())('DEV-088 sync() dirty 工作树守卫与 .gitignore �
   it('显式护栏处理重复块后 sync 保留模板', async () => {
     await service.initialize(root);
     // 模拟手动解冲突遗留：模板块重复出现两次
-    const template = `${GitService.GITIGNORE_LINES.join('\n')}\n`;
+    const template = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n`;
     await fsp.writeFile(path.join(root, '.gitignore'), template + '\n' + template);
 
     await service.ensureSyncGuard(root);
@@ -1290,7 +1290,7 @@ describe.runIf(runIfGit())('DEV-088 sync() dirty 工作树守卫与 .gitignore �
     });
 
     const result = await fsp.readFile(path.join(root, '.gitignore'), 'utf8');
-    const canonical = `${GitService.GITIGNORE_LINES.join('\n')}\n`;
+    const canonical = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n`;
     // 收敛后只剩一份模板块，且模板块位于文件开头
     expect(result.startsWith(canonical)).toBe(true);
     expect(countBufferOccurrences(Buffer.from(result), Buffer.from(canonical))).toBe(1);
@@ -1299,7 +1299,7 @@ describe.runIf(runIfGit())('DEV-088 sync() dirty 工作树守卫与 .gitignore �
   it('sync() 遇到 dirty .gitignore（无重复块）时抛 WORKTREE_DIRTY', async () => {
     await service.initialize(root);
     // 用户手改了 .gitignore 但不涉及模板块（追加一行自定义规则）
-    const canonical = `${GitService.GITIGNORE_LINES.join('\n')}\n`;
+    const canonical = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n`;
     await fsp.writeFile(path.join(root, '.gitignore'), canonical + 'my-custom-rule.txt\n');
 
     await expect(service.sync({ strategy: 'rebase' })).rejects.toMatchObject({
@@ -1312,7 +1312,7 @@ describe.runIf(runIfGit())('DEV-088 sync() dirty 工作树守卫与 .gitignore �
 
   it('sync() 遇到 dirty .gitignore（含重复块）+ dirty .md 时抛 WORKTREE_DIRTY（以 .md 为准）', async () => {
     await service.initialize(root);
-    const template = `${GitService.GITIGNORE_LINES.join('\n')}\n`;
+    const template = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n`;
     await fsp.writeFile(path.join(root, '.gitignore'), template + '\n' + template);
     await fsp.writeFile(path.join(root, 'note.md'), '# dirty\n');
 
@@ -1340,7 +1340,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
   // 现实里一个 paused rebase 是在 `git rebase` 撞到内容冲突时自然形成的，
   // 但生产 git 在没有 TTY 的测试环境里行为不稳（自动 3-way merge / rerere
   // 可能让 rebase 直接成功）。这里直接手工伪造 `.git/rebase-merge/` 的最小
-  // 文件集，保证 GitService.isRebaseOrMergeInProgress() 一定返回 true。
+  // 文件集，保证 SyncEngine.isRebaseOrMergeInProgress() 一定返回 true。
   async function setupPausedRebase(): Promise<{ cleanup: () => void }> {
     await service.initialize(root);
     const headSha = execFileSync(gitBinary(), ['rev-parse', 'HEAD'], { cwd: root })
@@ -1509,7 +1509,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
       '.nexnote/*',
       '!/.nexnote/config.json',
       '!/.nexnote/layout.json',
-      ...GitService.GITIGNORE_LINES.slice(3),
+      ...SyncEngine.GITIGNORE_LINES.slice(3),
     ].join('\n');
     await fsp.writeFile(path.join(root, '.gitignore'), `${legacy}\n`);
     git('add', '.gitignore');
@@ -1520,7 +1520,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     git('checkout', 'upstream');
     await fsp.writeFile(
       path.join(root, '.gitignore'),
-      `${GitService.GITIGNORE_LINES.join('\n')}` + `\n\n# upstream user rule\nmy-build-output/\n`,
+      `${SyncEngine.GITIGNORE_LINES.join('\n')}` + `\n\n# upstream user rule\nmy-build-output/\n`,
     );
     git('add', '.gitignore');
     git('commit', '-m', 'upstream gitignore');
@@ -1529,7 +1529,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     // 本地：旧模板 + 自己的用户规则，并有一条本地笔记提交
     await fsp.writeFile(
       path.join(root, '.gitignore'),
-      `${GitService.GITIGNORE_LINES.join('\n')}` + `\n\n# local user rule\nmy-notes-cache/\n`,
+      `${SyncEngine.GITIGNORE_LINES.join('\n')}` + `\n\n# local user rule\nmy-notes-cache/\n`,
     );
     git('add', '.gitignore');
     git('commit', '-m', 'dev-083 migration');
@@ -1592,8 +1592,8 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
   it('resolveSelfOwnedConflictFile 把两侧仅差空行的 .gitignore 收敛到单一模板', async () => {
     await service.initialize(root);
     // 自包含 fixture：两侧仅差空行（原 /tmp/gi-*.txt 外部 fixture 已不可复现）。
-    const ours = `${GitService.GITIGNORE_LINES.join('\n')}\n\n`;
-    const theirs = `${GitService.GITIGNORE_LINES.join('\n')}\n`;
+    const ours = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n\n`;
+    const theirs = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n`;
     const oursBlob = execFileSync(gitBinary(), ['hash-object', '-w', '--stdin'], {
       cwd: root,
       input: ours,
@@ -1622,7 +1622,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     };
     await svc.resolveSelfOwnedConflictFile(root, '.gitignore');
     const resolved = await fsp.readFile(path.join(root, '.gitignore'), 'utf8');
-    expect(resolved).toBe(`${GitService.GITIGNORE_LINES.join('\n')}\n`);
+    expect(resolved).toBe(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`);
   });
 
   // DEV-090：构造真实 rebase 冲突，验证 resolver 保留两侧真实用户规则。
@@ -1635,7 +1635,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     const git = (...args: string[]) =>
       execFileSync(gitBinary(), args, { cwd: root, stdio: 'pipe' });
     // shared base so the only delta is on the line that ends up conflicting
-    const baseGi = `${GitService.GITIGNORE_LINES.join('\n')}\n`;
+    const baseGi = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n`;
     // initialize already wrote the canonical gitignore, so put the canonical one back
     // and add a real diff via a separate note file
     await fsp.writeFile(path.join(root, '.gitignore'), baseGi);

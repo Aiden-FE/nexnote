@@ -807,7 +807,6 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'git:doctor:repairPrepare': doctorPrepare,
   'git:doctor:repairExecute': doctorExecute,
   'git:sync': () => null,
-  'git:configureAutoSync': () => null,
   'index:backlinks': indexBacklinks,
   'index:search': indexQuery,
   'index:jumpTo': indexQuery,

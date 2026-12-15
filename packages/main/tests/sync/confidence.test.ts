@@ -2,7 +2,7 @@ import { it, expect } from 'vitest';
 import { defaultVaultConfig } from '@nexnote/shared';
 import { writeVaultConfig } from '../../src/vault/vault-manager';
 import { LinkIndexService } from '../../src/indexer/index-service';
-import { GitService } from '../../src/git/git-service';
+import { SyncEngine } from '../../src/git/sync-engine';
 import { ConfidenceService } from '../../src/confidence/confidence-service';
 import { scenario } from './git-lab';
 import { VaultFsService } from '../../src/fs/fs-service';
@@ -11,7 +11,7 @@ import { VaultCoordinator } from '../../src/sync/coordinator';
 it('E3: source edit and derived frontmatter make two commits; repeated refreshes make none', async () => {
   await scenario('confidence', async ({ a, git, snapshot, record }) => {
     const queue = new VaultCoordinator();
-    const app = new GitService({ useSystemGit: true, minCommitIntervalMs: 0, coordinator: queue });
+    const app = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0, coordinator: queue });
     const fs = new VaultFsService(() => a, undefined, app, queue);
     app.setRoot(a);
     const index = new LinkIndexService();
@@ -51,7 +51,7 @@ it('E3: source edit and derived frontmatter make two commits; repeated refreshes
 it('E3: a required derivation failure leaves the source commit local and blocks push', async () => {
   await scenario('derive-failure', async ({ a, git, snapshot }) => {
     const queue = new VaultCoordinator();
-    const app = new GitService({ useSystemGit: true, coordinator: queue });
+    const app = new SyncEngine({ useSystemGit: true, coordinator: queue });
     app.setRoot(a);
     const fs = new VaultFsService(() => a, undefined, app, queue);
     const before = snapshot('before');
@@ -79,7 +79,7 @@ it('E3: a user edit with a forged derived subject still counts as source history
     const source = git(a, 'rev-parse', 'HEAD');
     writeFileSync(join(a, 'doc.md'), 'user edit');
     git(a, 'commit', '-am', 'nexnote:derived:confidence ' + source);
-    const app = new GitService({ useSystemGit: true });
+    const app = new SyncEngine({ useSystemGit: true });
     app.setRoot(a);
     let calls = 0;
     app.setDerivation(async () => {
@@ -98,7 +98,7 @@ it('E3: a failed derived commit retries verified bytes without recalculating or 
     const { join } = await import('node:path');
     const { digest } = await import('./git-lab');
     const before = snapshot('before');
-    const app = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+    const app = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0 });
     app.setRoot(a);
     let plans = 0;
     app.setDerivation(async () => {

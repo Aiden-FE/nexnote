@@ -36,10 +36,13 @@ export class VaultCoordinator {
   private readonly observe: (event: Event) => void;
   private readonly timeoutMs: number;
   readonly ledger: WriteLedger;
+  readonly schedules: WriteLedger;
+  onQueued?: (operation: Operation) => void;
   constructor(
     options: { stateDir?: string; observe?: (event: Event) => void; timeoutMs?: number } = {},
   ) {
     this.ledger = new WriteLedger(options.stateDir);
+    this.schedules = new WriteLedger(options.stateDir, 'schedule.json');
     this.timeoutMs = options.timeoutMs ?? 120000;
     this.observe = options.observe ?? (() => {});
   }
@@ -69,6 +72,7 @@ export class VaultCoordinator {
       parentOperationId: lane.active?.operation.operationId,
     };
     this.observe({ ...operation, stage: 'queued' });
+    this.onQueued?.(operation);
     let resolve!: (value: T) => void;
     let reject!: (error: unknown) => void;
     const result = new Promise<T>((yes, no) => {
@@ -133,12 +137,15 @@ export class VaultCoordinator {
   private async transaction<T>(op: Operation, work: (tx: Transaction) => Promise<T>) {
     let lease;
     try {
+      const recoveringPush = op.kind === 'resume-push';
+      const push = recoveringPush ? this.ledger.read(op.root).push : undefined;
+      if (recoveringPush && !push?.owner) throw new LeaseError('UNVERIFIED_PUSH');
       const replay = op.kind === 'resume-write';
       const plan = replay ? this.ledger.read(op.root).plan : undefined;
       if (replay && !plan) throw new LeaseError('UNTRUSTED_JOURNAL');
       lease = acquireLease(op.root, {
-        recovery: op.kind === 'recovery' || replay,
-        expectedOwner: plan?.owner,
+        recovery: op.kind === 'recovery' || replay || recoveringPush,
+        expectedOwner: plan?.owner ?? push?.owner,
       });
     } catch (error) {
       this.observe({
@@ -180,7 +187,9 @@ export class VaultCoordinator {
     } finally {
       clearTimeout(timer);
       lease.release(
-        !timedOut && recorded && (!['recovery', 'resume-write'].includes(op.kind) || success),
+        !timedOut &&
+          recorded &&
+          (!['recovery', 'resume-write', 'resume-push'].includes(op.kind) || success),
         () => {
           if (
             this.ledger.read(op.root).plan?.owner === lease.ownerToken &&
