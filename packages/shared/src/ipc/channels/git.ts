@@ -26,6 +26,9 @@ export interface GitStatus {
     dueAt?: number;
     retries: number;
     lastSuccessAt?: number;
+    queueDepth?: number;
+    oldestWaitMs?: number;
+    writerActive?: boolean;
     incidents: {
       incidentId?: string;
       dismissed?: boolean;

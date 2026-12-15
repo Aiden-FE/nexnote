@@ -19,6 +19,7 @@ type Event = Operation & {
   ownerToken?: string;
 };
 type Job = {
+  queuedAt: number;
   operation: Operation;
   result: Promise<unknown>;
   execute: () => Promise<void>;
@@ -56,6 +57,16 @@ export class VaultCoordinator {
       this.lanes.set(key, lane);
     }
     return lane;
+  }
+
+  queueStats(root: string) {
+    const lane = this.lanes.get(process.platform === 'win32' ? root.toLowerCase() : root);
+    const oldest = lane?.pending[0];
+    return {
+      queueDepth: lane?.pending.length ?? 0,
+      oldestWaitMs: oldest ? Math.max(0, Math.floor(performance.now() - oldest.queuedAt)) : 0,
+      writerActive: Boolean(lane?.active || lane?.draining),
+    };
   }
 
   async run<T>(vault: string, kind: string, work: (tx: Transaction) => Promise<T>): Promise<T> {
@@ -120,6 +131,7 @@ export class VaultCoordinator {
       reject = no;
     });
     lane.pending.push({
+      queuedAt: performance.now(),
       operation,
       result,
       reject,

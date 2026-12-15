@@ -36,8 +36,15 @@ it('E2: serializes snapshots, work and outcome under one lease, merging queued a
         git(a, 'fetch');
       }),
     );
-    go.release();
-    await Promise.all([first, ...queued]);
+    try {
+      expect(queue.queueStats(a)).toMatchObject({ queueDepth: 4, writerActive: true });
+      await new Promise((done) => setTimeout(done, 15));
+      expect(queue.queueStats(a).oldestWaitMs).toBeGreaterThan(0);
+    } finally {
+      go.release();
+      await Promise.all([first, ...queued]);
+    }
+    expect(queue.queueStats(a)).toEqual({ queueDepth: 0, oldestWaitMs: 0, writerActive: false });
     expect(order).toEqual(['commit', 'pull', 'auto-sync', 'push', 'doctor']);
     acquireLease(a).release();
   });

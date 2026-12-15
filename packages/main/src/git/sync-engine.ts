@@ -1095,6 +1095,7 @@ export class SyncEngine {
       code: incidents[0]?.code ?? code,
       retries,
       dueAt,
+      ...this.coordinator.queueStats(root),
       lastSuccessAt: this.coordinator.schedules.read(root).lastSuccessAt,
       incidents,
     };

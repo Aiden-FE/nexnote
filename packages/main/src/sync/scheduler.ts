@@ -20,10 +20,14 @@ function initial(phase: ScheduleState['phase']): ScheduleState {
 function failure(error: unknown) {
   const code = (error as { code?: string })?.code;
   const text = String(error);
-  if (/authentication failed|permission denied|could not read username|401|403/i.test(text))
+  if (
+    /authentication failed|permission denied|could not read username|(?:HTTP(?:\/\d(?:\.\d)?)?|returned error:|status(?: code)?:?)\s*40[13]\b|\b40[13] (?:unauthorized|forbidden)/i.test(
+      text,
+    )
+  )
     return 'AUTH_REQUIRED';
   if (
-    /network|remote end hung up|unexpected disconnect|could not resolve|couldn't connect|failed to connect|connection reset|timed? out|ECONN|ENETUNREACH|HTTP 50[234]/i.test(
+    /network|remote end hung up|unexpected disconnect|could not resolve|couldn't connect|failed to connect|connection (?:reset|refused)|timed? out|ECONN|ENETUNREACH|(?:HTTP(?:\/\d(?:\.\d)?)?|returned error:|status(?: code)?:?)\s*50[234]\b/i.test(
       text,
     )
   )

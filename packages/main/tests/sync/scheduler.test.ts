@@ -126,3 +126,23 @@ it.each(['restart', 'online', 'timer'] as const)(
     app.stop();
   },
 );
+
+it.each([
+  ['Failed to connect to 127.0.0.1 port 40123', 'backoff', 'NETWORK'],
+  ['unable to access http://localhost:40309/: Connection refused', 'backoff', 'NETWORK'],
+  ['The requested URL returned error: 403', 'blocked', 'AUTH_REQUIRED'],
+  ['The requested URL returned error: 503', 'backoff', 'NETWORK'],
+  ['HTTP 401 Unauthorized', 'blocked', 'AUTH_REQUIRED'],
+])(
+  'E9: classifies transport diagnostics without treating ports as credentials: %s',
+  async (message, phase, code) => {
+    vi.useFakeTimers();
+    const scheduler = new AutoSyncScheduler(async () => {
+      throw Error(message);
+    });
+    scheduler.configure();
+    scheduler.trigger('resume');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(scheduler.state).toMatchObject({ phase, code });
+  },
+);
