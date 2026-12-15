@@ -45,6 +45,7 @@
     "format:check": "prettier --check .",
     "pretest": "node scripts/prepare-native-bindings.mjs --node",
     "test": "vitest run",
+    "test:sync": "vitest run packages/main/tests/sync",
     "test:watch": "vitest",
     "dist": "electron-vite build && node scripts/run-builder.mjs --mac --win --linux",
     "dist:mac": "electron-vite build && node scripts/run-builder.mjs --mac",

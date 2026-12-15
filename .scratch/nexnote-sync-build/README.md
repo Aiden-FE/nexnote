@@ -1,0 +1,21 @@
+# NexNote 桌面同步重构实施追踪
+
+创建于 2026-12-15。已验收 1/7。P1 可认领。
+
+[架构决策地图](../nexnote-sync/map.md)已关闭。以下票据跟踪代码和验证进度。P0–P6 按依赖推进，同一版本整体交付。保留 Git 数据与上游，自动同步默认开启，禁止双内核、影子运行和旧内核回退。
+
+| 阶段 | 实施票 | 前置阶段 | 状态 | 测试证据 |
+|---|---|---|---|---|
+| P0 | [真实 Git 测试与故障复现](issues/P0-git-harness.md) | 无 | verified | [5/5 · Codex 2026-12-15](issues/P0-git-harness.md#测试证据) |
+| P1 | [单写入协调器、租约与生命周期](issues/P1-coordinator.md) | P0 | ready | NOT_RUN |
+| P2 | [GitAdapter、分支绑定与提交隔离](issues/P2-git-adapter.md) | P1 | blocked | NOT_RUN |
+| P3 | [应用写盘与派生写入事务](issues/P3-writes.md) | P2 | blocked | NOT_RUN |
+| P4 | [自动同步状态机与请求调度](issues/P4-scheduler.md) | P3 | blocked | NOT_RUN |
+| P5 | [冲突、自愈、诊断与旧库迁移](issues/P5-recovery.md) | P4 | blocked | NOT_RUN |
+| P6 | [旧路径清除、成品验收与发布](issues/P6-release.md) | P5 | blocked | NOT_RUN |
+
+## 更新规则
+
+1. 开始时在本表和票据中同步状态，记录负责人及日期。前置票通过验收后，下游票由 `blocked` 变为 `ready`。执行中为 `in_progress`，完成并验证后为 `verified`。
+2. 每张票记录代码变更、运行命令、环境与版本、场景及实际次数、结果和脱敏证据链接。失败保留种子和复现步骤，未运行标记 `NOT_RUN`，不计作通过。
+3. P0 的旧版实验仅用于复现和对照。后续每次接入新能力都复用相关场景验证。最终发布依据[完整验收矩阵](../../docs/research/self-conflict-acceptance.md)和[单内核决策](../../docs/adr/0034-single-sync-engine.md)，须在删除旧实现后重新验收同一候选版本。
