@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { it, expect } from 'vitest';
 import { scenario } from './git-lab';
@@ -11,8 +11,10 @@ it('detects lost local config after a clean fast-forward', async () => {
       const original = Buffer.from('{"version":1,"title":"本地"}\r\n');
       expect(readFileSync(join(a, file))).toEqual(original);
       expect(readFileSync(join(b, file))).toEqual(original);
-      snapshot('before-a', a);
+      const before = snapshot('before-a', a);
       snapshot('before-b', b);
+      writeFileSync(join(a, '.gitignore'), '.nexnote/*\n!.nexnote/metadata/\n');
+      git(a, 'add', '.gitignore');
       git(a, 'rm', '--cached', file);
       git(a, 'commit', '-m', 'untrack');
       git(a, 'push');
@@ -20,6 +22,9 @@ it('detects lost local config after a clean fast-forward', async () => {
       const local = snapshot('after-a', a);
       const peer = snapshot('after-b', b);
       expect(local.head).toBe(peer.head);
+      expect(local.doc).toBe(before.doc);
+      expect(peer.doc).toBe(before.doc);
+      expect(local.status).toBe('');
       expect(peer.status).toBe('');
       expect(readFileSync(join(a, file))).toEqual(original);
       expect(existsSync(join(b, file))).toBe(false);

@@ -71,12 +71,12 @@ function createLab(
   git(home, 'init', '--bare', '-b', 'main', remote);
   git(home, 'clone', remote, a);
   writeFileSync(join(a, 'doc.md'), 'seed ' + seed + '\n');
-  writeFileSync(join(a, '.gitignore'), '.nexnote/*\n!.nexnote/metadata/\n');
+  writeFileSync(join(a, '.gitignore'), trackConfig ? '' : '.nexnote/*\n!.nexnote/metadata/\n');
   const config = '{"version":1,"title":"本地"}';
   if (trackConfig) {
     mkdirSync(join(a, '.nexnote'));
     writeFileSync(join(a, '.nexnote/config.json'), config + '\r\n');
-    git(a, 'add', '-f', '.nexnote/config.json');
+    git(a, 'add', '.nexnote/config.json');
   }
   git(a, 'add', 'doc.md', '.gitignore');
   git(a, 'commit', '-m', 'base');
@@ -118,18 +118,65 @@ export async function scenario(
   const output = process.env.NEXNOTE_SYNC_EVIDENCE ?? join(tmpdir(), 'nexnote-evidence');
   const operationId = randomUUID();
   const file = join(output, name + '-' + operationId + '.jsonl');
-  const record = (stage: string, data?: object) =>
+  let lastStage = 'setup';
+  const record = (stage: string, data?: object) => {
+    lastStage = stage;
     appendFileSync(
       file,
       JSON.stringify({ operationId, stage, at: new Date().toISOString(), ...data }) + '\n',
     );
+  };
   try {
     mkdirSync(output, { recursive: true });
     isolate(home);
     await run(createLab(home, record, trackConfig));
     record('passed');
   } catch (error) {
-    record('failed', { error: error instanceof Error ? error.name : 'unknown' });
+    const failure = error as { status?: number; code?: string; cmd?: string };
+    record('failed', {
+      lastStage,
+      error: error instanceof Error ? error.name : 'unknown',
+      status: failure?.status,
+      code: failure?.code,
+      command: failure?.cmd?.split(' ')[1],
+    });
+    for (const device of ['a', 'b', 'remote.git']) {
+      const root = join(home, device);
+      if (!existsSync(root)) continue;
+      for (const args of [
+        ['rev-parse', 'HEAD'],
+        ['rev-parse', '@{u}'],
+        ['show-ref'],
+        ['ls-files', '-su'],
+        ['status', '--porcelain=v1', '-z'],
+      ]) {
+        try {
+          record('failure-probe', {
+            device,
+            args,
+            value: git(root, '--no-optional-locks', ...args),
+          });
+        } catch (probe) {
+          record('failure-probe', {
+            device,
+            args,
+            unavailable: true,
+            status: (probe as { status?: number }).status,
+          });
+        }
+      }
+      for (const path of ['doc.md', '.nexnote/config.json']) {
+        try {
+          record('failure-digest', {
+            device,
+            path,
+            sha256: digest(readFileSync(join(root, path))),
+          });
+        } catch {
+          record('failure-digest', { device, path, unavailable: true });
+        }
+      }
+    }
     console.error('Evidence:', file);
     throw error;
   } finally {
