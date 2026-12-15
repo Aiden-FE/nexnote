@@ -748,7 +748,13 @@ export function EditorView({ tab }: EditorViewProps) {
     });
 
     const flush = () => void kernel.flushPendingSave();
-    const unregisterAppSave = registerAppSaveListener(window, () => kernel.flushPendingSave());
+    const unregisterAppSave = registerAppSaveListener(window, async () => {
+      await kernel.flushPendingSave();
+      await saveChainRef.current;
+      if (saveStateRef.current === 'error' || conflictRef.current || kernel.hasPendingSave()) {
+        throw new Error('UNSAVED_DOCUMENT');
+      }
+    });
     window.addEventListener('blur', flush);
     return () => {
       unregisterAppSave();

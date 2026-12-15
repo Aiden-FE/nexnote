@@ -1,3 +1,4 @@
+import { VaultCoordinator } from '../sync/coordinator';
 import { createHash } from 'node:crypto';
 import { constants, mkdirSync } from 'node:fs';
 import { promises as fsp } from 'node:fs';
@@ -70,6 +71,7 @@ export class GitServiceError extends Error {
 }
 
 export interface GitServiceOptions {
+  coordinator?: VaultCoordinator;
   /** 生产默认使用 dugite 的嵌入式 Git；因安装损坏不可用时仅开发环境退回系统 Git。 */
   useSystemGit?: boolean;
   /**
@@ -88,6 +90,7 @@ export interface SyncProgressEvent {
 }
 
 export interface SyncOptions {
+  automatic?: boolean;
   strategy: 'rebase' | 'merge';
   onProgress?: (event: SyncProgressEvent) => void;
 }
@@ -201,7 +204,9 @@ export class GitService {
     return remotes.some((r) => r.name === 'origin') ? 'origin' : (remotes[0]?.name ?? null);
   }
 
+  private readonly coordinator: VaultCoordinator;
   constructor(options: GitServiceOptions = {}) {
+    this.coordinator = options.coordinator ?? new VaultCoordinator();
     this.useSystemGit = options.useSystemGit ?? false;
     this.allowSystemGitFallback = options.allowSystemGitFallback ?? false;
     this.defaultDebounceMs = normalizeDebounceMs(options.defaultDebounceMs ?? DEFAULT_DEBOUNCE_MS);
@@ -210,7 +215,10 @@ export class GitService {
   }
 
   setRoot(root: string | null): void {
-    if (this.root !== root) this.cancelAutoCommit();
+    if (this.root !== root) {
+      this.stopAutoSync();
+      this.cancelAutoCommit();
+    }
     this.root = root;
   }
 
@@ -251,6 +259,7 @@ export class GitService {
         this.autoSyncTimer = null;
         if (!this.root || this.autoSyncIntervalSec <= 0) return;
         void this.sync({
+          automatic: true,
           strategy: this.autoSyncStrategy,
           onProgress: this.syncProgressListener ?? undefined,
         })
@@ -385,8 +394,13 @@ export class GitService {
     summary = tCurrent('git.service.autoSummarySavePage'),
   ): Promise<void> {
     if (!this.autoTimer) return;
+    return this.coordinator.run(this.requireRoot(), 'flush', () => this.flushInside(summary));
+  }
+
+  private async flushInside(summary: string) {
+    if (!this.autoTimer) return;
     this.cancelAutoCommit();
-    await this.commitAuto(summary, { skipThrottle: true });
+    await this.commitInside(summary, { skipThrottle: true });
   }
 
   /** rebase/merge 进行中时，写路径（如二进制保存）不应在冲突状态上继续写盘。 */
@@ -400,7 +414,13 @@ export class GitService {
     summary = tCurrent('git.service.autoSummarySavePage'),
     options: { skipThrottle?: boolean } = {},
   ): Promise<void> {
-    this.autoTimer = null;
+    this.cancelAutoCommit();
+    return this.coordinator.run(this.requireRoot(), 'auto-commit', () =>
+      this.commitInside(summary, options),
+    );
+  }
+
+  private async commitInside(summary: string, options: { skipThrottle?: boolean }) {
     const root = this.requireRoot();
     // A paused rebase/merge must never receive another layout commit: doing so
     // is what scrambled the todo list and stacked unstaged changes on top of
@@ -437,21 +457,23 @@ export class GitService {
 
   async commitManual(message: string): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    const text = cleanSummary(message);
-    if (!text) throw new GitServiceError(tCurrent('git.service.EMPTY_MESSAGE'), 'EMPTY_MESSAGE');
-    if (await this.isRebaseOrMergeInProgress(root)) {
-      throw new GitServiceError(
-        tCurrent('git.service.REBASE_IN_PROGRESS_COMMIT'),
-        'REBASE_IN_PROGRESS',
-      );
-    }
-    await this.commit(root, `${MANUAL_PREFIX} ${text}`);
-    const result = {
-      message: tCurrent('git.service.manualCommitCreated'),
-      status: await this.statusFor(root),
-    };
-    this.notifyStatus(result.status);
-    return result;
+    return this.coordinator.run(root, 'commitManual', async () => {
+      const text = cleanSummary(message);
+      if (!text) throw new GitServiceError(tCurrent('git.service.EMPTY_MESSAGE'), 'EMPTY_MESSAGE');
+      if (await this.isRebaseOrMergeInProgress(root)) {
+        throw new GitServiceError(
+          tCurrent('git.service.REBASE_IN_PROGRESS_COMMIT'),
+          'REBASE_IN_PROGRESS',
+        );
+      }
+      await this.commit(root, `${MANUAL_PREFIX} ${text}`);
+      const result = {
+        message: tCurrent('git.service.manualCommitCreated'),
+        status: await this.statusFor(root),
+      };
+      this.notifyStatus(result.status);
+      return result;
+    });
   }
 
   /**
@@ -462,21 +484,23 @@ export class GitService {
    */
   async abortInProgressRebaseOrMerge(): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    const git = this.git(root);
-    const [hasRebase, hasMerge] = await Promise.all([
-      this.hasGitDirEntry(root, 'rebase-merge').then((v) =>
-        v ? true : this.hasGitDirEntry(root, 'rebase-apply'),
-      ),
-      this.hasGitDirEntry(root, 'MERGE_HEAD'),
-    ]);
-    if (hasRebase) {
-      await git.raw(['rebase', '--abort']);
-    } else if (hasMerge) {
-      await git.raw(['merge', '--abort']);
-    } else {
-      throw new GitServiceError(tCurrent('git.service.NO_OPERATION_ABORT'), 'NO_OPERATION');
-    }
-    return this.notified({ message: tCurrent('git.service.abortSuccess'), root });
+    return this.coordinator.run(root, 'abortInProgressRebaseOrMerge', async () => {
+      const git = this.git(root);
+      const [hasRebase, hasMerge] = await Promise.all([
+        this.hasGitDirEntry(root, 'rebase-merge').then((v) =>
+          v ? true : this.hasGitDirEntry(root, 'rebase-apply'),
+        ),
+        this.hasGitDirEntry(root, 'MERGE_HEAD'),
+      ]);
+      if (hasRebase) {
+        await git.raw(['rebase', '--abort']);
+      } else if (hasMerge) {
+        await git.raw(['merge', '--abort']);
+      } else {
+        throw new GitServiceError(tCurrent('git.service.NO_OPERATION_ABORT'), 'NO_OPERATION');
+      }
+      return this.notified({ message: tCurrent('git.service.abortSuccess'), root });
+    });
   }
 
   /**
@@ -489,65 +513,67 @@ export class GitService {
    */
   async resolveConflictAndContinue(): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    const git = this.git(root);
-    const isRebase =
-      Boolean(await this.resolveGitDirEntry(root, 'rebase-merge')) ||
-      Boolean(await this.resolveGitDirEntry(root, 'rebase-apply'));
-    const hasMerge = await this.hasGitDirEntry(root, 'MERGE_HEAD');
-    if (!isRebase && !hasMerge)
-      throw new GitServiceError(tCurrent('git.service.NO_OPERATION_RESOLVE'), 'NO_OPERATION');
-    if (!isRebase)
-      throw new GitServiceError(
-        tCurrent('git.service.MERGE_CONFLICT_NOT_SELF_RESOLVABLE'),
-        'CONFLICT_NOT_SELF_RESOLVABLE',
-      );
-    // 逐个 commit 解决：一个 rebase 可能停多次（每个 commit 一次）。
-    // `rebase --continue` 必须有一个编辑器来沿用原提交信息；这里固定为 no-op(`true`)，
-    // 不接受任何用户/模型输入，因此不会引入可注入的编辑器。
-    const continueGit = this.git(
-      root,
-      this.resolveRuntime(),
-      { GIT_EDITOR: 'true', GIT_SEQUENCE_EDITOR: 'true' },
-      { unsafeEditor: true },
-    );
-    for (let step = 0; step < 50; step += 1) {
-      const conflicted = await this.rawStatusPorcelain(root);
-      if (conflicted.length === 0) {
-        throw new GitServiceError(tCurrent('git.service.NO_CONFLICT_FILES'), 'NO_OPERATION');
-      }
-      const foreign = conflicted.filter(
-        (file) => !GitService.SELF_RESOLVABLE_CONFLICT_FILES.includes(file),
-      );
-      if (foreign.length > 0) {
+    return this.coordinator.run(root, 'resolveConflictAndContinue', async () => {
+      const git = this.git(root);
+      const isRebase =
+        Boolean(await this.resolveGitDirEntry(root, 'rebase-merge')) ||
+        Boolean(await this.resolveGitDirEntry(root, 'rebase-apply'));
+      const hasMerge = await this.hasGitDirEntry(root, 'MERGE_HEAD');
+      if (!isRebase && !hasMerge)
+        throw new GitServiceError(tCurrent('git.service.NO_OPERATION_RESOLVE'), 'NO_OPERATION');
+      if (!isRebase)
         throw new GitServiceError(
-          tCurrent('git.service.CONFLICT_FOREIGN_FILES', {
-            files: foreign.join(tCurrent('git.service.fileSeparator')),
-          }),
+          tCurrent('git.service.MERGE_CONFLICT_NOT_SELF_RESOLVABLE'),
           'CONFLICT_NOT_SELF_RESOLVABLE',
         );
-      }
-      for (const file of conflicted) await this.resolveSelfOwnedConflictFile(root, file);
-      await this.stageLiteralPaths(git, ['add'], conflicted);
-      try {
-        await continueGit.raw(['rebase', '--continue']);
-      } catch (error) {
-        throw new GitServiceError(
-          tCurrent('git.service.CONFLICT_CONTINUE_FAILED', { message: errorMessage(error) }),
-          'CONFLICT_CONTINUE_FAILED',
+      // 逐个 commit 解决：一个 rebase 可能停多次（每个 commit 一次）。
+      // `rebase --continue` 必须有一个编辑器来沿用原提交信息；这里固定为 no-op(`true`)，
+      // 不接受任何用户/模型输入，因此不会引入可注入的编辑器。
+      const continueGit = this.git(
+        root,
+        this.resolveRuntime(),
+        { GIT_EDITOR: 'true', GIT_SEQUENCE_EDITOR: 'true' },
+        { unsafeEditor: true },
+      );
+      for (let step = 0; step < 50; step += 1) {
+        const conflicted = await this.rawStatusPorcelain(root);
+        if (conflicted.length === 0) {
+          throw new GitServiceError(tCurrent('git.service.NO_CONFLICT_FILES'), 'NO_OPERATION');
+        }
+        const foreign = conflicted.filter(
+          (file) => !GitService.SELF_RESOLVABLE_CONFLICT_FILES.includes(file),
         );
+        if (foreign.length > 0) {
+          throw new GitServiceError(
+            tCurrent('git.service.CONFLICT_FOREIGN_FILES', {
+              files: foreign.join(tCurrent('git.service.fileSeparator')),
+            }),
+            'CONFLICT_NOT_SELF_RESOLVABLE',
+          );
+        }
+        for (const file of conflicted) await this.resolveSelfOwnedConflictFile(root, file);
+        await this.stageLiteralPaths(git, ['add'], conflicted);
+        try {
+          await continueGit.raw(['rebase', '--continue']);
+        } catch (error) {
+          throw new GitServiceError(
+            tCurrent('git.service.CONFLICT_CONTINUE_FAILED', { message: errorMessage(error) }),
+            'CONFLICT_CONTINUE_FAILED',
+          );
+        }
+        if (
+          !(await this.resolveGitDirEntry(root, 'rebase-merge')) &&
+          !(await this.resolveGitDirEntry(root, 'rebase-apply'))
+        ) {
+          await this.pushAfterResolve(root);
+          return this.notified({ message: tCurrent('git.service.resolveConflictSuccess'), root });
+        }
       }
-      if (
-        !(await this.resolveGitDirEntry(root, 'rebase-merge')) &&
-        !(await this.resolveGitDirEntry(root, 'rebase-apply'))
-      ) {
-        await this.pushAfterResolve(root);
-        return this.notified({ message: tCurrent('git.service.resolveConflictSuccess'), root });
-      }
-    }
-    throw new GitServiceError(
-      tCurrent('git.service.REBASE_STEP_LIMIT'),
-      'CONFLICT_CONTINUE_FAILED',
-    );
+      throw new GitServiceError(
+        tCurrent('git.service.REBASE_STEP_LIMIT'),
+        'CONFLICT_CONTINUE_FAILED',
+      );
+    });
   }
 
   /**
@@ -617,100 +643,102 @@ export class GitService {
    */
   async preserveLocalAndAbortRebaseOrMerge(): Promise<PreserveLocalAbortResult> {
     const root = this.requireRoot();
-    const git = this.git(root);
-    const rebaseMergeDir = await this.resolveGitDirEntry(root, 'rebase-merge');
-    const rebaseApplyDir = await this.resolveGitDirEntry(root, 'rebase-apply');
-    const isRebase = Boolean(rebaseMergeDir) || Boolean(rebaseApplyDir);
-    const hasMerge = await this.hasGitDirEntry(root, 'MERGE_HEAD');
-    if (!isRebase && !hasMerge) {
-      throw new GitServiceError(tCurrent('git.service.NO_OPERATION_PRESERVE'), 'NO_OPERATION');
-    }
+    return this.coordinator.run(root, 'preserveLocalAndAbortRebaseOrMerge', async () => {
+      const git = this.git(root);
+      const rebaseMergeDir = await this.resolveGitDirEntry(root, 'rebase-merge');
+      const rebaseApplyDir = await this.resolveGitDirEntry(root, 'rebase-apply');
+      const isRebase = Boolean(rebaseMergeDir) || Boolean(rebaseApplyDir);
+      const hasMerge = await this.hasGitDirEntry(root, 'MERGE_HEAD');
+      if (!isRebase && !hasMerge) {
+        throw new GitServiceError(tCurrent('git.service.NO_OPERATION_PRESERVE'), 'NO_OPERATION');
+      }
 
-    let originalHead: string;
-    let onto: string;
-    if (isRebase) {
-      const rebaseDir = rebaseMergeDir ?? rebaseApplyDir!;
-      originalHead = (await fsp.readFile(path.join(rebaseDir, 'orig-head'), 'utf8')).trim();
-      onto = (await fsp.readFile(path.join(rebaseDir, 'onto'), 'utf8')).trim();
-    } else {
-      // merge state 下保留本地 ahead commits 语义不清晰，直接中止并把 ahead
-      // 留给 doctor 用户在 doctor 之外通过 commit/push 自行处理。
-      await git.raw(['merge', '--abort']);
-      await this.notified({
-        message: tCurrent('git.service.mergeAbortNoPreserve'),
-        root,
-      });
+      let originalHead: string;
+      let onto: string;
+      if (isRebase) {
+        const rebaseDir = rebaseMergeDir ?? rebaseApplyDir!;
+        originalHead = (await fsp.readFile(path.join(rebaseDir, 'orig-head'), 'utf8')).trim();
+        onto = (await fsp.readFile(path.join(rebaseDir, 'onto'), 'utf8')).trim();
+      } else {
+        // merge state 下保留本地 ahead commits 语义不清晰，直接中止并把 ahead
+        // 留给 doctor 用户在 doctor 之外通过 commit/push 自行处理。
+        await git.raw(['merge', '--abort']);
+        await this.notified({
+          message: tCurrent('git.service.mergeAbortNoPreserve'),
+          root,
+        });
+        return {
+          message: tCurrent('git.service.mergeAbortNoPreserve'),
+          root,
+          aheadCount: 0,
+          exported: 0,
+          replayed: 0,
+          failed: [],
+          recoveryDir: '',
+        };
+      }
+
+      const baseSha = (await git.raw(['merge-base', originalHead, onto])).trim();
+      const aheadShas = (await git.raw(['rev-list', `${baseSha}..${originalHead}`, '--reverse']))
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      if (aheadShas.length === 0) {
+        await git.raw(['rebase', '--abort']);
+        throw new GitServiceError(
+          tCurrent('git.service.NO_AHEAD_TO_PRESERVE'),
+          'NO_AHEAD_TO_PRESERVE',
+        );
+      }
+
+      const safe = await safeVaultPath(root);
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace(/Z$/, '');
+      const recoveryDir = path.join(safe, '.nexnote', '.rebase-recovery', timestamp);
+      await fsp.mkdir(recoveryDir, { recursive: true });
+
+      let exported = 0;
+
+      try {
+        const tempIndex = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-format-patch-'));
+        try {
+          const isolated = this.git(root, this.resolveRuntime(), {
+            GIT_INDEX_FILE: path.join(tempIndex, 'index'),
+          });
+          await isolated.raw(['read-tree', originalHead]);
+          await isolated.raw(['format-patch', '-o', recoveryDir, `${baseSha}..${originalHead}`]);
+          exported = (await fsp.readdir(recoveryDir)).filter((name) =>
+            name.endsWith('.patch'),
+          ).length;
+          if (exported !== aheadShas.length) {
+            throw new Error(tCurrent('git.service.preserveBackupIncomplete'));
+          }
+        } finally {
+          await fsp.rm(tempIndex, { recursive: true, force: true });
+        }
+
+        await git.raw(['rebase', '--abort']);
+        const restoredHead = (await git.raw(['rev-parse', 'HEAD'])).trim();
+        if (restoredHead !== originalHead) {
+          throw new Error(tCurrent('git.service.preserveHeadNotRestored'));
+        }
+      } catch (error) {
+        throw new GitServiceError(
+          tCurrent('git.service.PRESERVE_LOCAL_FAILED', { message: errorMessage(error) }),
+          'PRESERVE_LOCAL_FAILED',
+        );
+      }
+
       return {
-        message: tCurrent('git.service.mergeAbortNoPreserve'),
+        message: tCurrent('git.service.preserveAbortSuccess', { count: aheadShas.length }),
         root,
-        aheadCount: 0,
-        exported: 0,
+        aheadCount: aheadShas.length,
+        exported,
         replayed: 0,
         failed: [],
-        recoveryDir: '',
+        recoveryDir: path.relative(safe, recoveryDir),
       };
-    }
-
-    const baseSha = (await git.raw(['merge-base', originalHead, onto])).trim();
-    const aheadShas = (await git.raw(['rev-list', `${baseSha}..${originalHead}`, '--reverse']))
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    if (aheadShas.length === 0) {
-      await git.raw(['rebase', '--abort']);
-      throw new GitServiceError(
-        tCurrent('git.service.NO_AHEAD_TO_PRESERVE'),
-        'NO_AHEAD_TO_PRESERVE',
-      );
-    }
-
-    const safe = await safeVaultPath(root);
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace(/Z$/, '');
-    const recoveryDir = path.join(safe, '.nexnote', '.rebase-recovery', timestamp);
-    await fsp.mkdir(recoveryDir, { recursive: true });
-
-    let exported = 0;
-
-    try {
-      const tempIndex = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-format-patch-'));
-      try {
-        const isolated = this.git(root, this.resolveRuntime(), {
-          GIT_INDEX_FILE: path.join(tempIndex, 'index'),
-        });
-        await isolated.raw(['read-tree', originalHead]);
-        await isolated.raw(['format-patch', '-o', recoveryDir, `${baseSha}..${originalHead}`]);
-        exported = (await fsp.readdir(recoveryDir)).filter((name) =>
-          name.endsWith('.patch'),
-        ).length;
-        if (exported !== aheadShas.length) {
-          throw new Error(tCurrent('git.service.preserveBackupIncomplete'));
-        }
-      } finally {
-        await fsp.rm(tempIndex, { recursive: true, force: true });
-      }
-
-      await git.raw(['rebase', '--abort']);
-      const restoredHead = (await git.raw(['rev-parse', 'HEAD'])).trim();
-      if (restoredHead !== originalHead) {
-        throw new Error(tCurrent('git.service.preserveHeadNotRestored'));
-      }
-    } catch (error) {
-      throw new GitServiceError(
-        tCurrent('git.service.PRESERVE_LOCAL_FAILED', { message: errorMessage(error) }),
-        'PRESERVE_LOCAL_FAILED',
-      );
-    }
-
-    return {
-      message: tCurrent('git.service.preserveAbortSuccess', { count: aheadShas.length }),
-      root,
-      aheadCount: aheadShas.length,
-      exported,
-      replayed: 0,
-      failed: [],
-      recoveryDir: path.relative(safe, recoveryDir),
-    };
+    });
   }
 
   /** 返回存在的 `{git-dir}/{name}` 的完整路径。 */
@@ -939,33 +967,35 @@ export class GitService {
 
   async addRemote(name: string, url: string): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    if (!/^[A-Za-z][A-Za-z0-9._-]*$/.test(name))
-      throw new GitServiceError(tCurrent('git.service.INVALID_REMOTE_NAME'), 'INVALID_REMOTE');
-    if (!url.trim())
-      throw new GitServiceError(tCurrent('git.service.EMPTY_REMOTE_URL'), 'INVALID_REMOTE');
-    const git = this.git(root);
-    // Preflight against the URL before touching repository state: a failed
-    // check must not leave a newly-added remote or an overwritten URL behind.
-    try {
-      await git.raw(['ls-remote', '--heads', url]);
-    } catch (error) {
-      await this.notifyCurrentStatus();
-      throw new GitServiceError(
-        tCurrent('git.service.REMOTE_AUTH_FAILED', {
-          message: sanitizeRemoteText(errorMessage(error)),
-        }),
-        'REMOTE_AUTH_FAILED',
-      );
-    }
-    const remotes = await git.getRemotes();
-    if (remotes.some((remote) => remote.name === name)) await git.remote(['set-url', name, url]);
-    else await git.addRemote(name, url);
-    const result = {
-      message: tCurrent('git.service.remoteVerified', { name }),
-      status: await this.statusFor(root),
-    };
-    this.notifyStatus(result.status);
-    return result;
+    return this.coordinator.run(root, 'addRemote', async () => {
+      if (!/^[A-Za-z][A-Za-z0-9._-]*$/.test(name))
+        throw new GitServiceError(tCurrent('git.service.INVALID_REMOTE_NAME'), 'INVALID_REMOTE');
+      if (!url.trim())
+        throw new GitServiceError(tCurrent('git.service.EMPTY_REMOTE_URL'), 'INVALID_REMOTE');
+      const git = this.git(root);
+      // Preflight against the URL before touching repository state: a failed
+      // check must not leave a newly-added remote or an overwritten URL behind.
+      try {
+        await git.raw(['ls-remote', '--heads', url]);
+      } catch (error) {
+        await this.notifyCurrentStatus();
+        throw new GitServiceError(
+          tCurrent('git.service.REMOTE_AUTH_FAILED', {
+            message: sanitizeRemoteText(errorMessage(error)),
+          }),
+          'REMOTE_AUTH_FAILED',
+        );
+      }
+      const remotes = await git.getRemotes();
+      if (remotes.some((remote) => remote.name === name)) await git.remote(['set-url', name, url]);
+      else await git.addRemote(name, url);
+      const result = {
+        message: tCurrent('git.service.remoteVerified', { name }),
+        status: await this.statusFor(root),
+      };
+      this.notifyStatus(result.status);
+      return result;
+    });
   }
 
   async remotes(): Promise<GitRemote[]> {
@@ -979,53 +1009,57 @@ export class GitService {
 
   async pull(input: { force?: boolean } = {}): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    // 待提交的自动写入必须先落地：直接 cancelAutoCommit() 等于把它丢掉，
-    // 留下 dirty 工作区让本次拉取必然失败（历史缺陷之一）。
-    await this.flushPendingAutoCommit(tCurrent('git.service.autoSummaryBeforeSync'));
-    // Never allow a pre-pull debounce to race with merge/conflict handling.
-    this.cancelAutoCommit();
-    try {
-      const git = this.git(root);
-      const status = await git.status();
-      // Safety: refuse to pull into a dirty worktree by default. Pull can overwrite
-      // uncommitted local edits; users must explicitly confirm to bypass.
-      if (status.files.length > 0 && input.force !== true) {
-        throw new GitServiceError(
-          tCurrent('git.service.WORKTREE_DIRTY', { count: status.files.length }),
-          'WORKTREE_DIRTY',
-        );
+    return this.coordinator.run(root, 'pull', async () => {
+      // 待提交的自动写入必须先落地：直接 cancelAutoCommit() 等于把它丢掉，
+      // 留下 dirty 工作区让本次拉取必然失败（历史缺陷之一）。
+      await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'));
+      // Never allow a pre-pull debounce to race with merge/conflict handling.
+      this.cancelAutoCommit();
+      try {
+        const git = this.git(root);
+        const status = await git.status();
+        // Safety: refuse to pull into a dirty worktree by default. Pull can overwrite
+        // uncommitted local edits; users must explicitly confirm to bypass.
+        if (status.files.length > 0 && input.force !== true) {
+          throw new GitServiceError(
+            tCurrent('git.service.WORKTREE_DIRTY', { count: status.files.length }),
+            'WORKTREE_DIRTY',
+          );
+        }
+        const remote = status.current ? await this.branchRemote(git, status.current) : null;
+        if (!remote || !status.current)
+          throw new GitServiceError(tCurrent('git.service.NO_REMOTE_PULL'), 'NO_REMOTE');
+        // --no-rebase pins the merge strategy: without it modern Git aborts divergent
+        // pulls with "Need to specify how to reconcile divergent branches", which would
+        // hide a genuine conflict behind a generic network/auth error.
+        await git.pull(remote, status.current, { '--no-rebase': null });
+      } catch (error) {
+        // A failed pull can leave conflict markers and an unmerged index.
+        await this.notifyCurrentStatus();
+        if (error instanceof GitServiceError) throw error;
+        throw this.remoteOperationError('pull', error);
       }
-      const remote = status.current ? await this.branchRemote(git, status.current) : null;
-      if (!remote || !status.current)
-        throw new GitServiceError(tCurrent('git.service.NO_REMOTE_PULL'), 'NO_REMOTE');
-      // --no-rebase pins the merge strategy: without it modern Git aborts divergent
-      // pulls with "Need to specify how to reconcile divergent branches", which would
-      // hide a genuine conflict behind a generic network/auth error.
-      await git.pull(remote, status.current, { '--no-rebase': null });
-    } catch (error) {
-      // A failed pull can leave conflict markers and an unmerged index.
-      await this.notifyCurrentStatus();
-      if (error instanceof GitServiceError) throw error;
-      throw this.remoteOperationError('pull', error);
-    }
-    return this.notified({ message: tCurrent('git.service.pullSuccess'), root });
+      return this.notified({ message: tCurrent('git.service.pullSuccess'), root });
+    });
   }
 
   async push(): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    try {
-      const git = this.git(root);
-      const status = await git.status();
-      const remote = status.current ? await this.branchRemote(git, status.current) : null;
-      if (!remote || !status.current)
-        throw new GitServiceError(tCurrent('git.service.NO_REMOTE_PUSH'), 'NO_REMOTE');
-      await this.git(root).push(['-u', remote, status.current]);
-    } catch (error) {
-      await this.notifyCurrentStatus();
-      if (error instanceof GitServiceError) throw error;
-      throw this.remoteOperationError('push', error);
-    }
-    return this.notified({ message: tCurrent('git.service.pushSuccess'), root });
+    return this.coordinator.run(root, 'push', async () => {
+      try {
+        const git = this.git(root);
+        const status = await git.status();
+        const remote = status.current ? await this.branchRemote(git, status.current) : null;
+        if (!remote || !status.current)
+          throw new GitServiceError(tCurrent('git.service.NO_REMOTE_PUSH'), 'NO_REMOTE');
+        await this.git(root).push(['-u', remote, status.current]);
+      } catch (error) {
+        await this.notifyCurrentStatus();
+        if (error instanceof GitServiceError) throw error;
+        throw this.remoteOperationError('push', error);
+      }
+      return this.notified({ message: tCurrent('git.service.pushSuccess'), root });
+    });
   }
 
   /**
@@ -1039,76 +1073,78 @@ export class GitService {
    */
   async sync(options: SyncOptions): Promise<SyncResult> {
     const root = this.requireRoot();
-    const emit = (event: SyncProgressEvent) => {
-      try {
-        options.onProgress?.(event);
-        this.syncProgressListener?.(event);
-      } catch {
-        /* listener self-contained */
-      }
-    };
-    // 同步前先落地待提交的自动写入：cancelAutoCommit() 单独使用会把它丢弃，
-    // 本次同步随即被 WORKTREE_DIRTY 拦下，且没有任何机制会重新排队（历史缺陷之一）。
-    await this.flushPendingAutoCommit(tCurrent('git.service.autoSummaryBeforeSync'));
-    this.cancelAutoCommit();
-    const git = this.git(root);
-    try {
-      emit({ phase: 'fetching', message: tCurrent('git.service.progress.fetching') });
-      const preStatus = await git.status();
-      if (preStatus.files.length > 0) {
-        // 仅 dirty 在 .gitignore（且其内容含两份 ADR-0016 模板块）时自动收敛；
-        // 其他用户可见内容一律拒绝，与 pull() 行为一致。
-        const dirtyOnly = preStatus.files.map((file) => file.path).filter(Boolean);
-        const dirtyMeaningful = dirtyOnly.filter((p) => p !== '.gitignore');
-        const dirtyGitignore = dirtyOnly.includes('.gitignore');
-        if (dirtyMeaningful.length > 0) {
-          throw new GitServiceError(
-            tCurrent('git.service.WORKTREE_DIRTY', { count: dirtyMeaningful.length }),
-            'WORKTREE_DIRTY',
-          );
+    return this.coordinator.run(root, options.automatic ? 'auto-sync' : 'sync', async () => {
+      const emit = (event: SyncProgressEvent) => {
+        try {
+          options.onProgress?.(event);
+          this.syncProgressListener?.(event);
+        } catch {
+          /* listener self-contained */
         }
-        if (dirtyGitignore) {
-          const recovered = await this.recoverDuplicatedGitignore(root);
-          if (!recovered) {
-            throw new GitServiceError(tCurrent('git.service.GITIGNORE_DIRTY'), 'WORKTREE_DIRTY');
+      };
+      // 同步前先落地待提交的自动写入：cancelAutoCommit() 单独使用会把它丢弃，
+      // 本次同步随即被 WORKTREE_DIRTY 拦下，且没有任何机制会重新排队（历史缺陷之一）。
+      await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'));
+      this.cancelAutoCommit();
+      const git = this.git(root);
+      try {
+        emit({ phase: 'fetching', message: tCurrent('git.service.progress.fetching') });
+        const preStatus = await git.status();
+        if (preStatus.files.length > 0) {
+          // 仅 dirty 在 .gitignore（且其内容含两份 ADR-0016 模板块）时自动收敛；
+          // 其他用户可见内容一律拒绝，与 pull() 行为一致。
+          const dirtyOnly = preStatus.files.map((file) => file.path).filter(Boolean);
+          const dirtyMeaningful = dirtyOnly.filter((p) => p !== '.gitignore');
+          const dirtyGitignore = dirtyOnly.includes('.gitignore');
+          if (dirtyMeaningful.length > 0) {
+            throw new GitServiceError(
+              tCurrent('git.service.WORKTREE_DIRTY', { count: dirtyMeaningful.length }),
+              'WORKTREE_DIRTY',
+            );
+          }
+          if (dirtyGitignore) {
+            const recovered = await this.recoverDuplicatedGitignore(root);
+            if (!recovered) {
+              throw new GitServiceError(tCurrent('git.service.GITIGNORE_DIRTY'), 'WORKTREE_DIRTY');
+            }
           }
         }
-      }
-      const remote = preStatus.current ? await this.branchRemote(git, preStatus.current) : null;
-      if (!remote || !preStatus.current)
-        throw new GitServiceError(tCurrent('git.service.NO_REMOTE_SYNC'), 'NO_REMOTE');
-      await git.fetch(remote);
-      const afterFetch = await git.status();
-      if (afterFetch.behind > 0) {
-        const phase = options.strategy === 'rebase' ? 'rebasing' : 'merging';
-        emit({
-          phase,
-          message:
-            options.strategy === 'rebase'
-              ? tCurrent('git.service.progress.rebasing')
-              : tCurrent('git.service.progress.merging'),
-        });
-        if (options.strategy === 'rebase') {
-          await git.raw(['rebase', `${remote}/${preStatus.current}`]);
-        } else {
-          await git.merge([remote + '/' + preStatus.current, '--no-edit']);
+        const remote = preStatus.current ? await this.branchRemote(git, preStatus.current) : null;
+        if (!remote || !preStatus.current)
+          throw new GitServiceError(tCurrent('git.service.NO_REMOTE_SYNC'), 'NO_REMOTE');
+        await git.fetch(remote);
+        const afterFetch = await git.status();
+        if (afterFetch.behind > 0) {
+          const phase = options.strategy === 'rebase' ? 'rebasing' : 'merging';
+          emit({
+            phase,
+            message:
+              options.strategy === 'rebase'
+                ? tCurrent('git.service.progress.rebasing')
+                : tCurrent('git.service.progress.merging'),
+          });
+          if (options.strategy === 'rebase') {
+            await git.raw(['rebase', `${remote}/${preStatus.current}`]);
+          } else {
+            await git.merge([remote + '/' + preStatus.current, '--no-edit']);
+          }
         }
+        const postMerge = await git.status();
+        if (postMerge.ahead > 0) {
+          emit({ phase: 'pushing', message: tCurrent('git.service.progress.pushing') });
+          await git.push(['-u', remote, preStatus.current]);
+        }
+        emit({ phase: 'done' });
+        const final = await this.statusFor(root);
+        this.notifyStatus(final);
+        return { message: tCurrent('git.service.syncSuccess'), status: final };
+      } catch (error) {
+        emit({ phase: 'error', message: error instanceof Error ? error.message : String(error) });
+        await this.notifyCurrentStatus();
+        if (error instanceof GitServiceError) throw error;
+        throw this.remoteOperationError('sync', error);
       }
-      const postMerge = await git.status();
-      if (postMerge.ahead > 0) {
-        emit({ phase: 'pushing', message: tCurrent('git.service.progress.pushing') });
-        await git.push(['-u', remote, preStatus.current]);
-      }
-      emit({ phase: 'done' });
-      const final = await this.statusFor(root);
-      this.notifyStatus(final);
-      return { message: tCurrent('git.service.syncSuccess'), status: final };
-    } catch (error) {
-      emit({ phase: 'error', message: error instanceof Error ? error.message : String(error) });
-      await this.notifyCurrentStatus();
-      if (error instanceof GitServiceError) throw error;
-      throw this.remoteOperationError('sync', error);
-    }
+    });
   }
 
   /** Clone only into a validated direct child name under a caller-validated parent. */
@@ -1154,24 +1190,26 @@ export class GitService {
 
   async restoreFile(file: string, commit: string): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    const relative = await this.requireRestorableFile(root, file, commit);
-    const git = this.git(root);
-    // checkout stages only this file. Commit with an explicit pathspec so unrelated
-    // staged or unstaged edits can never hitchhike into the restore commit.
-    await git.raw(['checkout', commit, '--', relative]);
-    await this.ensureIdentity(git);
-    await git.raw([
-      'commit',
-      '--only',
-      '-m',
-      `${RESTORE_PREFIX} restore ${relative} from ${commit.slice(0, 8)}`,
-      '--',
-      relative,
-    ]);
-    this.lastCommitAt = Date.now();
-    return this.notified({
-      message: tCurrent('git.service.restoreSuccess', { path: relative }),
-      root,
+    return this.coordinator.run(root, 'restoreFile', async () => {
+      const relative = await this.requireRestorableFile(root, file, commit);
+      const git = this.git(root);
+      // checkout stages only this file. Commit with an explicit pathspec so unrelated
+      // staged or unstaged edits can never hitchhike into the restore commit.
+      await git.raw(['checkout', commit, '--', relative]);
+      await this.ensureIdentity(git);
+      await git.raw([
+        'commit',
+        '--only',
+        '-m',
+        `${RESTORE_PREFIX} restore ${relative} from ${commit.slice(0, 8)}`,
+        '--',
+        relative,
+      ]);
+      this.lastCommitAt = Date.now();
+      return this.notified({
+        message: tCurrent('git.service.restoreSuccess', { path: relative }),
+        root,
+      });
     });
   }
 
@@ -1306,6 +1344,7 @@ export class GitService {
     const guardedCandidates = (await git.raw(['ls-files', '-z', '--others']))
       .split('\0')
       .filter(Boolean)
+      .filter((file) => !file.startsWith('.nexnote/sync-runtime/'))
       .filter(isVaultSyncGuardedPath);
     if (guardedCandidates.length)
       console.info('[git] sync guard skipped:', guardedCandidates.length);

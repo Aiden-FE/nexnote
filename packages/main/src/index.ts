@@ -79,6 +79,22 @@ async function bootstrap(): Promise<void> {
   const vaultSession = new VaultSession({
     appStore,
     windows,
+    flushEditors: async () => {
+      const win = windows?.getMainWindow();
+      if (win) {
+        await win.webContents.executeJavaScript(`
+          (async () => {
+            const saves = [];
+            window.dispatchEvent(new CustomEvent('nexnote:save', {
+              detail: { waitUntil: save => saves.push(save) }
+            }));
+            await Promise.all(saves);
+          })()
+        `);
+      }
+      await binaryEditors.flushAll();
+      await git.flushPendingAutoCommit(tCurrent('git.service.autoSummaryBeforeExit'));
+    },
     onChanged: async (vault) => {
       const root = vault?.root ?? null;
       initializingRoot = root;
@@ -131,6 +147,7 @@ async function bootstrap(): Promise<void> {
   });
   const fs = new VaultFsService(() => vaultSession.getCurrent()?.root ?? null, appWrites);
   const git = new GitService({
+    coordinator: vaultSession.coordinator,
     useSystemGit: appStore.getUseSystemGit(),
     allowSystemGitFallback: !app.isPackaged,
     defaultDebounceMs: appStore.getAutoCommitDebounceMs(),
@@ -414,44 +431,42 @@ async function bootstrap(): Promise<void> {
   windows.buildApplicationMenu();
   // DEV-074：二进制编辑器宿主挂到主窗口（WebContentsView 子视图满铺内容区）。
   binaryEditors.attach(mainWindow);
-  // 关闭主窗口前等待全部二进制编辑器的 pending 写入完成（ADR-0015 Decision 6），
-  // 并把 Git 侧「待提交的自动写入」一并落地——只 flush 编辑器会在关窗瞬间留下
-  // 「磁盘已写、Git 未提交」的脏工作区，下次打开同步就会被 WORKTREE_DIRTY 拦住。
-  mainWindow.on('close', (event) => {
-    if (binaryEditors.size === 0 && !git.hasPendingAutoCommit()) return;
-    event.preventDefault();
-    // 自动提交失败不阻止退出（内容已在磁盘上，工作区 dirty 会走 doctor 引导），
-    // 二进制编辑器写盘失败才拦住关窗，避免丢未保存的编辑。
-    const flushCommit = git
-      .flushPendingAutoCommit(tCurrent('git.service.autoSummaryBeforeExit'))
-      .catch((error: unknown) => {
-        log('pending auto commit flush failed', error);
-      });
-    void Promise.all([binaryEditors.flushAll(), flushCommit])
-      .then(() => {
-        binaryEditors.destroyAll();
-        mainWindow.destroy();
-      })
-      .catch((error: unknown) => {
-        log('binary editor flush failed; keeping the window open', error);
-        void dialog.showMessageBox(mainWindow, {
-          type: 'error',
-          title: tCurrent('app.dialog.binaryFlush.title'),
-          message: tCurrent('app.dialog.binaryFlush.message'),
-          detail: error instanceof Error ? error.message : String(error),
-          buttons: [tCurrent('app.dialog.binaryFlush.button')],
+  function protectClose(win: Electron.BrowserWindow) {
+    let closing = false;
+    win.on('close', (event) => {
+      event.preventDefault();
+      if (closing) return;
+      closing = true;
+      void vaultSession
+        .prepareExit(async () => {
+          binaryEditors.destroyAll();
+          win.destroy();
+        })
+        .catch((error: unknown) => {
+          closing = false;
+          log('Save failed; keeping the window open', error);
+          if (!win.isDestroyed())
+            void dialog.showMessageBox(win, {
+              type: 'error',
+              title: tCurrent('app.dialog.binaryFlush.title'),
+              message: tCurrent('app.dialog.binaryFlush.message'),
+              detail: error instanceof Error ? error.message : String(error),
+              buttons: [tCurrent('app.dialog.binaryFlush.button')],
+            });
         });
-      });
-  });
-
+    });
+  }
+  protectClose(mainWindow);
   app.on('activate', () => {
     if (!windows?.getMainWindow()) {
       const win = windows?.createMainWindow();
-      if (win) binaryEditors.attach(win);
+      if (win) {
+        binaryEditors.attach(win);
+        protectClose(win);
+      }
     }
   });
 }
-
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });

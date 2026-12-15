@@ -1,0 +1,62 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { VaultCoordinator } from '../../src/sync/coordinator';
+import { GitService } from '../../src/git/git-service';
+import { scenario, commitBarrier } from './git-lab';
+
+it.each(['manual', 'timer'])(
+  'E2: %s sync waits for active auto commit, no dirty retry',
+  async (trigger) => {
+    await scenario('active-' + trigger, async ({ a, record, snapshot, git, remote }) => {
+      const events: string[] = [];
+      const coordinator = new VaultCoordinator({
+        observe({ root: _root, ...event }) {
+          record(event.stage, event);
+          events.push(event.kind + '-' + event.stage + (event.code ?? ''));
+        },
+      });
+      const app = new GitService({ useSystemGit: true, coordinator });
+      app.setRoot(a);
+      const before = snapshot('before');
+      writeFileSync(join(a, 'doc.md'), 'edited\n');
+      const gate = commitBarrier(a);
+      const operation = trigger === 'timer' ? 'auto-sync' : 'sync';
+      let manual: Promise<unknown> | undefined;
+      try {
+        app.scheduleAutoCommit('edit', 500);
+        const hookPid = await gate.entered;
+        record('pre-commit', { hookPid, pending: app.hasPendingAutoCommit() });
+        expect(app.hasPendingAutoCommit()).toBe(false);
+        if (trigger === 'timer') app.configureAutoSync(1, 'rebase');
+        else {
+          manual = app.sync({ strategy: 'rebase' });
+          void manual.catch(() => undefined);
+        }
+        await vi.waitFor(() => expect(events).toContain(operation + '-queued'), { timeout: 4000 });
+        app.stopAutoSync();
+        expect(events).not.toContain(operation + '-start');
+        const during = snapshot('during');
+        expect(during).toMatchObject({
+          head: before.head,
+          remote: before.remote,
+          upstream: before.upstream,
+          unmerged: '',
+          markers: [],
+        });
+      } finally {
+        app.stopAutoSync();
+        gate.release();
+        record('release');
+      }
+      await manual;
+      await vi.waitFor(() => expect(events).toContain(operation + '-finishOK'), { timeout: 7000 });
+      const after = snapshot('after');
+      expect(after.head).not.toBe(before.head);
+      expect(after.remote).toBe(after.head);
+      expect(after.status).toBe('');
+      expect(git(remote, 'show', 'main:doc.md')).toBe('edited');
+      expect(git(a, 'rev-list', '--count', before.head + '..HEAD')).toBe('1');
+    });
+  },
+);

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, link, writeFile } from 'node:fs/promises';
 import { simpleGit } from 'simple-git';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -13,6 +13,7 @@ import { VaultWatchService } from '../src/fs/watch-service';
 import { PluginService } from '../src/plugins/plugin-service';
 import { SkillService } from '../src/skills/skill-service';
 import { GitService } from '../src/git/git-service';
+import { resolveInstalledGitRuntime } from '../src/git/git-runtime';
 import { LinkIndexService } from '../src/indexer/index-service';
 import { IPC_CHANNELS, setCurrentLanguage } from '@nexnote/shared';
 import type { IpcServices } from '../src/ipc/services';
@@ -81,16 +82,21 @@ function makeServices(): {
   const store = new AppStore(path.join(tmp, 'store.json'));
   const windows = new FakeWindows();
   const reveals: string[] = [];
-  const session = new VaultSession({
+  const session: VaultSession = new VaultSession({
     appStore: store,
     windows: windows as never,
+    onChanged: (vault) => git.setRoot(vault?.root ?? null),
   });
   const fs = new VaultFsService(() => session.getCurrent()?.root ?? null);
   const ai = new AiService({
     store: new AiStore(path.join(tmp, 'ai.json'), plainFakeVault()),
     sendEvent: () => undefined,
   });
-  const git = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+  const git = new GitService({
+    coordinator: session.coordinator,
+    useSystemGit: true,
+    minCommitIntervalMs: 0,
+  });
   const services: IpcServices = {
     windows: windows as never,
     appStore: store,
@@ -481,40 +487,38 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     expect(await services.git.isRepository(created.data.root)).toBe(false);
   });
 
-  it.skipIf(process.platform === 'win32')(
-    'startup restore 护栏失败会回滚 session，后续查询不能跳过修复进入 ready',
-    async () => {
-      const ipc = new FakeIpcMain();
-      const { services, session, store } = makeServices();
-      const vault = path.join(tmp, 'restore-vault');
-      const outside = path.join(tmp, 'outside-ignore');
-      await mkdir(vault);
-      const git = simpleGit({ baseDir: vault, binary: process.env.NEXNOTE_TEST_GIT ?? 'git' });
-      await git.init();
-      await git.addConfig('user.name', 'NexNote');
-      await git.addConfig('user.email', 'noreply@nexnote.local');
-      await writeFile(path.join(vault, 'page.md'), 'page');
-      await git.add(['page.md']);
-      await git.commit('base');
-      await writeFile(outside, 'outside');
-      await symlink(outside, path.join(vault, '.gitignore'));
-      store.setLastVault(vault);
-      registerAllIpcHandlers(ipc, services);
+  it('startup restore 护栏失败会回滚 session，后续查询不能跳过修复进入 ready', async () => {
+    const ipc = new FakeIpcMain();
+    const { services, session, store } = makeServices();
+    const vault = path.join(tmp, 'restore-vault');
+    const outside = path.join(tmp, 'outside-ignore');
+    await mkdir(vault);
+    const git = simpleGit({ baseDir: vault, binary: process.env.NEXNOTE_TEST_GIT ?? 'git' });
+    await git.init();
+    await git.addConfig('user.name', 'NexNote');
+    await git.addConfig('user.email', 'noreply@nexnote.local');
+    await writeFile(path.join(vault, 'page.md'), 'page');
+    await git.add(['page.md']);
+    await git.commit('base');
+    await writeFile(outside, 'outside');
+    const createLink = process.platform === 'win32' ? link : symlink;
+    await createLink(outside, path.join(vault, '.gitignore'));
+    store.setLastVault(vault);
+    registerAllIpcHandlers(ipc, services);
 
-      const first = (await ipc.invoke('vault:getState')) as { ok: boolean; code?: string };
-      expect(first.ok).toBe(false);
-      expect(session.getCurrent()).toBeNull();
-      expect(store.get().lastVaultPath).toBeNull();
-      expect(await readFile(outside, 'utf8')).toBe('outside');
+    const first = (await ipc.invoke('vault:getState')) as { ok: boolean; code?: string };
+    expect(first.ok).toBe(false);
+    expect(session.getCurrent()).toBeNull();
+    expect(store.get().lastVaultPath).toBeNull();
+    expect(await readFile(outside, 'utf8')).toBe('outside');
 
-      const second = (await ipc.invoke('vault:getState')) as {
-        ok: boolean;
-        data?: { mode: string };
-      };
-      expect(second).toMatchObject({ ok: true, data: { mode: 'onboarding' } });
-      expect(session.getCurrent()).toBeNull();
-    },
-  );
+    const second = (await ipc.invoke('vault:getState')) as {
+      ok: boolean;
+      data?: { mode: string };
+    };
+    expect(second).toMatchObject({ ok: true, data: { mode: 'onboarding' } });
+    expect(session.getCurrent()).toBeNull();
+  });
 
   it('restore guard 异步等待期间并发 getState 不能看见未验证的 vault', async () => {
     const ipc = new FakeIpcMain();
@@ -756,7 +760,10 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
       ok: boolean;
       data: { usingSystemGit: boolean };
     };
-    expect(after.data.usingSystemGit).toBe(false);
+    const runtime = resolveInstalledGitRuntime({ useSystemGit: false, allowSystemFallback: false });
+    if (runtime.source === 'missing')
+      expect(after).toMatchObject({ ok: false, code: 'GIT_BINARY_MISSING' });
+    else expect(after.data.usingSystemGit).toBe(false);
     expect(store.getUseSystemGit()).toBe(false);
   });
 

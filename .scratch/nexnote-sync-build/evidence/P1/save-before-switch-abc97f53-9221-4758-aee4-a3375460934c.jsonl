@@ -1,0 +1,4 @@
+{"operationId":"abc97f53-9221-4758-aee4-a3375460934c","stage":"start","at":"2026-12-15T02:58:55.071Z","seed":"20261215","platform":"win32","node":"v22.20.0","git":"git version 2.56.0.windows.2","pid":8732}
+{"operationId":"abc97f53-9221-4758-aee4-a3375460934c","stage":"blocked","at":"2026-12-15T02:58:55.403Z","generation":1,"device":"a"}
+{"operationId":"abc97f53-9221-4758-aee4-a3375460934c","stage":"switched","at":"2026-12-15T02:58:55.416Z","generation":2,"device":"b"}
+{"operationId":"abc97f53-9221-4758-aee4-a3375460934c","stage":"passed","at":"2026-12-15T02:58:55.417Z"}

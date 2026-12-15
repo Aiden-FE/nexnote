@@ -2,6 +2,7 @@ import type { VaultInfo } from '@nexnote/shared';
 import { ensureVault, validateVaultRoot } from './vault-manager';
 import type { AppStore } from './app-store';
 import type { WindowManager } from '../window';
+import { VaultCoordinator } from '../sync/coordinator';
 
 /**
  * 当前窗口绑定的 vault 会话（一个窗口 = 一个 vault；多窗口在 DEV-019 后扩展为按窗口隔离）。
@@ -9,21 +10,63 @@ import type { WindowManager } from '../window';
  */
 export class VaultSession {
   private currentVault: VaultInfo | null = null;
+  private transitions: Promise<void> = Promise.resolve();
+  private revision = 0;
+  readonly coordinator: VaultCoordinator;
 
   constructor(
     private readonly deps: {
       appStore: AppStore;
       windows: WindowManager;
+      coordinator?: VaultCoordinator;
+      flushEditors?: () => Promise<void>;
       /** vault 变化回调（DEV-003 文件监视等外部联动；open 时先完成初始化再提交 session） */
       onChanged?: (vault: VaultInfo | null) => void | Promise<void>;
     },
-  ) {}
+  ) {
+    this.coordinator = deps.coordinator ?? new VaultCoordinator();
+  }
+
+  get generation() {
+    return this.revision;
+  }
+
+  private transition<T>(change: () => Promise<T>): Promise<T> {
+    const next = this.transitions.then(async () => {
+      const previous = this.currentVault;
+      if (!previous) return change();
+      await this.deps.flushEditors?.();
+      return this.coordinator.drain(previous.root, change);
+    });
+    this.transitions = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  prepareExit(finish: () => Promise<void> = async () => {}) {
+    return this.transition(finish);
+  }
 
   getCurrent(): VaultInfo | null {
     return this.currentVault;
   }
 
   async open(
+    root: string,
+    beforeCommit?: (candidate: VaultInfo) => Promise<void>,
+  ): Promise<VaultInfo> {
+    return this.transition(async () => {
+      const safe = await validateVaultRoot(root);
+      const bind = () => this.bind(safe, beforeCommit);
+      return safe === this.currentVault?.root
+        ? bind()
+        : this.coordinator.run(safe, 'initialize', bind);
+    });
+  }
+
+  private async bind(
     root: string,
     beforeCommit?: (candidate: VaultInfo) => Promise<void>,
   ): Promise<VaultInfo> {
@@ -45,16 +88,21 @@ export class VaultSession {
       throw e;
     }
     this.currentVault = info;
+    this.revision++;
     this.deps.appStore.setLastVault(info.root);
     this.deps.appStore.touchRecent(info.root);
     this.emitChanged();
     return info;
   }
 
-  close(): void {
-    this.currentVault = null;
-    this.deps.appStore.setLastVault(null);
-    this.broadcast();
+  close(): Promise<void> {
+    return this.transition(async () => {
+      await this.deps.onChanged?.(null);
+      this.currentVault = null;
+      this.revision++;
+      this.deps.appStore.setLastVault(null);
+      this.emitChanged();
+    });
   }
 
   /** 启动时恢复上次 vault；目录已不存在则静默跳过并清除记录。 */
@@ -75,12 +123,5 @@ export class VaultSession {
 
   private emitChanged(): void {
     this.deps.windows.sendToMainWindow('vault:changed', { vault: this.currentVault });
-  }
-
-  private broadcast(): void {
-    this.emitChanged();
-    void Promise.resolve(this.deps.onChanged?.(this.currentVault)).catch((error) => {
-      console.error('[vault] close cleanup failed:', error);
-    });
   }
 }

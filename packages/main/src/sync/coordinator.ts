@@ -1,0 +1,166 @@
+import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { acquireLease, LeaseError } from './vault-lease';
+
+export interface Transaction {
+  root: string;
+  operationId: string;
+  parentOperationId?: string;
+  kind: string;
+  assertHeld: () => void;
+}
+type Operation = Omit<Transaction, 'assertHeld'>;
+type Event = Operation & {
+  stage: 'queued' | 'start' | 'finish' | 'cancelled' | 'blocked';
+  code?: string;
+  ownerToken?: string;
+};
+type Job = {
+  operation: Operation;
+  result: Promise<unknown>;
+  execute: () => Promise<void>;
+  reject: (error: unknown) => void;
+};
+type Lane = {
+  active?: Job;
+  pending: Job[];
+  draining: boolean;
+  idle: Set<() => void>;
+};
+
+export class VaultCoordinator {
+  private lanes = new Map<string, Lane>();
+  private readonly observe: (event: Event) => void;
+  private readonly timeoutMs: number;
+  constructor(options: { observe?: (event: Event) => void; timeoutMs?: number } = {}) {
+    this.timeoutMs = options.timeoutMs ?? 120000;
+    this.observe = options.observe ?? (() => {});
+  }
+
+  private lane(root: string) {
+    const key = process.platform === 'win32' ? root.toLowerCase() : root;
+    let lane = this.lanes.get(key);
+    if (!lane) {
+      lane = { pending: [], draining: false, idle: new Set() };
+      this.lanes.set(key, lane);
+    }
+    return lane;
+  }
+
+  async run<T>(vault: string, kind: string, work: (tx: Transaction) => Promise<T>): Promise<T> {
+    const root = realpathSync.native(vault);
+    const lane = this.lane(root);
+    if (lane.draining) throw new LeaseError('VAULT_SWITCHING');
+    if (kind === 'auto-sync') {
+      const existing = lane.pending.find((job) => job.operation.kind === kind);
+      if (existing) return existing.result as Promise<T>;
+    }
+    const operation = {
+      root,
+      kind,
+      operationId: randomUUID(),
+      parentOperationId: lane.active?.operation.operationId,
+    };
+    this.observe({ ...operation, stage: 'queued' });
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const result = new Promise<T>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    lane.pending.push({
+      operation,
+      result,
+      reject,
+      execute: async () => {
+        try {
+          resolve(await this.transaction(operation, work));
+        } catch (error) {
+          reject(error);
+        }
+      },
+    });
+    if (!lane.active) void this.pump(lane);
+    return result;
+  }
+
+  private async pump(lane: Lane) {
+    while ((lane.active = lane.pending.shift())) await lane.active.execute();
+    for (const done of lane.idle) done();
+    lane.idle.clear();
+  }
+
+  async drain<T>(vault: string, change: () => Promise<T>, timeoutMs = 30000): Promise<T> {
+    const root = realpathSync.native(vault);
+    const lane = this.lane(root);
+    if (lane.draining) throw new LeaseError('VAULT_SWITCHING');
+    lane.draining = true;
+    try {
+      const cancelled = lane.pending.filter((job) => job.operation.kind === 'auto-sync');
+      lane.pending = lane.pending.filter((job) => job.operation.kind !== 'auto-sync');
+      for (const job of cancelled) {
+        job.reject(new LeaseError('VAULT_SWITCHING'));
+        this.observe({ ...job.operation, stage: 'cancelled', code: 'VAULT_SWITCHING' });
+      }
+      if (lane.active) {
+        const active = lane.active;
+        await new Promise<void>((resolve, reject) => {
+          const done = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            lane.idle.delete(done);
+            reject(new LeaseError('DRAIN_TIMEOUT'));
+            this.observe({ ...active.operation, stage: 'blocked', code: 'DRAIN_TIMEOUT' });
+          }, timeoutMs);
+          lane.idle.add(done);
+        });
+      }
+      return await this.transaction({ root, kind: 'drain', operationId: randomUUID() }, change);
+    } finally {
+      lane.draining = false;
+    }
+  }
+
+  private async transaction<T>(op: Operation, work: (tx: Transaction) => Promise<T>) {
+    let lease;
+    try {
+      lease = acquireLease(op.root, { recovery: op.kind === 'recovery' });
+    } catch (error) {
+      this.observe({
+        ...op,
+        stage: 'blocked',
+        code: error instanceof LeaseError ? error.code : 'LOCK_UNAVAILABLE',
+      });
+      throw error;
+    }
+    const owned = { ...op, ownerToken: lease.ownerToken };
+    let success = false;
+    let recorded = false;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      this.observe({ ...owned, stage: 'blocked', code: 'OPERATION_TIMEOUT' });
+    }, this.timeoutMs);
+    const assertHeld = () => {
+      if (timedOut) throw new LeaseError('OPERATION_TIMEOUT');
+      lease.assertHeld();
+    };
+    try {
+      this.observe({ ...owned, stage: 'start' });
+      try {
+        const value = await work({ ...op, assertHeld });
+        assertHeld();
+        success = true;
+        return value;
+      } finally {
+        this.observe({ ...owned, stage: 'finish', code: success ? 'OK' : 'ERROR' });
+        recorded = true;
+      }
+    } finally {
+      clearTimeout(timer);
+      lease.release(!timedOut && recorded && (op.kind !== 'recovery' || success));
+    }
+  }
+}

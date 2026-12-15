@@ -56,7 +56,7 @@ export class VaultWatchService {
     const capturedRoot = root;
     const toEvent = (kind: FsChangeEvent['kind']) => (absPath: string) => {
       // 发送前再校验：调用方已切换 vault 则丢弃
-      if (this.deps.getRoot() !== capturedRoot) return;
+      if (this.watcher !== watcher || this.deps.getRoot() !== capturedRoot) return;
       const rel = toRelative(capturedRoot, absPath);
       if (rel === null || rel.length === 0) return;
       // 应用自身写入（含 renameWithLinks 联动重写的其它文件）：命中登记即标记 origin，
@@ -68,11 +68,13 @@ export class VaultWatchService {
       if (kind === 'add' && /\.(?:md|markdown)$/i.test(rel) && this.deps.getFormat) {
         void this.deps
           .getFormat(rel)
-          .then((format) =>
+          .then((format) => {
+            if (this.watcher !== watcher || this.deps.getRoot() !== capturedRoot) return;
             this.deps.emit(
               origin ? { kind, path: rel, format, origin } : { kind, path: rel, format },
-            ),
-          );
+            );
+          })
+          .catch((error) => this.deps.onError?.(error));
       } else {
         this.deps.emit(origin ? { kind, path: rel, origin } : { kind, path: rel });
       }

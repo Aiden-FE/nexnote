@@ -1,3 +1,4 @@
+import { VaultCoordinator } from '../src/sync/coordinator';
 import { execFileSync } from 'node:child_process';
 import { promises as fsp, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,16 +68,30 @@ const runIfGit = (): boolean => !SKIP && systemGitAvailable();
 let root: string;
 let service: GitService;
 
+let coordinator: VaultCoordinator;
+
 beforeEach(() => {
   if (!runIfGit()) return;
   root = mkdtempSync(path.join(tmpdir(), 'nexnote-git-test-'));
-  service = new GitService({ useSystemGit: true, defaultDebounceMs: 50, minCommitIntervalMs: 0 });
+  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+
+  vi.stubEnv('GIT_CONFIG_GLOBAL', process.platform === 'win32' ? 'NUL' : '/dev/null');
+  coordinator = new VaultCoordinator();
+  service = new GitService({
+    coordinator,
+    useSystemGit: true,
+    defaultDebounceMs: 50,
+    minCommitIntervalMs: 0,
+  });
   service.setRoot(root);
 });
 
-afterEach(() => {
+afterEach(async () => {
   if (!runIfGit() || !root) return;
   service.cancelAutoCommit();
+  service.stopAutoSync();
+  await coordinator.drain(root, async () => {});
+  vi.unstubAllEnvs();
   service.setRoot(null);
   // Windows 上 simple-git 子进程退出与句柄释放存在毫秒级竞态；交给 Node 的
   // maxRetries 重试（覆盖 EBUSY/ENOTEMPTY/EPERM），而不是在测试里手写 sleep。
@@ -706,7 +721,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     const safeVault = path.join(parent, 'vault');
     await fsp.mkdir(safeVault);
     // /parent/link -> outside ；再以 /parent/link/../vault 形式折叠绕过
-    await fsp.symlink(outside, path.join(parent, 'link'));
+    await fsp.symlink(outside, path.join(parent, 'link'), isWindows ? 'junction' : 'dir');
     const folded = `${parent}${path.sep}link${path.sep}..${path.sep}vault`;
     const outsideGitignore = path.join(outside, '.gitignore');
     try {
@@ -725,11 +740,11 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     }
   });
 
-  it.skipIf(isWindows)('ensureSyncGuard 拒绝 vault 根 symlink，不写入外部目录', async () => {
+  it('ensureSyncGuard 拒绝 vault 根 symlink，不写入外部目录', async () => {
     const parent = mkdtempSync(path.join(tmpdir(), 'nexnote-vault-link-parent-'));
     const outside = mkdtempSync(path.join(tmpdir(), 'nexnote-vault-link-outside-'));
     const linkedRoot = path.join(parent, 'vault');
-    await fsp.symlink(outside, linkedRoot);
+    await fsp.symlink(outside, linkedRoot, isWindows ? 'junction' : 'dir');
     try {
       await expect(service.writeDefaultGitignore(linkedRoot)).rejects.toMatchObject({
         code: 'SYMLINK_COMPONENT',
@@ -754,7 +769,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     }
   });
 
-  it.skipIf(isWindows)('ensureSyncGuard 拒绝 .gitignore 硬链接，不写入共享 inode', async () => {
+  it('ensureSyncGuard 拒绝 .gitignore 硬链接，不写入共享 inode', async () => {
     const outside = path.join(tmpdir(), `nexnote-ignore-hardlink-${Date.now()}`);
     await fsp.writeFile(outside, 'outside');
     await fsp.link(outside, path.join(root, '.gitignore'));
@@ -843,7 +858,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     const outside = mkdtempSync(path.join(tmpdir(), 'nexnote-restore-outside-'));
     try {
       await fsp.writeFile(path.join(outside, 'secret.md'), 'secret');
-      await fsp.symlink(outside, path.join(root, 'escape'));
+      await fsp.symlink(outside, path.join(root, 'escape'), isWindows ? 'junction' : 'dir');
       await expect(service.previewRestore('escape/secret.md', commit)).rejects.toMatchObject({
         code: 'INVALID_PATH',
       });
@@ -871,7 +886,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     const parent = mkdtempSync(path.join(tmpdir(), 'nexnote-clone-link-parent-'));
     const outside = mkdtempSync(path.join(tmpdir(), 'nexnote-clone-link-outside-'));
     const linked = path.join(parent, 'linked');
-    await fsp.symlink(outside, linked);
+    await fsp.symlink(outside, linked, isWindows ? 'junction' : 'dir');
     try {
       await expect(service.cloneInto('unused', linked, 'vault')).rejects.toMatchObject({
         code: 'SYMLINK_COMPONENT',

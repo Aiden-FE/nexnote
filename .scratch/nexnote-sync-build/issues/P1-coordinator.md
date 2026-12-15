@@ -1,7 +1,8 @@
 # 单写入协调器、租约与生命周期
 
 Stage: P1
-Status: ready
+Status: in_progress
+Owner: Codex (2026-12-15)
 Blocked by: [真实 Git 测试与故障复现](P0-git-harness.md)
 
 ## 代码范围
