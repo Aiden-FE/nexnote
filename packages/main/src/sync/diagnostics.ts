@@ -6,6 +6,7 @@ import { join } from 'node:path';
 type Kind = 'external-edit' | 'binary-editor' | 'git-integration';
 type Incident = {
   incidentId: string;
+  dismissed: boolean;
   kind: Kind;
   pathHash: string;
   fingerprint: string;
@@ -30,6 +31,10 @@ function project(input: Row) {
     'pathHash',
     'fingerprint',
     'action',
+    'trackingBefore',
+    'trackingAfter',
+    'targetHash',
+    'anomaly',
   ]) {
     const value = input[key];
     if (typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value)) safe[key] = value;
@@ -43,6 +48,8 @@ export class SyncDiagnostics {
   constructor(
     private readonly dir: string,
     private readonly now = Date.now,
+    private readonly limits = { ordinary: 100 * 1024 * 1024, resolved: 200 * 1024 * 1024 },
+    private readonly afterOrdinaryRotation?: () => void,
   ) {}
   private withDb<T>(root: string, run: (db: Database.Database) => T): T {
     const dir = join(this.dir, hash(root));
@@ -63,19 +70,23 @@ export class SyncDiagnostics {
   }
   private append(db: Database.Database, entry: Row, incident: string | null = null) {
     const at = this.now();
-    db.prepare('INSERT INTO events(at,incident,body) VALUES(?,?,?)').run(
-      at,
-      incident,
-      JSON.stringify(project({ ...entry, at, incidentId: incident })),
-    );
+    const result = db
+      .prepare('INSERT INTO events(at,incident,body) VALUES(?,?,?)')
+      .run(at, incident, JSON.stringify(project({ ...entry, at, incidentId: incident })));
+    if (Number(result.lastInsertRowid) % 1024 === 0) this.prune(db);
   }
   record(root: string, event: Row) {
-    this.withDb(root, (db) => this.append(db, event));
+    this.withDb(root, (db) => db.transaction(() => this.append(db, event)).immediate());
   }
   open(root: string) {
-    return this.withDb(
-      root,
-      (db) => db.prepare('SELECT * FROM incidents WHERE resolved IS NULL').all() as Incident[],
+    return this.withDb(root, (db) =>
+      (
+        db
+          .prepare(
+            `SELECT i.*, EXISTS(SELECT 1 FROM events e WHERE e.incident=i.incidentId AND json_extract(e.body,'$.phase')='dismissed') dismissed FROM incidents i WHERE resolved IS NULL ORDER BY kind='git-integration' DESC,rowid`,
+          )
+          .all() as Incident[]
+      ).map((row) => ({ ...row, dismissed: Boolean(row.dismissed) })),
     );
   }
   detect(
@@ -86,6 +97,17 @@ export class SyncDiagnostics {
     snapshot: string,
     context: Row = {},
   ) {
+    if (
+      code === 'SELF_CONFLICT' &&
+      (kind !== 'git-integration' ||
+        !context.operationId ||
+        context.anomaly !== 'new-marker-during-fetch' ||
+        context.behind !== 0 ||
+        typeof context.trackingBefore !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(context.trackingBefore) ||
+        context.trackingBefore !== context.trackingAfter)
+    )
+      throw Error('MISSING_EVIDENCE');
     const pathHash = hash(path);
     const fingerprint = hash(JSON.stringify([kind, pathHash, code, snapshot]));
     return this.withDb(root, (db) =>
@@ -153,7 +175,14 @@ export class SyncDiagnostics {
     );
   }
   dismiss(root: string, id: string) {
-    this.withDb(root, (db) => this.append(db, { phase: 'dismissed' }, id));
+    this.withDb(root, (db) =>
+      db
+        .transaction(() => {
+          if (db.prepare('SELECT 1 FROM incidents WHERE incidentId=? AND resolved IS NULL').get(id))
+            this.append(db, { phase: 'dismissed' }, id);
+        })
+        .immediate(),
+    );
   }
   resolve(root: string, id: string, verifiedSnapshot: string) {
     if (!verifiedSnapshot) throw Error('MISSING_VERIFICATION');
@@ -174,28 +203,24 @@ export class SyncDiagnostics {
     );
   }
   rotate(root: string) {
-    this.withDb(root, (db) =>
-      db
-        .transaction(() => {
-          db.prepare('DELETE FROM events WHERE incident IS NULL AND at < ?').run(
-            this.now() - 30 * day,
-          );
-          db.prepare(
-            `DELETE FROM events WHERE id IN (
-     SELECT id FROM (SELECT id,SUM(length(body)) OVER (ORDER BY id DESC) AS bytes FROM events WHERE incident IS NULL) WHERE bytes>?
+    this.withDb(root, (db) => db.transaction(() => this.prune(db)).immediate());
+  }
+  private prune(db: Database.Database) {
+    db.prepare('DELETE FROM events WHERE incident IS NULL AND at < ?').run(this.now() - 30 * day);
+    db.prepare(
+      `DELETE FROM events WHERE id IN (
+     SELECT id FROM (SELECT id,SUM(length(CAST(body AS BLOB))) OVER (ORDER BY id DESC) AS bytes FROM events WHERE incident IS NULL) WHERE bytes>?
     )`,
-          ).run(100 * 1024 * 1024);
-          db.prepare(
-            `DELETE FROM incidents WHERE resolved IS NOT NULL AND (resolved<? OR incidentId IN (
-      SELECT incidentId FROM (SELECT incidentId,SUM(SUM(length(body))) OVER (ORDER BY resolved DESC,incidentId) AS bytes
+    ).run(this.limits.ordinary);
+    this.afterOrdinaryRotation?.();
+    db.prepare(
+      `DELETE FROM incidents WHERE resolved IS NOT NULL AND (resolved<? OR incidentId IN (
+      SELECT incidentId FROM (SELECT incidentId,SUM(SUM(length(CAST(body AS BLOB)))) OVER (ORDER BY resolved DESC,incidentId) AS bytes
       FROM incidents JOIN events ON incident=incidentId WHERE resolved IS NOT NULL GROUP BY incidentId) WHERE bytes>?
     ))`,
-          ).run(this.now() - 90 * day, 200 * 1024 * 1024);
-          db.exec(
-            'DELETE FROM events WHERE incident IS NOT NULL AND incident NOT IN (SELECT incidentId FROM incidents)',
-          );
-        })
-        .immediate(),
+    ).run(this.now() - 90 * day, this.limits.resolved);
+    db.exec(
+      'DELETE FROM events WHERE incident IS NOT NULL AND incident NOT IN (SELECT incidentId FROM incidents)',
     );
   }
   timeline(root: string, before = Number.MAX_SAFE_INTEGER) {

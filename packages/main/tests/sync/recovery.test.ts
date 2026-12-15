@@ -31,6 +31,10 @@ it.each(['merge', 'rebase'])(
       expect(git(a, 'rev-parse', 'HEAD')).toBe(local);
       const dir = join(a, result.recoveryDir);
       const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+      expect(manifest.extraBlobs).toContain(git(a, 'rev-parse', '@{u}:doc.md'));
+      expect(manifest.extraBlobs).not.toContain(git(a, 'rev-parse', 'HEAD:.gitignore'));
+      for (const hash of manifest.extraBlobs)
+        expect(git(a, 'hash-object', join(dir, 'blob-' + hash))).toBe(hash);
       expect(manifest.indexHash).toBe(digest(index));
       expect(readFileSync(join(dir, 'index'))).toEqual(index);
       const file = manifest.worktree.find((e: { path: string }) => e.path === 'doc.md');

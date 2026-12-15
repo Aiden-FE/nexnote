@@ -711,6 +711,8 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.result.commit': '已提交本地变更',
   'git.doctor.result.pull': '已拉取远程更新',
   'git.doctor.result.abort': '已中止未完成的 rebase/merge',
+  'git.doctor.recoveryNotice':
+    '已中止整合。冲突期间的编辑可能只保留在备份中，请核对知识库内的 {dir}。',
   'git.doctor.result.forceAbort': '已丢弃本地 ahead commits 并中止 rebase',
   'git.doctor.result.push': '已推送本地提交',
   'vault.error.name.EMPTY': '名称不能为空',
@@ -2482,6 +2484,8 @@ export const MESSAGES_EN_US = {
   'git.doctor.result.commit': 'Local changes committed',
   'git.doctor.result.pull': 'Remote updates pulled',
   'git.doctor.result.abort': 'Unfinished rebase/merge aborted',
+  'git.doctor.recoveryNotice':
+    'Integration aborted. Edits made during the conflict may exist only in the backup. Check {dir} in your vault.',
   'git.doctor.result.forceAbort': 'Local ahead commits discarded and rebase aborted',
   'git.doctor.result.push': 'Local commits pushed',
   'vault.error.name.EMPTY': 'Name cannot be empty',

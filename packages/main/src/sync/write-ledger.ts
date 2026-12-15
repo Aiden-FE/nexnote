@@ -7,6 +7,19 @@ type Version = [string, string | null];
 interface State {
   schedule?: ScheduleState;
   lastSuccessAt?: number;
+  upgrade?: {
+    version: 1;
+    owner: string;
+    operationId: string;
+    head: string;
+    index: string;
+    binding: string;
+    files: string[];
+    ignore: string | null;
+    rules?: string;
+    tree?: string;
+    backups?: Array<{ file: string; original: string | null; slot: number; staged: string | null }>;
+  };
   migration?: {
     owner: string;
     operationId: string;

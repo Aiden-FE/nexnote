@@ -60,6 +60,12 @@ export async function preserveAndAbort(
       .filter(Boolean)
       .map((line) => line.split(' ')[1]!),
   );
+  // The original commit's tree is already protected by the verified bundle.
+  const tree = await raw('ls-tree', '-r', '-z', original);
+  for (const entry of tree.split('\0')) {
+    const match = /^\d+ blob ([a-f0-9]+)\t/.exec(entry);
+    if (match) hashes.delete(match[1]!);
+  }
   for (const hash of hashes) {
     if (!oid.test(hash)) throw Error('INVALID_INDEX');
     const output = join(dir, 'blob-' + hash);
@@ -119,6 +125,7 @@ export async function preserveAndAbort(
     base,
     aheadCount,
     indexHash,
+    extraBlobs: [...hashes],
     worktree,
     patches,
     bundle: await fingerprint(bundle),
@@ -131,7 +138,14 @@ export async function preserveAndAbort(
     JSON.stringify(await paths()) !== JSON.stringify(names)
   )
     throw Error('RECOVERY_DRIFT');
+  if (
+    (await fingerprint(join(dir, 'index'))) !== indexHash ||
+    (await fingerprint(bundle)) !== manifest.bundle
+  )
+    throw Error('BACKUP_INCOMPLETE');
   for (const item of worktree) {
+    if (item.copy && (await fingerprint(join(dir, item.copy))) !== item.sha256)
+      throw Error('BACKUP_INCOMPLETE');
     if (digest(await readBytes(join(root, item.path))) !== item.sha256)
       throw Error('RECOVERY_DRIFT');
   }

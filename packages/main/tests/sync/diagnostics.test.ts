@@ -153,3 +153,99 @@ it('paginates a redacted timeline without duplicating events added between pages
     expect(new Set([...page.events, ...next.events].map((e) => e.operationId)).size).toBe(60);
   });
 });
+
+it('isolates two vaults under capacity pressure, rolls back ENOSPC and never rotates live evidence', async () => {
+  await scenario('capacity', async ({ a, b, git, snapshot }) => {
+    const { mkdirSync, writeFileSync, readFileSync } = await import('node:fs');
+    const dir = join(dirname(a), 'profile');
+    let full = false;
+    const diag = new SyncDiagnostics(
+      dir,
+      () => 1234,
+      { ordinary: 90, resolved: 1 },
+      () => {
+        if (full) throw Object.assign(Error('disk full'), { code: 'ENOSPC' });
+      },
+    );
+    const before = snapshot('before');
+    const id = diag.detect(a, 'git-integration', 'HEAD', 'UNMERGED_INDEX', 'snapshot');
+    const closed = diag.detect(a, 'external-edit', 'other', 'WRITE_DRIFT', 'v');
+    diag.resolve(a, closed, 'v2');
+    for (let n = 0; n < 5; n++) {
+      diag.record(a, { stage: 'first-' + n });
+      diag.record(b, { stage: 'second-' + n });
+    }
+    const path = join(a, '.nexnote/sync-runtime/recovery/old');
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, '1.patch'), 'private');
+    const ref = 'refs/nexnote/recovery/old';
+    git(a, 'update-ref', ref, before.head);
+    const untouched = diag.preview(b);
+    const initial = diag.preview(a);
+    full = true;
+    expect(() => diag.rotate(a)).toThrow('disk full');
+    expect(diag.preview(a)).toBe(initial);
+    full = false;
+    diag.rotate(a);
+    expect(diag.preview(a)).not.toContain('first-0');
+    expect(diag.preview(a)).toContain('first-4');
+    expect(diag.preview(a)).toContain(id);
+    expect(diag.preview(a)).not.toContain(closed);
+    expect(diag.preview(b)).toBe(untouched);
+    expect(readFileSync(join(path, '1.patch'), 'utf8')).toBe('private');
+    expect(git(a, 'rev-parse', ref)).toBe(before.head);
+    expect(snapshot('after')).toEqual(before);
+  });
+});
+
+it.each([true, false])(
+  'requires a new local anomaly during fetch for self-conflict when stable=%s',
+  async (stable) => {
+    await scenario('fetch-anomaly-' + stable, async ({ a, b, git, snapshot, record }) => {
+      const { vi } = await import('vitest');
+      const { SyncEngine } = await import('../../src/git/sync-engine');
+      const { GitAdapter } = await import('../../src/git/git-adapter');
+      const { writeFileSync } = await import('node:fs');
+      const diag = new SyncDiagnostics(join(dirname(a), 'profile'));
+      expect(() => diag.detect(a, 'git-integration', 'HEAD', 'SELF_CONFLICT', 'unproven')).toThrow(
+        'MISSING_EVIDENCE',
+      );
+      if (!stable) {
+        writeFileSync(join(b, 'doc.md'), 'peer');
+        git(b, 'commit', '-am', 'peer');
+        git(b, 'push');
+      }
+      const before = snapshot('before');
+      const engine = new SyncEngine({ useSystemGit: true, diagnostics: diag });
+      engine.setRoot(a);
+      const fetch = GitAdapter.prototype.fetch;
+      const spy = vi.spyOn(GitAdapter.prototype, 'fetch').mockImplementationOnce(async function (
+        this: InstanceType<typeof GitAdapter>,
+        target,
+      ) {
+        const result = await fetch.call(this, target);
+        writeFileSync(join(a, '.git/MERGE_HEAD'), before.head + '\n');
+        return result;
+      });
+      try {
+        await expect(engine.sync({ strategy: 'merge' })).rejects.toMatchObject({
+          code: stable ? 'SELF_CONFLICT' : 'OPERATION_IN_PROGRESS',
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      const incident = diag.open(a)[0]!;
+      expect(incident.code).toBe(stable ? 'SELF_CONFLICT' : 'OPERATION_IN_PROGRESS');
+      diag.dismiss(a, incident.incidentId);
+      const restarted = new SyncDiagnostics(join(dirname(a), 'profile'));
+      expect(restarted.open(a)[0]?.dismissed).toBeTruthy();
+      const fetched = restarted.timeline(a).events.find((e) => e.stage === 'fetched')!;
+      expect(fetched.trackingBefore).toMatch(/^[a-f0-9]{64}$/);
+      expect(fetched.trackingBefore === fetched.trackingAfter).toBe(stable);
+      expect(restarted.preview(a)).not.toContain(before.head);
+      record('classified', { code: incident.code, ...fetched });
+      expect(snapshot('after').head).toBe(before.head);
+    });
+  },
+  30000,
+);

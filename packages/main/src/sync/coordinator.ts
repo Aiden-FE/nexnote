@@ -142,6 +142,9 @@ export class VaultCoordinator {
   private async transaction<T>(op: Operation, work: (tx: Transaction) => Promise<T>) {
     let lease;
     try {
+      const upgrade = op.kind === 'resume-upgrade' ? this.ledger.read(op.root).upgrade : undefined;
+      if (op.kind === 'resume-upgrade' && !upgrade?.owner)
+        throw new LeaseError('INVALID_MIGRATION');
       const migration =
         op.kind === 'resume-migration' ? this.ledger.read(op.root).migration : undefined;
       if (op.kind === 'resume-migration' && !migration) throw new LeaseError('INVALID_MIGRATION');
@@ -156,8 +159,15 @@ export class VaultCoordinator {
       const plan = replay ? this.ledger.read(op.root).plan : undefined;
       if (replay && !plan) throw new LeaseError('UNTRUSTED_JOURNAL');
       lease = acquireLease(op.root, {
-        recovery: op.kind === 'recovery' || replay || recoveringPush || !!migration || !!transfer,
-        expectedOwner: plan?.owner ?? push?.owner ?? migration?.owner ?? transfer?.owner,
+        recovery:
+          op.kind === 'recovery' ||
+          replay ||
+          recoveringPush ||
+          !!migration ||
+          !!transfer ||
+          !!upgrade,
+        expectedOwner:
+          plan?.owner ?? push?.owner ?? migration?.owner ?? transfer?.owner ?? upgrade?.owner,
       });
     } catch (error) {
       this.observe({
@@ -190,6 +200,11 @@ export class VaultCoordinator {
           throw new LeaseError('WRITE_RECOVERY_REQUIRED');
         if (op.kind !== 'resume-migration' && this.ledger.read(op.root).migration)
           throw new LeaseError('MIGRATION_RECOVERY_REQUIRED');
+        if (
+          !['resume-upgrade', 'resume-write'].includes(op.kind) &&
+          this.ledger.read(op.root).upgrade
+        )
+          throw new LeaseError('UPGRADE_RECOVERY_REQUIRED');
         if (op.kind !== 'resume-transfer' && this.ledger.read(op.root).transfer)
           throw new LeaseError('TRANSFER_RECOVERY_REQUIRED');
         if (op.kind === 'save') await this.beforeSave?.({ ...owned, assertHeld });
@@ -212,6 +227,7 @@ export class VaultCoordinator {
             'resume-push',
             'resume-migration',
             'resume-transfer',
+            'resume-upgrade',
           ].includes(op.kind) ||
             success),
         () => {

@@ -88,3 +88,32 @@ it('confirms only reviewed worktree files, preserving an unrelated unique staged
     await expect(doctor.execute(second.ticket)).rejects.toMatchObject({ code: 'INVALID_TICKET' });
   });
 }, 30000);
+
+it('keeps legacy patches intact and blocks residual sequencer work across reopen', async () => {
+  await scenario('legacy-patch', async ({ a, git, snapshot }) => {
+    const { mkdirSync, rmSync } = await import('node:fs');
+    const { SyncDiagnostics } = await import('../../src/sync/diagnostics');
+    const { dirname } = await import('node:path');
+    const dir = join(a, '.nexnote/.rebase-recovery/old');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '1.patch'), 'secret patch');
+    const marker = join(a, '.git/CHERRY_PICK_HEAD');
+    writeFileSync(marker, git(a, 'rev-parse', 'HEAD') + '\n');
+    const diag = new SyncDiagnostics(join(dirname(a), 'profile'));
+    const engine = new SyncEngine({ diagnostics: diag, useSystemGit: true });
+    engine.setRoot(a);
+    const before = snapshot('before');
+    expect((await engine.preflight(a, true)).preserve).toBe(true);
+    await engine.recheckBlocked();
+    expect(diag.open(a).map((i) => i.code)).toContain('RESIDUAL_OPERATION_STATE');
+    await expect(engine.sync({ strategy: 'merge' })).rejects.toThrow('OPERATION_IN_PROGRESS');
+    expect(snapshot('blocked')).toEqual(before);
+    rmSync(marker);
+    await engine.preflight(a, true);
+    await engine.sync({ strategy: 'merge' });
+    expect(readFileSync(join(dir, '1.patch'), 'utf8')).toBe('secret patch');
+    expect(diag.preview(a)).toContain('legacy-recovery');
+    expect(diag.preview(a)).not.toContain('secret patch');
+    expect(diag.open(a)).toHaveLength(0);
+  });
+}, 30000);

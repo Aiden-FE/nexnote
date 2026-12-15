@@ -36,6 +36,8 @@ interface CallLog {
 function installBridge(options: {
   gitStatus?: GitStatus;
   gitDiagnose?: unknown; // 返回 GitDoctorDiagnosis | null | throw
+  diagnostics?: string;
+  recoveryDir?: string;
   repairError?: { code: string; message: string };
   throwDiagnose?: boolean;
 }) {
@@ -52,9 +54,9 @@ function installBridge(options: {
       }
       return { ok: true, data: options.gitDiagnose ?? null };
     }
-    if (channel === 'git:configureAutoSync') {
-      return { ok: true, data: undefined };
-    }
+    if (channel === 'git:doctor:diagnostics') return { ok: true, data: options.diagnostics };
+    if (channel === 'git:doctor:previewExplanation')
+      return { ok: true, data: { ticket: 'ask', content: 'preview only' } };
     if (channel === 'git:getTimeline') return { ok: true, data: [] };
     if (channel === 'git:listRemotes') return { ok: true, data: [] };
     if (channel === 'git:doctor:repairPrepare') {
@@ -68,7 +70,13 @@ function installBridge(options: {
           code: options.repairError.code,
         };
       }
-      return { ok: true, data: { message: 'repaired' } };
+      return {
+        ok: true,
+        data: {
+          message: 'repaired',
+          preserve: options.recoveryDir ? { recoveryDir: options.recoveryDir } : undefined,
+        },
+      };
     }
     return { ok: true, data: null };
   });
@@ -452,4 +460,88 @@ describe('ADR-0023 Git 面板 en-US 残留检查', () => {
     );
     expect(fallbackDialog?.textContent).toContain('Stable upstream text');
   });
+});
+
+it('已关闭的事故重开后只保留手动入口', async () => {
+  const bridge = installBridge({
+    gitStatus: {
+      ...baseStatus,
+      conflict: true,
+      runtime: {
+        phase: 'blocked',
+        retries: 0,
+        incidents: [
+          {
+            kind: 'git-integration',
+            code: 'UNMERGED_INDEX',
+            phase: 'blocked',
+            incidentId: 'one',
+            dismissed: true,
+          },
+        ],
+      },
+    },
+    gitDiagnose: diagnosis,
+  });
+  renderGitStatusItem();
+  await flushAsync();
+  await flushAsync();
+  expect(bridge.calls.filter((c) => c.channel === 'git:doctor:diagnose')).toHaveLength(0);
+  act(() =>
+    document.querySelector<HTMLButtonElement>('[data-testid="status-git-conflict"]')!.click(),
+  );
+  await flushAsync();
+  expect(bridge.calls.filter((c) => c.channel === 'git:doctor:diagnose')).toHaveLength(1);
+});
+
+it('中止后展示备份目录并提醒核对冲突期间编辑', async () => {
+  installBridge({
+    gitStatus: { ...baseStatus, rebaseInProgress: true },
+    gitDiagnose: { ...diagnosis, plan: { ...diagnosis.plan, action: 'preserve-local-and-abort' } },
+    recoveryDir: '.nexnote/sync-runtime/recovery/case-1',
+  });
+  renderGitStatusItem();
+  await flushAsync();
+  await flushAsync();
+  const button = [...document.querySelectorAll('button')].find((b) =>
+    b.textContent?.includes('保留笔记并中止'),
+  );
+  act(() => button!.click());
+  await flushAsync();
+  expect(document.body.textContent).toContain('.nexnote/sync-runtime/recovery/case-1');
+  expect(document.body.textContent).toContain('冲突期间');
+});
+
+it('导出字节与预览一致，预览 AI 后取消不调用模型', async () => {
+  const diagnostics = JSON.stringify({ events: [{ stage: 'fetched', operationId: 'one' }] });
+  const bridge = installBridge({
+    diagnostics,
+    gitStatus: { ...baseStatus, conflict: true },
+    gitDiagnose: diagnosis,
+  });
+  const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+  const link = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const click = async (label: string) => {
+    const btn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes(label),
+    );
+    act(() => btn!.click());
+    await flushAsync();
+  };
+  try {
+    renderGitStatusItem();
+    await flushAsync();
+    await flushAsync();
+    await click('预览脱敏诊断');
+    expect(document.body.textContent).toContain(diagnostics);
+    await click('保存诊断文件');
+    expect(link).toHaveBeenCalledOnce();
+    expect(await (url.mock.calls[0]![0] as Blob).text()).toBe(diagnostics);
+    await click('预览发给 AI 的内容');
+    expect(document.body.textContent).toContain('preview only');
+    expect(bridge.calls.some((c) => c.channel === 'git:doctor:confirmExplanation')).toBe(false);
+  } finally {
+    url.mockRestore();
+    link.mockRestore();
+  }
 });

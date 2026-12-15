@@ -1,7 +1,7 @@
 # 旧路径清除、成品验收与发布
 
 Stage: P6
-Status: blocked
+Status: ready
 Blocked by: [冲突、自愈、诊断与旧库迁移](P5-recovery.md)
 
 ## 代码范围

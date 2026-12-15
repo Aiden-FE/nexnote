@@ -26,7 +26,13 @@ export interface GitStatus {
     dueAt?: number;
     retries: number;
     lastSuccessAt?: number;
-    incidents: { kind: string; phase: string; code: string }[];
+    incidents: {
+      incidentId?: string;
+      dismissed?: boolean;
+      kind: string;
+      phase: string;
+      code: string;
+    }[];
   };
   repository: boolean;
   branch: string | null;
@@ -149,5 +155,5 @@ export interface GitChannelMap {
     request: { ticket: string };
     response: Result<GitDoctorRepairExecuteResult>;
   };
-  'git:doctor:dismiss': { request: void; response: Result<void> };
+  'git:doctor:dismiss': { request: { ids: string[] }; response: Result<void> };
 }

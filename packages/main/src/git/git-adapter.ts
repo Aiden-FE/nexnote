@@ -91,6 +91,9 @@ export class GitAdapter {
       this.endpoint(target),
       target.destination + ':' + target.tracking,
     );
+    return this.relation(target);
+  }
+  async relation(target: SyncTarget) {
     await this.check(target);
     const head = await this.raw('rev-parse', '--verify', 'HEAD');
     const upstream = await this.raw('rev-parse', '--verify', target.tracking);

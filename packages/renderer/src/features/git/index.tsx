@@ -101,6 +101,7 @@ function GitStatusItem() {
   const [review, setReview] = useState<{ ticket: string; diagnosis: GitDoctorDiagnosis } | null>(
     null,
   );
+  const [recovery, setRecovery] = useState<{ root: string; dir: string } | null>(null);
   const [doctorBusy, setDoctorBusy] = useState(false);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -129,9 +130,13 @@ function GitStatusItem() {
     },
     [],
   );
+  const shownIds = useRef<string[]>([]);
   const diagnose = async (failureMessage?: string) => {
     if (failureMessage) setError(failureMessage);
     try {
+      shownIds.current = (status?.runtime?.incidents ?? []).flatMap((i) =>
+        i.incidentId ? [i.incidentId] : [],
+      );
       const diagnosis = await invoke('git:doctor:diagnose');
       setDoctor(diagnosis);
       return diagnosis;
@@ -143,18 +148,19 @@ function GitStatusItem() {
       return null;
     }
   };
-  // DEV-088: vault 打开后若 status 已经是 conflict 或 rebaseInProgress，主动调
-  // doctor 并弹窗——不需要用户点徽标。重复触发由 doctor 自身的幂等性保证。
+  const gitEvents = status?.runtime?.incidents.filter((i) => i.kind === 'git-integration') ?? [];
+  const prompt = gitEvents.length
+    ? gitEvents.find((i) => !i.dismissed)?.incidentId
+    : status?.conflict || status?.rebaseInProgress;
   useEffect(() => {
-    if (!vault || !status) return;
-    if (!status.conflict && !status.rebaseInProgress) return;
+    if (!vault || !prompt) return;
     // 延迟到下一微任务，避免在 effect 同步体内触发 diagnose() 内部的 setState
     // （react-hooks/set-state-in-effect）；doctor 弹出本身是副作用而非状态派生。
     const timer = setTimeout(() => void diagnose(), 0);
     return () => clearTimeout(timer);
     // 仅在 vault 切换或 status 边界变化时弹一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vault?.root, status?.conflict, status?.rebaseInProgress]);
+  }, [vault?.root, prompt]);
   const runSync = async () => {
     setDoctor(null);
     setError(null);
@@ -210,7 +216,9 @@ function GitStatusItem() {
         ticket = prepared.ticket;
       }
       setReview(null);
-      await invoke('git:doctor:repairExecute', { ticket });
+      const result = await invoke('git:doctor:repairExecute', { ticket });
+      if (vault && result.preserve)
+        setRecovery({ root: vault.root, dir: result.preserve.recoveryDir });
       setDoctor(null);
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
@@ -241,7 +249,9 @@ function GitStatusItem() {
     }
     setPhase(null);
     setPhaseMessage(null);
-    await invoke('git:doctor:dismiss').catch(() => undefined);
+    await invoke('git:doctor:dismiss', {
+      ids: shownIds.current,
+    }).catch(() => undefined);
   };
   // DEV-076：error 与 done 同为终态，spinner 不再无限转圈
   const busy = phase !== null && phase !== 'done' && phase !== 'error';
@@ -313,6 +323,17 @@ function GitStatusItem() {
           <ArrowDownUp className="size-3.5" />
         )}
       </button>
+      {recovery && recovery.root === vault.root && (
+        <section
+          role="status"
+          className="fixed bottom-9 right-3 z-50 max-w-md break-all rounded border bg-background p-3 shadow"
+        >
+          {tr('git.doctor.recoveryNotice', { dir: recovery.dir })}
+          <button type="button" className="ml-2 underline" onClick={() => setRecovery(null)}>
+            {tr('git.doctor.dismiss')}
+          </button>
+        </section>
+      )}
       {doctor && (
         <DoctorDialog
           status={status}

@@ -97,6 +97,7 @@ export class GitSyncDoctorError extends Error {
       | 'PRESERVE_LOCAL_FAILED'
       | 'CONFLICT_NOT_SELF_RESOLVABLE'
       | 'CONFLICT_CONTINUE_FAILED'
+      | 'REPAIR_UNVERIFIED'
       | 'STATUS_FAILED',
   ) {
     super(message);
@@ -724,6 +725,11 @@ export class GitSyncDoctor {
             'STATUS_FAILED',
           );
         }
+        if (!after.repository || after.conflict || after.rebaseInProgress)
+          throw new GitSyncDoctorError(
+            tCurrent('git.doctor.error.STATUS_AFTER_REPAIR_FAILED'),
+            'REPAIR_UNVERIFIED',
+          );
         const [afterSnapshot] = await this.captureSnapshot(entry.root, after);
         return { message, status: afterSnapshot, ...(preserve ? { preserve } : {}) };
       });

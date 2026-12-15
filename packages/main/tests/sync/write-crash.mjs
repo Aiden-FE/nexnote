@@ -51,11 +51,44 @@ if (['merge', 'rebase'].includes(process.argv[3])) {
   process.exit(1);
 }
 if (
-  ['push', 'migrate', 'migrate-after', 'fetch', 'ff-before', 'ff-after'].includes(process.argv[3])
+  [
+    'backup',
+    'after-rules',
+    'before-index',
+    'after-index',
+    'push',
+    'migrate',
+    'migrate-after',
+    'fetch',
+    'ff-before',
+    'ff-after',
+  ].includes(process.argv[3])
 ) {
   const { SyncEngine } = await import('../../src/git/sync-engine.ts');
   const { GitAdapter } = await import('../../src/git/git-adapter.ts');
   const phase = process.argv[3];
+  const { promises } = await import('node:fs');
+  const write = promises.writeFile;
+  promises.writeFile = async function (file, ...args) {
+    if (phase === 'backup' && String(file).endsWith('0.copy')) process.exit(82);
+    return write.call(this, file, ...args);
+  };
+  const open = promises.open;
+  promises.open = async function (file, ...args) {
+    if (phase === 'before-index' && String(file).endsWith('index.lock')) process.exit(84);
+    return open.call(this, file, ...args);
+  };
+  const rename = promises.rename;
+  promises.rename = async function (from, to) {
+    const result = await rename.call(this, from, to);
+    if (phase === 'after-index' && String(from).endsWith('index.lock')) process.exit(85);
+    return result;
+  };
+  const apply = WriteGate.prototype.apply;
+  WriteGate.prototype.apply = async function (...args) {
+    await apply.apply(this, args);
+    if (phase === 'after-rules') process.exit(83);
+  };
   const fetch = GitAdapter.prototype.fetch;
   if (phase === 'fetch')
     GitAdapter.prototype.fetch = async function (...args) {

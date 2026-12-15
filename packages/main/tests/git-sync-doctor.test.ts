@@ -493,7 +493,7 @@ describe('DEV-082 rebase-in-progress 路径', () => {
     expect(diagnosis.plan.action).toBeNull();
   });
 
-  it('prepare(force-abort-rebase-or-merge) 与 preserve 均可签发票据并执行', async () => {
+  it('命令返回成功但操作标记残留时禁止报修复成功', async () => {
     const git = fakeGit({ rebaseInProgress: true });
     git.abortInProgressRebaseOrMerge = vi.fn(async () => ({
       message: '已中止未完成的 rebase/merge',
@@ -502,7 +502,7 @@ describe('DEV-082 rebase-in-progress 路径', () => {
     const { doctor } = doctorWith(git);
     const { ticket } = await doctor.prepare('force-abort-rebase-or-merge');
     expect(ticket).toMatch(/^[0-9a-f-]{36}$/i);
-    await doctor.execute(ticket);
+    await expect(doctor.execute(ticket)).rejects.toMatchObject({ code: 'REPAIR_UNVERIFIED' });
     expect(git.abortInProgressRebaseOrMerge).toHaveBeenCalledOnce();
   });
 
@@ -560,10 +560,10 @@ describe('DEV-090 应用自有文件冲突自动解决并继续', () => {
   it('execute(resolve-conflict-and-continue) 经 TOCTOU 校验后调用 service 并返回 message', async () => {
     const git = fakeGit({ rebaseInProgress: true, conflict: true });
     git.rawStatusPorcelain = vi.fn(async () => ['.gitignore']);
-    git.resolveConflictAndContinue = vi.fn(async () => ({
-      message: '已自动解决同步冲突并完成 rebase',
-      status: {} as GitStatus,
-    }));
+    git.resolveConflictAndContinue = vi.fn(async () => {
+      git.statusFor.mockResolvedValue(await fakeGit({}).statusFor('vault'));
+      return { message: '已自动解决同步冲突并完成 rebase', status: {} as GitStatus };
+    });
     const { doctor } = doctorWith(git);
     const { ticket } = await doctor.prepare('resolve-conflict-and-continue');
     const result = await doctor.execute(ticket);

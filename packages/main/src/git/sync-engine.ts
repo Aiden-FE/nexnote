@@ -360,6 +360,7 @@ export class SyncEngine {
           'MERGE_HEAD',
           'CHERRY_PICK_HEAD',
           'REVERT_HEAD',
+          'sequencer',
           'index.lock',
         ].includes(f),
       );
@@ -506,6 +507,13 @@ export class SyncEngine {
     const entries = await fsp.readdir(dir);
     if (entries.some((name) => name.endsWith('.lock')))
       throw new GitServiceError('GIT_LOCKED', 'GIT_LOCKED');
+    const legacyRecovery = await fsp
+      .lstat(path.join(safe, '.nexnote', '.rebase-recovery'))
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+    if (legacyRecovery) this.diagnostics?.record(safe, { stage: 'legacy-recovery' });
     const residual = entries.filter((name) =>
       [
         'rebase-apply',
@@ -1097,15 +1105,19 @@ export class SyncEngine {
   private cachedStatus?: GitStatus;
   private runtime(root: string): GitStatus['runtime'] {
     const { phase, operationId, code, retries, dueAt } = this.scheduler.state;
-    const incidents = (this.diagnostics?.open(root) ?? []).map(({ kind, phase, code }) => ({
-      kind,
-      phase,
-      code,
-    }));
+    const incidents = (this.diagnostics?.open(root) ?? []).map(
+      ({ kind, phase, code, incidentId, dismissed }) => ({
+        incidentId,
+        dismissed,
+        kind,
+        phase,
+        code,
+      }),
+    );
     return {
       phase: incidents.length && phase !== 'paused' ? 'blocked' : phase,
       operationId,
-      code: code ?? incidents[0]?.code,
+      code: incidents[0]?.code ?? code,
       retries,
       dueAt,
       lastSuccessAt: this.coordinator.schedules.read(root).lastSuccessAt,
@@ -1417,7 +1429,116 @@ export class SyncEngine {
     });
   }
 
+  private async finishUpgrade(tx: Transaction) {
+    const { root } = tx;
+    const ledger = this.coordinator.ledger;
+    const plan = ledger.read(root).upgrade;
+    if (!plan || plan.version !== 1 || plan.files.some((file) => !deviceFiles.includes(file)))
+      throw new TargetError('INVALID_MIGRATION');
+    const update = () => {
+      tx.assertHeld();
+      ledger.update(root, (state) => {
+        state.upgrade = { ...plan, owner: tx.ownerToken! };
+      });
+    };
+    update();
+    const git = this.git(root);
+    const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
+    const binding = await new GitAdapter(git, tx).bind();
+    const index = await git.raw(['ls-files', '--stage', '-z']);
+    const priorIndex = digest(Buffer.from(index)) === plan.index;
+    const current = await fingerprint(await safeVaultPath(path.join(root, '.gitignore')));
+    if (
+      digest(Buffer.from(JSON.stringify(binding))) !== plan.binding ||
+      (await this.isRebaseOrMergeInProgress(root)) ||
+      (await this.hasGitDirEntry(root, 'index.lock')) ||
+      (current !== plan.ignore && current !== plan.rules)
+    )
+      throw new TargetError('MIGRATION_DRIFT');
+    if (!plan.backups) {
+      if (head !== plan.head || !priorIndex || current !== plan.ignore)
+        throw new TargetError('MIGRATION_DRIFT');
+      plan.operationId = tx.operationId;
+      plan.backups = await protectDeviceFiles(tx, git, plan.files);
+      update();
+    }
+    const dir = await safeVaultPath(
+      path.join(root, '.nexnote', 'sync-runtime', 'migration-' + plan.operationId),
+    );
+    for (const item of plan.backups) {
+      if (
+        (await fingerprint(await safeVaultPath(path.join(root, item.file)))) !== item.original ||
+        (await fingerprint(path.join(dir, item.slot + '.copy'))) !== item.original ||
+        (await fingerprint(path.join(dir, item.slot + '.staged'))) !== item.staged
+      )
+        throw new TargetError('MIGRATION_DRIFT');
+    }
+    if (head === plan.head) {
+      if (!priorIndex) throw new TargetError('MIGRATION_DRIFT');
+      if (current === plan.ignore) {
+        await this.writeDefaultGitignore(root, tx, false, (hash) => {
+          plan.rules = hash;
+          update();
+        });
+      }
+      const rules = await fingerprint(path.join(root, '.gitignore'));
+      if (!rules || rules !== (plan.rules ?? plan.ignore)) throw new TargetError('MIGRATION_DRIFT');
+      plan.rules = rules;
+      update();
+      await this.commit(
+        root,
+        'nexnote: migrate device-local settings',
+        new Map([['.gitignore', rules]]),
+        async (tree) => {
+          await this.verifySource(root, plan.head);
+          if ((await git.raw(['ls-files', '--stage', '-z'])) !== index)
+            throw new TargetError('INDEX_DRIFT');
+          plan.tree = tree;
+          update();
+        },
+        plan.files,
+      );
+    } else {
+      if (
+        !plan.tree ||
+        current !== plan.rules ||
+        (await git.raw(['rev-parse', 'HEAD^{tree}'])).trim() !== plan.tree ||
+        (await git.raw(['rev-parse', 'HEAD^'])).trim() !== plan.head
+      )
+        throw new TargetError('MIGRATION_DRIFT');
+      if (priorIndex) {
+        const temp = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-upgrade-'));
+        try {
+          tx.assertHeld();
+          await this.alignIndex(root, git, index, [...plan.files, '.gitignore'], temp);
+        } finally {
+          await fsp.rm(temp, { recursive: true, force: true });
+        }
+      }
+    }
+    if (
+      (await git.raw(['diff', '--cached', '--name-only', '-z'])) ||
+      (await trackedDeviceFiles(git)).length
+    )
+      throw new TargetError('MIGRATION_DRIFT');
+    tx.assertHeld();
+    this.diagnostics?.record(root, {
+      stage: 'upgrade-verified',
+      operationId: tx.operationId,
+      parentOperationId: plan.operationId,
+      snapshot: plan.tree,
+    });
+    ledger.update(root, (state) => {
+      delete state.upgrade;
+      delete state.plan;
+    });
+  }
   async resumeMigration(root: string) {
+    const state = this.coordinator.ledger.read(root);
+    if (state.upgrade) {
+      if (state.plan) await new WriteGate(this.coordinator).resume(root);
+      await this.coordinator.run(root, 'resume-upgrade', (tx) => this.finishUpgrade(tx));
+    }
     if (this.coordinator.ledger.read(root).migration)
       await this.coordinator.run(root, 'resume-migration', (tx) =>
         restoreDeviceFiles(tx, this.coordinator.ledger),
@@ -1560,6 +1681,46 @@ export class SyncEngine {
     const { root } = tx;
     const git = this.git(root);
     const adapter = new GitAdapter(git, tx);
+    const fetchChecked = async (target: Awaited<ReturnType<GitAdapter['bind']>>) => {
+      tx.assertHeld();
+      const prior = (await git.raw(['rev-parse', '--verify', target.tracking])).trim();
+      const local = (await git.raw(['rev-parse', '--verify', 'HEAD'])).trim();
+      if ((await this.isRebaseOrMergeInProgress(root)) || (await git.raw(['ls-files', '-u', '-z'])))
+        throw new TargetError('OPERATION_IN_PROGRESS');
+      const result = await adapter.fetch(target);
+      const { head, upstream, ahead, behind } = result;
+      const context = {
+        operationId: tx.operationId,
+        parentOperationId: tx.parentOperationId,
+        vaultGeneration: this.generation,
+        ahead,
+        behind,
+        trackingBefore: digest(Buffer.from(prior)),
+        trackingAfter: digest(Buffer.from(upstream)),
+        targetHash: digest(Buffer.from(JSON.stringify(target))),
+        snapshot: digest(Buffer.from(head + upstream)),
+      };
+      this.diagnostics?.record(root, { ...context, stage: 'fetched' });
+      if (head !== local) throw new TargetError('TARGET_DRIFT');
+      const marker = await this.isRebaseOrMergeInProgress(root);
+      const unmerged = await git.raw(['ls-files', '-u', '-z']);
+      tx.assertHeld();
+      if (marker || unmerged) {
+        if (prior === upstream && behind === 0) {
+          this.diagnostics?.detect(
+            root,
+            'git-integration',
+            'HEAD',
+            'SELF_CONFLICT',
+            JSON.stringify([head, upstream, marker, unmerged]),
+            { ...context, anomaly: 'new-marker-during-fetch' },
+          );
+          throw new TargetError('SELF_CONFLICT');
+        }
+        throw new TargetError('OPERATION_IN_PROGRESS');
+      }
+      return result;
+    };
     const emit = (phase: SyncProgressEvent['phase']) => {
       if (!options) return;
       try {
@@ -1572,7 +1733,11 @@ export class SyncEngine {
     };
     try {
       this.assertEditorSafety(root);
+      if (await this.isRebaseOrMergeInProgress(root))
+        throw new TargetError('OPERATION_IN_PROGRESS');
       if (this.coordinator.ledger.read(root).derived) await this.applyDerived(tx);
+      let migrated:
+        { target: Awaited<ReturnType<GitAdapter['bind']>>; upstream: string } | undefined;
       const legacy = await trackedDeviceFiles(git);
       if (legacy.length) {
         const target = await adapter.bind();
@@ -1581,7 +1746,9 @@ export class SyncEngine {
         const status = await git.status();
         if (status.files.some((f) => !legacy.includes(f.path) || f.index !== ' '))
           throw new TargetError('MIGRATION_STAGED');
-        const relation = await adapter.fetch(target);
+        emit('fetching');
+        const relation = await fetchChecked(target);
+        migrated = { target, upstream: relation.upstream };
         if (relation.ahead && relation.behind) throw new TargetError('DIVERGED');
         if (relation.behind) {
           if (action === 'push') throw new TargetError('BEHIND_REMOTE');
@@ -1598,16 +1765,20 @@ export class SyncEngine {
             adapter.fastForward(target, relation.head, relation.upstream, legacy),
           );
         } else {
-          await protectDeviceFiles(tx, git, legacy);
-          await this.writeDefaultGitignore(root, tx);
-          const hash = await fingerprint(path.join(root, '.gitignore'));
-          await this.commit(
-            root,
-            'nexnote: migrate device-local settings',
-            new Map([['.gitignore', hash]]),
-            () => this.verifySource(root, relation.head),
-            legacy,
-          );
+          const plan = {
+            version: 1 as const,
+            owner: tx.ownerToken!,
+            operationId: tx.operationId,
+            head: relation.head,
+            index: digest(Buffer.from(await git.raw(['ls-files', '--stage', '-z'])))!,
+            binding: digest(Buffer.from(JSON.stringify(target)))!,
+            files: legacy,
+            ignore: await fingerprint(path.join(root, '.gitignore')),
+          };
+          this.coordinator.ledger.update(root, (state) => {
+            state.upgrade = plan;
+          });
+          await this.finishUpgrade(tx);
         }
       }
       if (!this.hasPendingAutoCommit()) {
@@ -1618,7 +1789,7 @@ export class SyncEngine {
             'WORKTREE_DIRTY',
           );
       }
-      const target = await adapter.bind();
+      const target = migrated?.target ?? (await adapter.bind());
       if (await this.isRebaseOrMergeInProgress(root))
         throw new TargetError('OPERATION_IN_PROGRESS');
       await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'), tx);
@@ -1628,7 +1799,7 @@ export class SyncEngine {
           tCurrent('git.service.WORKTREE_DIRTY', { count: status.files.length }),
           'WORKTREE_DIRTY',
         );
-      emit('fetching');
+      if (!migrated) emit('fetching');
       const targetHash = createHash('sha256').update(JSON.stringify(target)).digest('hex');
       const initialHead = (await git.raw(['rev-parse', 'HEAD'])).trim();
       this.coordinator.ledger.update(root, (state) => {
@@ -1641,17 +1812,12 @@ export class SyncEngine {
           head: initialHead,
         };
       });
-      const { head, upstream, ahead, behind } = await adapter.fetch(target);
+      const { head, upstream, ahead, behind } = migrated
+        ? await adapter.relation(target)
+        : await fetchChecked(target);
+      if (migrated && migrated.upstream !== upstream) throw new TargetError('TARGET_DRIFT');
       if (head !== initialHead) throw new TargetError('TARGET_DRIFT');
-      this.diagnostics?.record(root, {
-        stage: 'fetched',
-        operationId: tx.operationId,
-        ahead,
-        behind,
-        snapshot: createHash('sha256')
-          .update(head + upstream)
-          .digest('hex'),
-      });
+
       const prior = this.coordinator.ledger.read(root).push;
       if (prior) {
         if (prior.targetHash !== targetHash) throw new TargetError('TARGET_DRIFT');
@@ -1857,7 +2023,14 @@ export class SyncEngine {
     const gitDir = gitDirRaw.trim();
     if (!gitDir) return false;
     const base = path.isAbsolute(gitDir) ? gitDir : path.join(root, gitDir);
-    const markers = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD'];
+    const markers = [
+      'rebase-merge',
+      'rebase-apply',
+      'MERGE_HEAD',
+      'REVERT_HEAD',
+      'CHERRY_PICK_HEAD',
+      'sequencer',
+    ];
     const checks = await Promise.all(
       markers.map((name) =>
         fsp
@@ -1928,7 +2101,7 @@ export class SyncEngine {
     root: string,
     message: string,
     derived?: Map<string, string | null>,
-    beforeCommit?: () => Promise<void>,
+    beforeCommit?: (tree: string) => Promise<void>,
     migration: string[] = [],
   ): Promise<void> {
     this.assertEditorSafety(root);
@@ -2078,37 +2251,11 @@ export class SyncEngine {
         return;
       }
       const tree = (await isolated.raw(['write-tree'])).trim();
-      await beforeCommit?.();
+      await beforeCommit?.(tree);
       await isolated.commit(message);
       if ((await git.raw(['rev-parse', 'HEAD^{tree}'])).trim() !== tree)
         throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
-      // Lock the real index before comparing. A concurrent git add must
-      // either win intact or observe index.lock, never be silently reset.
-      const index = path.resolve(
-        root,
-        (await git.raw(['rev-parse', '--git-path', 'index'])).trim(),
-      );
-      const lock = index + '.lock';
-      const handle = await fsp.open(lock, 'wx', 0o600);
-      let installed = false;
-      try {
-        if ((await git.raw(['ls-files', '--stage', '-z'])) !== indexBefore)
-          throw new GitServiceError('INDEX_DRIFT', 'INDEX_DRIFT');
-        const copy = path.join(temp, 'aligned');
-        await fsp.copyFile(index, copy).catch((e: NodeJS.ErrnoException) => {
-          if (e.code !== 'ENOENT') throw e;
-        });
-        const aligned = this.git(root, this.resolveRuntime(), { GIT_INDEX_FILE: copy });
-        await this.stageLiteralPaths(aligned, ['reset', '-q', 'HEAD'], committed);
-        await handle.writeFile(await fsp.readFile(copy));
-        await handle.sync();
-        await handle.close();
-        await fsp.rename(lock, index);
-        installed = true;
-      } finally {
-        await handle.close();
-        if (!installed) await fsp.rm(lock, { force: true });
-      }
+      await this.alignIndex(root, git, indexBefore, committed, temp);
       consume();
       this.lastCommitAt = Date.now();
       if (!derived) this.commitListener?.(root, committed);
@@ -2117,6 +2264,38 @@ export class SyncEngine {
     }
   }
 
+  private async alignIndex(
+    root: string,
+    git: SimpleGit,
+    indexBefore: string,
+    committed: string[],
+    temp: string,
+  ) {
+    // Lock the real index before comparing. A concurrent git add must
+    // either win intact or observe index.lock, never be silently reset.
+    const index = path.resolve(root, (await git.raw(['rev-parse', '--git-path', 'index'])).trim());
+    const lock = index + '.lock';
+    const handle = await fsp.open(lock, 'wx', 0o600);
+    let installed = false;
+    try {
+      if ((await git.raw(['ls-files', '--stage', '-z'])) !== indexBefore)
+        throw new GitServiceError('INDEX_DRIFT', 'INDEX_DRIFT');
+      const copy = path.join(temp, 'aligned');
+      await fsp.copyFile(index, copy).catch((e: NodeJS.ErrnoException) => {
+        if (e.code !== 'ENOENT') throw e;
+      });
+      const aligned = this.git(root, this.resolveRuntime(), { GIT_INDEX_FILE: copy });
+      await this.stageLiteralPaths(aligned, ['reset', '-q', 'HEAD'], committed);
+      await handle.writeFile(await fsp.readFile(copy));
+      await handle.sync();
+      await handle.close();
+      await fsp.rename(lock, index);
+      installed = true;
+    } finally {
+      await handle.close();
+      if (!installed) await fsp.rm(lock, { force: true });
+    }
+  }
   private async ensureIdentity(git: SimpleGit): Promise<void> {
     const [name, email] = await Promise.all([
       git.raw(['config', '--get', 'user.name']).catch(() => ''),
@@ -2193,7 +2372,12 @@ export class SyncEngine {
   static readonly SELF_RESOLVABLE_CONFLICT_FILES: readonly string[] =
     SELF_RESOLVABLE_CONFLICT_FILES;
 
-  async writeDefaultGitignore(root: string, tx?: Transaction, register = false): Promise<void> {
+  async writeDefaultGitignore(
+    root: string,
+    tx?: Transaction,
+    register = false,
+    beforeRules?: (hash: string) => void,
+  ): Promise<void> {
     const safe = await safeVaultPath(root);
     const filename = path.join(safe, '.gitignore');
     if (!tx)
@@ -2286,6 +2470,7 @@ export class SyncEngine {
         if (register) this.registerWrites(safe, [{ path: '.gitignore', sha256: digest(content) }]);
       },
     });
+    beforeRules?.(digest(content)!);
     await gate.apply({ ...tx, kind: 'save' }, [
       { path: '.gitignore', base: digest(original), bytes: content },
     ]);

@@ -1,7 +1,7 @@
 # 冲突、自愈、诊断与旧库迁移
 
 Stage: P5
-Status: in_progress
+Status: verified
 Owner: Codex (2026-12-15)
 Blocked by: [自动同步状态机与请求调度](P4-scheduler.md)
 
@@ -13,15 +13,13 @@ Blocked by: [自动同步状态机与请求调度](P4-scheduler.md)
 
 ## 验收条件
 
-- [ ] 三类冲突独立记录并聚合。doctor 执行时重新入队、取锁、校验现场。恢复前保护引用和内容，默认 abort 后 replayed=0，禁止重复回放。
-- [ ] 通过旧库升级矩阵，包括双端配置、暂存独有版本、锁和旧进程、迁移中断。通过观测矩阵，包括证据保护、导出预览和 AI 授权边界。
-- [ ] 覆盖 E4–E6、E8、E11、E12。现场未变不重复失败修复，全部阻塞解除后按原计划继续同步。
+- [x] 三类冲突独立记录并聚合。doctor 执行时重新入队、取锁、校验现场。恢复前保护引用和内容，默认 abort 后 replayed=0，禁止重复回放。
+- [x] 通过旧库升级矩阵，包括双端配置、暂存独有版本、锁和旧进程、迁移中断。通过观测矩阵，包括证据保护、导出预览和 AI 授权边界。
+- [x] 覆盖 E4–E6、E8、E11、E12。现场未变不重复失败修复，全部阻塞解除后按原计划继续同步。
 
 ## 测试证据
 
-待提交迁移前后内容核对、恢复 manifest 与引用验证、事件时间线、日志轮转和脱敏检查、AI 调用计数、自动恢复结果。
-
-专项验证进行中，正式验收矩阵为 `NOT_RUN`。
+Windows 研发专项已验证。跨平台、成品升级和连续运行归入 P6 同一候选版复验，发布验收为 `NOT_RUN`。
 
 ### 2026-12-15 阶段记录
 
@@ -60,3 +58,12 @@ Windows x64、Node 22.20.0、Git 2.56.0.windows.2、seed 20261215。Vitest 首�
 ### 2026-12-15 运行观测
 
 - 状态栏直达诊断，展示三类事件、调度、等待原因、上次成功时间和重试。按游标翻页查看[脱敏时间线](../evidence/P5/timeline-14db7866-d27f-45cf-bed8-54008d0e11cf.jsonl)，关闭提示只记 dismiss。界面与分页测试各先失败一次。复测 `pnpm exec vitest run packages/renderer/tests/git-status-item.test.tsx packages/renderer/tests/chat-approval.test.tsx packages/main/tests/sync/diagnostics.test.ts packages/main/tests/ipc-registrar.test.ts` 4 文件 57/57，类型与 ESLint 通过。界面验证基于 happy-dom，未替代成品冒烟。
+
+### 2026-12-15 升级事务、诊断证据与恢复结果
+
+- Windows x64、Node 22.20.0、Git 2.56.0.windows.2、seed 20261215。运行 `node scripts/test-sync-instance-lock.mjs`，两个真实 Electron 44.2.0 进程复现[同 profile 实例锁](../evidence/P5/instance-lock.jsonl)。覆盖旧版使用的单实例协议，未安装历史发行包，不涵盖不同 profile 启动的旧程序。
+- 迁移中断首轮 3 失败、1 通过，另有一次重复 fetch 反例。锁内持久化升级意图，核对目标、原始配置、模板、index、HEAD 和备份。运行 `pnpm exec vitest run packages/main/tests/sync/migration.test.ts packages/main/tests/sync/interruption.test.ts`，16/16。覆盖接收端[干净](../evidence/P5/config-upgrade-clean-ef8daaeb-2a01-4347-afa3-b4c2e12fbd64.jsonl)、[修改](../evidence/P5/config-upgrade-modified-a640ca2c-0edc-43c5-b1b7-3be3859c105b.jsonl)、[损坏](../evidence/P5/config-upgrade-corrupt-046e12fc-79a7-4cca-8f27-873df19a306c.jsonl)三种配置，以及[备份](../evidence/P5/upgrade-backup-5042a3d7-fcdd-499b-bab3-7d2cfae7dddb.jsonl)、[写规则后](../evidence/P5/upgrade-after-rules-a38cba37-2859-4c1a-a56d-4c6ff02b6c0b.jsonl)、[更新 index 前](../evidence/P5/upgrade-before-index-c3ffc63d-c770-41d3-bd61-3ae057c7146e.jsonl)和[更新后](../evidence/P5/upgrade-after-index-4f6af5a4-4c15-43cf-b76c-804daeed00de.jsonl)退出的重启验证。
+- [两库按容量轮转](../evidence/P5/capacity-44f5fda2-21e8-49b0-8e15-4a48916681b6.jsonl)初次失败，补齐可控容量和事务内 ENOSPC 注入后通过。开库及每 1024 条事件检查保留策略，未解决事件和备份单独保护。时间线按事件保留关闭记录，按 Git 优先顺序展示。注入 fetch 期间新标记，分别检查[跟踪未变](../evidence/P5/fetch-anomaly-true-bb0827b1-2fd1-495c-9bd7-bd260855b3e3.jsonl)和[跟踪变化](../evidence/P5/fetch-anomaly-false-1c6864fc-eb39-425f-907c-979c94f02093.jsonl)。关闭提示、分类门槛和拒绝虚假修复成功首轮 4 失败，复测 4/4。旧 mock 修正后 `pnpm exec vitest run packages/main/tests/git-service.test.ts packages/main/tests/ipc-registrar.test.ts packages/main/tests/sync/ packages/main/tests/git-sync-doctor.test.ts packages/main/tests/vault-session.test.ts packages/main/tests/chat-service.test.ts packages/renderer/tests/git-status-item.test.tsx packages/renderer/tests/chat-approval.test.tsx` 25 文件 283 通过，1 个 POSIX symlink 测试在 Windows 跳过。
+- [旧 patch 与残留操作](../evidence/P5/legacy-patch-bc724242-4fdd-4e0c-bca0-0ed9b12928a9.jsonl)先复现 CHERRY_PICK_HEAD 误解锁，修复后 1/1。只记录历史恢复目录存在，不读取或执行 patch。[merge](../evidence/P5/preserve-merge-d7a0a1c2-928e-4d99-8558-8775da29c161.jsonl)和 [rebase](../evidence/P5/preserve-rebase-9487f946-c823-4cef-b868-32a42ab2282a.jsonl)恢复优化及目录提示首轮 3 失败，复跑 3/3。原提交树内的 blob 通过 bundle 保留，其他 index 内容另外导出。
+
+- 收尾 `pnpm exec vitest run packages/renderer/tests/git-status-item.test.tsx packages/main/tests/sync/recovery.test.ts packages/main/tests/sync/takeover.test.ts packages/main/tests/git-sync-doctor.test.ts`，4 文件 81/81。验证预览与下载 Blob 字节一致，AI 预览不调用模型。主进程和渲染层 tsc、变更文件 ESLint 通过。

@@ -59,13 +59,14 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     requireDoctor(services);
     return ok(await services.gitDoctor!.execute(ticket));
   });
-  registrar.register('git:doctor:dismiss', async (_payload, services) => {
+  registrar.register('git:doctor:dismiss', async (payload, services) => {
     requireDoctor(services);
     services.gitDoctor!.dismiss();
     const root = services.vaultSession.getCurrent()?.root;
     if (root && services.diagnostics)
       for (const incident of services.diagnostics.open(root))
-        services.diagnostics.dismiss(root, incident.incidentId);
+        if (payload?.ids?.includes(incident.incidentId))
+          services.diagnostics.dismiss(root, incident.incidentId);
     return ok(undefined);
   });
 
