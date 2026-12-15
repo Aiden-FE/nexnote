@@ -91,11 +91,11 @@ git('init', '-b', 'main');
 git('config', 'user.name', 'QA');
 git('config', 'user.email', 'qa@example.invalid');
 const doc = join(fixture, 'legacy.md');
-writeFileSync(doc, 'saved on previous version\n');
+writeFileSync(doc, 'before upgrade exercise\n');
 git('add', 'legacy.md');
 git('commit', '-m', 'before');
 const head = git('rev-parse', 'HEAD');
-const before = hash(doc);
+
 async function check(executablePath, expected, first) {
   const instance = await _electron.launch({
     executablePath,
@@ -114,6 +114,13 @@ async function check(executablePath, expected, first) {
         fixture,
       );
       assert.equal(result.ok, true);
+      const saved = await page.evaluate(() =>
+        window.nexnote.invoke('fs:writeTextFile', {
+          path: 'legacy.md',
+          content: 'saved on previous version\n',
+        }),
+      );
+      assert.equal(saved.ok, true);
     } else {
       await page.waitForFunction(
         async (expected) =>
@@ -130,6 +137,7 @@ async function check(executablePath, expected, first) {
   }
 }
 await check(install(old, true), '0.0.36', true);
+const before = hash(doc);
 const binary = install(candidate, false);
 await check(binary, version, false);
 assert.equal(hash(doc), before);

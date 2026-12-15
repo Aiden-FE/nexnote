@@ -103,6 +103,7 @@ function proof(row, key, want, installerSha256) {
       ),
     key,
   );
+  for (const event of row.evidence) clean(event.metrics, key + '/' + event.operationId);
 }
 function clean(metrics, key) {
   for (const name of zeroMetrics) requireEvidence(metrics?.[name] === 0, key + '/' + name);
@@ -244,14 +245,12 @@ export function validateSync(report, want, dir) {
             scenario.orders <= scenario.runs,
           id + '/orders',
         );
-      for (const event of traces) clean(event.metrics, id + '/' + event.operationId);
       clean(scenario.metrics, id);
     }
   }
   for (const step of auditSteps) proof(report.audit?.[step], step, want);
   const soak = report.soak;
   proof(soak, 'soak', want, soak?.installerSha256);
-  for (const event of soak.evidence) clean(event.metrics, 'soak/' + event.operationId);
   clean(soak.metrics, 'soak');
   requireEvidence(
     platforms.includes(soak.platform) &&
@@ -270,6 +269,33 @@ export function validateSync(report, want, dir) {
       soak.end - soak.start >= 86400000,
     '24h',
   );
+  const samples = soak.evidence;
+  const first = samples[0];
+  requireEvidence(
+    first.at === soak.start && samples.at(-1).at === soak.end && samples.at(-1).queueDepth === 0,
+    'soak bounds',
+  );
+  for (const [i, sample] of samples.entries()) {
+    const previous = samples[i - 1];
+    requireEvidence(
+      Number.isSafeInteger(sample.at) &&
+        Number.isSafeInteger(sample.pid) &&
+        sample.pid > 0 &&
+        sample.pid === first.pid &&
+        Number.isFinite(sample.uptime) &&
+        sample.uptime >= 0 &&
+        Number.isSafeInteger(sample.rss) &&
+        sample.rss > 0 &&
+        [sample.handles, sample.queueDepth, sample.oldestWaitMs].every(
+          (n) => Number.isSafeInteger(n) && n >= 0,
+        ) &&
+        (!previous ||
+          (sample.at > previous.at &&
+            sample.at - previous.at <= 600000 &&
+            sample.uptime > previous.uptime)),
+      'soak sample ' + i,
+    );
+  }
   for (const step of soakSteps)
     proof(soak.steps?.[step], 'soak/' + step, want, soak.installerSha256);
 }

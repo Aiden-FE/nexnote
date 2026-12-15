@@ -2232,6 +2232,19 @@ export class SyncEngine {
       await isolated.raw(hasHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty']);
       await this.stageLiteralPaths(isolated, ['rm', '--cached', '-f', '--ignore-unmatch'], removed);
       await this.stageLiteralPaths(isolated, ['add'], allowed);
+      // Old .nexnote/ rules hide the metadata directory itself. Only the
+      // exact, registered sidecar bytes may override those rules.
+      const sidecars = [...batch]
+        .filter(
+          ([file, hash]) =>
+            hash &&
+            /^\.nexnote\/metadata\/[a-zA-Z0-9_-]+\.json$/.test(file) &&
+            !conflictsWithStaged(file) &&
+            !tracked.includes(file) &&
+            !allowed.includes(file),
+        )
+        .map(([file]) => file);
+      await this.stageLiteralPaths(isolated, ['add', '-f'], sidecars);
       await this.stageLiteralPaths(isolated, ['rm', '--cached', '--ignore-unmatch'], migration);
       await this.stageLiteralPaths(
         isolated,
@@ -2243,6 +2256,9 @@ export class SyncEngine {
       const finalPaths = (await isolated.raw(['ls-files', '-z', '--cached']))
         .split('\0')
         .filter(Boolean);
+      for (const file of sidecars) {
+        if (!finalPaths.includes(file)) throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
+      }
       const leaked = finalPaths.filter(isVaultSyncGuardedPath);
       if (leaked.length > 0) {
         console.error('[git] sync guard blocked commit:', leaked.length);
@@ -2600,6 +2616,31 @@ export class SyncEngine {
     return binary.length;
   }
 
+  private async ensureLocalExcludes(tx: Transaction) {
+    // Only the current worktree's own Git directory is writable here.
+    const info = await safeVaultPath(path.join(tx.root, '.git', 'info'));
+    tx.assertHeld();
+    await fsp.mkdir(info, { recursive: true });
+    const file = await safeVaultPath(path.join(info, 'exclude'));
+    const stat = await fsp.lstat(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new TargetError('INVALID_PATH');
+    const previous = stat ? await fsp.readFile(file, 'utf8') : '';
+    const lines = new Set(previous.split(/\r?\n/));
+    const missing = SyncEngine.GITIGNORE_LINES.filter(
+      (line) => !line.startsWith('#') && !lines.has(line),
+    );
+    if (!missing.length) return;
+    tx.assertHeld();
+    await fsp.appendFile(
+      file,
+      (previous && !previous.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n',
+      { flush: true },
+    );
+  }
+
   async ensureSyncGuard(root: string, tx?: Transaction): Promise<void> {
     if (!tx)
       return this.coordinator.run(await safeVaultPath(root), 'initialize', (ctx) =>
@@ -2619,18 +2660,7 @@ export class SyncEngine {
     // commits before either one has fetched. Keep runtime exclusions private.
     if ((await git.raw(['remote'])).trim()) {
       if (tx.root !== (await fsp.realpath(await safeVaultPath(root)))) throw Error('STALE_VAULT');
-      const file = '.nexnote/.gitignore';
-      if ((await git.raw(['ls-files', '-z', '--', file])).length) return;
-      const local = await safeVaultPath(path.join(tx.root, file));
-      tx.assertHeld();
-      await fsp
-        .writeFile(local, '/*\n!/metadata/\n/metadata/*.tmp-*\n', {
-          flag: 'wx',
-          flush: true,
-        })
-        .catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== 'EEXIST') throw error;
-        });
+      await this.ensureLocalExcludes(tx);
       return;
     }
     const clean = !(

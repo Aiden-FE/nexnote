@@ -184,3 +184,41 @@ it.each(['partial', 'missing'])(
   },
   30000,
 );
+
+it('syncs registered sidecars under an old directory ignore without including runtime or OS files', async () => {
+  await scenario('old-sidecar', async ({ a, b, git }) => {
+    writeFileSync(join(a, '.gitignore'), '.nexnote/\n');
+    git(a, 'commit', '-am', 'legacy');
+    git(a, 'push');
+    git(b, 'pull', '--ff-only');
+    const sidecar = '.nexnote/metadata/ZG9jLm1k.json';
+    const bytes = Buffer.from('{"format":"markdown"}');
+    for (const root of [a, b]) {
+      const engine = new SyncEngine({ useSystemGit: true });
+      engine.setRoot(root);
+      await engine.ensureSyncGuard(root);
+      if (root === a) {
+        mkdirSync(join(a, '.nexnote/metadata'), { recursive: true });
+        writeFileSync(join(a, sidecar), bytes);
+        writeFileSync(join(a, '.nexnote/metadata/private.json'), 'unregistered');
+        engine.registerWrites(a, [{ path: sidecar, sha256: digest(bytes) }]);
+        await engine.commitAuto('sidecar');
+        expect(git(a, 'ls-tree', '-r', '--name-only', 'HEAD', '.nexnote')).toBe(sidecar);
+        expect(engine.hasPendingAutoCommit()).toBe(false);
+      }
+      writeFileSync(join(root, '.DS_Store'), 'OS');
+      await engine.sync({ strategy: 'merge' });
+    }
+    expect(readFileSync(join(b, sidecar))).toEqual(bytes);
+  });
+}, 30000);
+it('does not report WORKTREE_DIRTY for OS detritus when a shared template is missing', async () => {
+  await scenario('private-os-ignore', async ({ a, git }) => {
+    const engine = new SyncEngine({ useSystemGit: true });
+    engine.setRoot(a);
+    await engine.ensureSyncGuard(a);
+    writeFileSync(join(a, 'Thumbs.db'), 'os');
+    await engine.sync({ strategy: 'merge' });
+    expect(git(a, 'status', '--porcelain')).toBe('');
+  });
+}, 30000);

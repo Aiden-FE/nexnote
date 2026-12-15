@@ -136,7 +136,20 @@ for (const channel of ['stable', 'beta', 'alpha']) {
       for (const step of auditSteps) bind(report.audit[step], step);
       for (const step of soakSteps)
         bind(report.soak.steps[step], 'soak/' + step, 1, report.soak.installerSha256);
-      bind(report.soak, 'soak', 1, report.soak.installerSha256);
+      bind(report.soak, 'soak', 289, report.soak.installerSha256);
+      report.soak.evidence.forEach((e, i) =>
+        Object.assign(e, {
+          at: report.soak.start + i * 300000,
+          pid: 1,
+          uptime: i * 300,
+          rss: 100,
+          handles: 4,
+          queueDepth: 0,
+          oldestWaitMs: 0,
+        }),
+      );
+      report.soak.end = report.soak.evidence.at(-1).at;
+      report.soak.sha256 = traceDigest(report.soak.evidence);
       const check = (r) => validateSync(r, want, dir);
       check(report);
       const traces = [];
@@ -175,6 +188,16 @@ for (const channel of ['stable', 'beta', 'alpha']) {
         wrongPlatformBuild: (r) =>
           alter(r.smoke['macos-x64'].steps.install, (e) => (e.installerSha256 = hash)),
         wrongSoakBuild: (r) => alter(r.soak.steps.wake, (e) => (e.installerSha256 = hash)),
+        hiddenSmoke: (r) =>
+          alter(r.smoke['windows-x64'].steps.crash, (e) => e.metrics.lostRequests++),
+        hiddenAudit: (r) => alter(r.audit.source, (e) => e.metrics.legacyExecutions++),
+        hiddenWake: (r) => alter(r.soak.steps.wake, (e) => e.metrics.contentLoss++),
+        missingSampling: (r) => alter(r.soak, (e) => delete e.at),
+        processRestart: (r) => alter(r.soak, (e) => e.pid++),
+        gap: (r) => {
+          r.soak.evidence.splice(10, 5);
+          r.soak.sha256 = traceDigest(r.soak.evidence);
+        },
         hiddenSoakFailure: (r) => alter(r.soak, (e) => e.metrics.lostRequests++),
         rawOverride: (r) => alter(r.audit.restart, (e) => (e.channel = 'other')),
         brokenProof: (r) => (r.audit.normal.evidence = 'does-not-exist'),
