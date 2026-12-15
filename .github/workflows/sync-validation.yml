@@ -29,6 +29,9 @@ jobs:
       - name: Check trusted OS aliases and reject other symlinks
         if: matrix.suite == 'desktop'
         run: pnpm exec vitest run packages/main/tests/sync/vault-identity.test.ts
+      - name: Check replay, upgrades, diagnostics and late index lock recovery
+        if: matrix.suite == 'desktop'
+        run: pnpm exec vitest run packages/main/tests/sync/read-only-status.test.ts packages/main/tests/sync/migration.test.ts packages/main/tests/sync/diagnostics.test.ts packages/main/tests/sync/write-visibility.test.ts packages/main/tests/sync/interruption.test.ts packages/main/tests/sync/lease.test.ts
       - name: Run isolated Git experiments
         env:
           NEXNOTE_STRESS_ROUNDS: '100'
@@ -118,6 +121,14 @@ jobs:
           sudo apt-get install -y openbox fonts-noto-cjk
           sudo chown root:root release/linux-unpacked/chrome-sandbox
           sudo chmod 4755 release/linux-unpacked/chrome-sandbox
+      - name: Load isolated Electron test driver
+        if: always() && !cancelled()
+        run: npm install --prefix node_modules/.cache/nexnote-packaged-qa playwright-core@1.56.1 --ignore-scripts --no-fund --no-audit --no-save
+      - name: Record idle display cadence on macOS
+        if: runner.os == 'macOS'
+        run: |
+          node scripts/ci-refresh.mjs "${{ matrix.app }}"
+          node scripts/ci-refresh.mjs "${{ matrix.app }}" --disable-gpu
       - name: Exercise packaged app
         shell: pwsh
         env:
@@ -138,9 +149,6 @@ jobs:
           name: smoke-${{ matrix.os }}-${{ github.sha }}
           path: ${{ runner.temp }}/sync-smoke/results.json
           if-no-files-found: error
-      - name: Load isolated Electron test driver
-        if: always() && !cancelled()
-        run: npm install --prefix node_modules/.cache/nexnote-packaged-qa playwright-core@1.56.1 --ignore-scripts --no-fund --no-audit --no-save
       - name: Verify upgrade, crash recovery, default timer and peer sync
         if: always() && !cancelled()
         shell: pwsh
