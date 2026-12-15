@@ -204,7 +204,7 @@ try {
 execFileSync(process.execPath, ['scripts/packaged-sync-check.mjs', binary], {
   windowsHide: true,
   stdio: 'inherit',
-  timeout: 600000,
+  timeout: 900000,
   env: {
     ...process.env,
     NEXNOTE_CHECK_TRACE: join(process.env.RUNNER_TEMP, 'installed-sync.jsonl'),

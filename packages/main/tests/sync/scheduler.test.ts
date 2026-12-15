@@ -59,7 +59,8 @@ it('E9: transient failure backs off and resets, unsafe state stays blocked', asy
   s.configure(1);
   await vi.advanceTimersByTimeAsync(1000);
   expect(s.state.phase).toBe('backoff');
-  await vi.advanceTimersByTimeAsync(5999);
+  expect(s.state.dueAt! - Date.now()).toBe(1000);
+  await vi.advanceTimersByTimeAsync(2999);
   expect(run).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(1);
   expect(s.state.phase).toBe('scheduled');

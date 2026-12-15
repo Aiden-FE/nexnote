@@ -161,7 +161,7 @@ export class AutoSyncScheduler {
       const retry = lock ? Date.now() - this.lockSince! < 30000 : failed === 'NETWORK';
       const delay = lock
         ? Math.min(250 * 2 ** (retries - 1), 2000)
-        : this.interval * Math.min(2 ** retries, 4);
+        : this.interval * Math.min(2 ** (retries - 1), 4);
       this.set({
         ...this.state,
         phase: retry ? 'backoff' : 'blocked',

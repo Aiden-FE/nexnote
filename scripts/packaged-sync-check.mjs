@@ -1,5 +1,6 @@
 // Run against an unpacked or installed test binary in an isolated profile.
 // Install playwright-core@1.56.1 in node_modules/.cache/nexnote-packaged-qa.
+import { createTestRemote } from './sync-check-transport.mjs';
 import { createRequire } from 'node:module';
 const { _electron } = createRequire(import.meta.url)(
   '../node_modules/.cache/nexnote-packaged-qa/node_modules/playwright-core',
@@ -23,7 +24,9 @@ const env = {
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: join(home, 'gitconfig'),
   GIT_TERMINAL_PROMPT: '0',
-  GIT_ALLOW_PROTOCOL: 'file',
+  GIT_ALLOW_PROTOCOL: 'file:http',
+  NO_PROXY: '127.0.0.1',
+  no_proxy: '127.0.0.1',
 };
 delete env.ELECTRON_RUN_AS_NODE;
 writeFileSync(
@@ -67,7 +70,7 @@ git(home, 'clone', bare, peer);
 let app, page, pid;
 const invoke = async (channel, payload) => {
   const result = await page.evaluate(([c, p]) => window.nexnote.invoke(c, p), [channel, payload]);
-  if (!result.ok) throw Error(channel + ' ' + result.code + ' ' + result.error);
+  if (!result.ok) throw Error(channel + ' ' + JSON.stringify(result.error));
   return result.data;
 };
 async function start() {
@@ -102,7 +105,9 @@ async function wait(predicate, timeout = 30000) {
   trace('timeout', { state: await status() });
   throw Error('condition timed out');
 }
+const remote = await createTestRemote(home, env);
 try {
+  for (const clone of [root, peer]) git(clone, 'remote', 'set-url', 'origin', remote.url);
   await start();
   await wait(async () => (await invoke('vault:getState')).mode === 'onboarding');
   await invoke('vault:open', { path: root });
@@ -133,11 +138,48 @@ try {
   const delay = initial.runtime.dueAt - Date.now();
   assert.ok(delay > 270000 && delay <= 300000);
   trace('switched', { state: initial, delay });
+  async function reconnect(target) {
+    const rejected = remote.rejected();
+    const before = git(bare, 'rev-parse', 'main');
+    remote.setOffline(true);
+    const content = readFileSync(join(target, 'note.md'), 'utf8') + 'outage ' + rejected + '\n';
+    await invoke('fs:writeTextFile', { path: 'note.md', content });
+    await wake();
+    await wait(async () => (await status()).runtime.phase === 'backoff');
+    const offline = await status();
+    assert.equal(offline.runtime.code, 'NETWORK');
+    assert.ok(remote.rejected() > rejected);
+    assert.equal(git(bare, 'rev-parse', 'main'), before);
+    trace('disconnected', { pid, before, state: offline, rejected: remote.rejected() });
+    const retryIn = offline.runtime.dueAt - Date.now();
+    assert.ok(retryIn > 270000 && retryIn <= 300000);
+    remote.setOffline(false);
+    await wait(
+      async () =>
+        (await status()).runtime.phase === 'scheduled' &&
+        git(bare, 'show', 'main:note.md') === content.trimEnd(),
+      365000,
+    );
+    assert.ok(Date.now() >= offline.runtime.dueAt);
+    const after = git(bare, 'rev-parse', 'main');
+    assert.equal(git(target, 'rev-parse', 'HEAD'), after);
+    assert.equal(git(bare, 'rev-list', '--count', before + '..' + after), '1');
+    trace('reconnected', {
+      pid,
+      before,
+      after,
+      content: sha(content),
+      state: await status(),
+      source: 'backoff-timer',
+    });
+  }
+  await reconnect(peer);
   const begin = Date.now();
   const long = process.argv.includes('--soak');
   const idleRound = (n) => n % 8 !== 0;
   let i = 0;
   do {
+    if (i && i % 32 === 0) await reconnect(peer);
     const stable = await status();
     const before = git(bare, 'rev-parse', 'main');
     const writer = Math.floor(i / 8) % 2 === 0 ? peer : root;
@@ -167,6 +209,9 @@ try {
       resources: process.getActiveResourcesInfo().length,
       uptime: process.uptime(),
     }));
+    const state = await status();
+    assert.equal(state.runtime.queueDepth, 0);
+    assert.equal(state.runtime.oldestWaitMs, 0);
     trace(idle ? 'idle' : 'timer-edit', {
       i,
       pid,
@@ -174,7 +219,7 @@ try {
       after,
       wait: Date.now() - start,
       stats,
-      state: await status(),
+      state,
       content: sha(note),
     });
     if (!idle) {
@@ -192,5 +237,6 @@ try {
   } while (long && Date.now() - begin < 86400000);
   trace('verified', { elapsed: Date.now() - begin, cycles: i });
 } finally {
+  remote.close();
   await app?.close().catch(() => {});
 }

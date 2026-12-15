@@ -1240,7 +1240,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
     useUiStore.getState().setSidebarWidth(SIDEBAR_MAX_WIDTH);
     const resized = await bridge.setWindowSize(960, 600);
     check('冒烟可调整主窗口到最小尺寸', resized.ok, resized.error);
-    await waitFor(() => (toolbarActions()?.clientWidth ?? 0) > 100, 5_000);
+    // A width from before the resize is not proof that ResizeObserver has run.
+    await waitFor(() => {
+      const row = toolbarActions();
+      return !!row && row.clientWidth > 0 && row.scrollWidth <= row.clientWidth + 1 &&
+        !!row.querySelector('[data-testid="toolbar-more"]');
+    }, 5_000);
     const actionsRow = toolbarActions();
     check(
       '窄窗下工具栏不横向裁切（单行保持）',
