@@ -7,6 +7,7 @@ import {
   mindmapStructureIdFromClass,
   type BinaryKind,
   type BinaryReadResult,
+  type MindmapStructureId,
 } from '@nexnote/shared';
 import type { VaultFsService } from '../fs/fs-service';
 import { formatForPath } from '../document/document-domain';
@@ -267,7 +268,7 @@ export class BinaryService {
       const rebuilt = await writeModelToXmind(
         model,
         path.basename(relPath, EXT_BY_KIND[kind]),
-        migratedStructure,
+        migratedStructure === 'up' || migratedStructure === 'x' ? undefined : migratedStructure,
       );
       // ADR-0015 Decision 4：恢复模型未涵盖的主题资源、外框/关联线等原始 archive entries。
       bytes = await preserveXmindReadonly(current, rebuilt);
