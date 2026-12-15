@@ -8,7 +8,7 @@ const root = process.argv[2];
 let events = [];
 const coordinator = new VaultCoordinator({
   observe({ root: _root, ownerToken: _token, ...event }) {
-    if (event.kind === 'auto-sync') events.push(event);
+    if (event.kind === 'auto-sync') events.push({ ...event, observedAt: Date.now() });
   },
 });
 const engine = new SyncEngine({ useSystemGit: true, coordinator });

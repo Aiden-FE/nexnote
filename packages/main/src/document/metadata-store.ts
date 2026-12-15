@@ -1,3 +1,4 @@
+import { visibleRead } from '../sync/file-visibility';
 import { WriteGate, fingerprint, digest, type Change } from '../sync/write-gate';
 import { VaultCoordinator } from '../sync/coordinator';
 import { promises as fsp } from 'node:fs';
@@ -40,7 +41,8 @@ export class MetadataStore {
 
   async read(documentPath: string): Promise<DocumentMetadata | null> {
     try {
-      const raw = await fsp.readFile(this.pathFor(documentPath), 'utf8');
+      const file = this.pathFor(documentPath);
+      const raw = await visibleRead(file, () => fsp.readFile(file, 'utf8'));
       const value: unknown = JSON.parse(raw);
       if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
       return value as DocumentMetadata;

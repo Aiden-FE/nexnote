@@ -1,3 +1,4 @@
+import { visibleRead } from '../sync/file-visibility';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -82,7 +83,7 @@ export class BinaryService {
     }
     const { abs } = await this.fs.resolve(relPath);
     try {
-      return await fsp.readFile(abs);
+      return await visibleRead(abs, () => fsp.readFile(abs));
     } catch (e) {
       if (saving && (e as NodeJS.ErrnoException).code === 'ENOENT')
         throw new BinaryServiceError(tCurrent('binary.error.CONFLICT'), 'BINARY_CONFLICT');

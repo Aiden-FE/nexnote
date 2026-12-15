@@ -37,11 +37,17 @@ it(
         return message;
       };
       const ready = receive();
+      let startAt = 0,
+        finishAt = 0;
       const engines = [a].map((root, device) => {
         const coordinator = new VaultCoordinator({
           observe({ root: _root, ownerToken: _token, ...event }) {
             if (event.kind !== 'auto-sync') return;
-            if (event.stage === 'start') starts[device]!++;
+            if (event.stage === 'start') {
+              starts[device]!++;
+              startAt = Date.now();
+            }
+            if (event.stage === 'finish') finishAt = Date.now();
             if (event.stage === 'finish' && event.code === 'OK') finishes[device]!++;
             record(event.stage, { ...event, device });
           },
@@ -73,11 +79,17 @@ it(
               engine.scheduler.trigger('timer');
               for (const source of order) engine.scheduler.trigger(source);
             }
+            let peerStart = 0,
+              peerEnd = 0;
             if (response) {
               const result = await response;
               expect(result).toMatchObject({ phase: 'scheduled', i });
               for (const event of result.events) {
-                if (event.stage === 'start') starts[1]!++;
+                if (event.stage === 'start') {
+                  starts[1]!++;
+                  peerStart = event.observedAt;
+                }
+                if (event.stage === 'finish') peerEnd = event.observedAt;
                 if (event.stage === 'finish' && event.code === 'OK') finishes[1]!++;
                 record(event.stage, { ...event, device: 1, pid: peer.pid });
               }
@@ -93,7 +105,22 @@ it(
               expect(finishes[d]).toBe(starts[d]);
               expect(snapshot(id + '-' + i, [a, b][d]!)).toEqual(before[d]);
             }
-            record('verified', { id, i, order, devices, pids, finishes: finishes.slice() });
+            if (response) {
+              expect(peerStart).toBeGreaterThan(0);
+              expect(Math.min(finishAt, peerEnd)).toBeGreaterThan(Math.max(startAt, peerStart));
+            }
+            record('verified', {
+              id,
+              i,
+              order,
+              devices,
+              pids,
+              startAt,
+              finishAt,
+              peerStart,
+              peerEnd,
+              finishes: finishes.slice(),
+            });
           }
         }
       } finally {

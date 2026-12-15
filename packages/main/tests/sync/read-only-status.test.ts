@@ -57,3 +57,23 @@ it('an external index lock defers automatic sync without creating an integration
     }
   });
 }, 30000);
+
+it('a debounced save cannot advance HEAD under another process index lock', async () => {
+  await scenario('debounce-lock', async ({ a, git, snapshot }) => {
+    const engine = new SyncEngine({ useSystemGit: true });
+    engine.setRoot(a);
+    const before = snapshot('baseline');
+    const bytes = Buffer.from('pending edit');
+    writeFileSync(join(a, 'doc.md'), bytes);
+    engine.registerWrites(a, [{ path: 'doc.md', sha256: digest(bytes) }]);
+    const lock = join(a, '.git/index.lock');
+    writeFileSync(lock, 'held');
+    const error = await engine.commitAuto().catch((e) => e);
+    expect(git(a, 'rev-parse', 'HEAD')).toBe(before.head);
+    expect(error).toMatchObject({ code: 'LOCK_BLOCKED' });
+    expect(readFileSync(lock, 'utf8')).toBe('held');
+    unlinkSync(lock);
+    await engine.commitAuto();
+    expect(git(a, 'show', 'HEAD:doc.md')).toBe('pending edit');
+  });
+});

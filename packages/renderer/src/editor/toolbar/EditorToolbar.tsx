@@ -183,13 +183,14 @@ export function EditorToolbar({
   useEffect(() => {
     const row = rowRef.current;
     if (!row) return;
-    if (typeof ResizeObserver === 'function') {
-      const observer = new ResizeObserver(() => recompute());
-      observer.observe(row);
-      return () => observer.disconnect();
-    }
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(recompute) : null;
+    observer?.observe(row);
+    // An occluded Electron window can defer the observer until its next paint.
     window.addEventListener('resize', recompute);
-    return () => window.removeEventListener('resize', recompute);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', recompute);
+    };
   }, [recompute]);
 
   // 打开菜单后聚焦指定菜单项（WAI-ARIA menu 行为）。

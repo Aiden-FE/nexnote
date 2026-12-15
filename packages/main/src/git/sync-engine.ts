@@ -1692,6 +1692,10 @@ export class SyncEngine {
 
   async sync(options: SyncOptions): Promise<SyncResult> {
     const root = this.requireRoot();
+    // An external writer can take index.lock between isolated commit and
+    // alignment. Recover only the recorded HEAD/tree/index before retrying.
+    if (this.coordinator.ledger.read(root).commit) await this.resumeCommit(root);
+    if (this.requireRoot() !== root) throw new TargetError('TARGET_DRIFT');
     const result = await this.coordinator.run(
       root,
       options.automatic ? 'auto-sync' : 'sync',
@@ -2306,6 +2310,8 @@ export class SyncEngine {
         consume();
         return;
       }
+      if (await this.hasGitDirEntry(root, 'index.lock'))
+        throw new GitServiceError('LOCK_BLOCKED', 'LOCK_BLOCKED');
       const tree = (await isolated.raw(['write-tree'])).trim();
       await beforeCommit?.(tree);
       tx.assertHeld();
@@ -2331,6 +2337,8 @@ export class SyncEngine {
       }
       tx.assertHeld();
       try {
+        if (await this.hasGitDirEntry(root, 'index.lock'))
+          throw new GitServiceError('LOCK_BLOCKED', 'LOCK_BLOCKED');
         await isolated.commit(message);
         if ((await git.raw(['rev-parse', 'HEAD^{tree}'])).trim() !== tree)
           throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
@@ -2372,7 +2380,10 @@ export class SyncEngine {
     // either win intact or observe index.lock, never be silently reset.
     const index = path.resolve(root, (await git.raw(['rev-parse', '--git-path', 'index'])).trim());
     const lock = index + '.lock';
-    const handle = await fsp.open(lock, 'wx', 0o600);
+    const handle = await fsp.open(lock, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'EEXIST') throw new GitServiceError('LOCK_BLOCKED', 'LOCK_BLOCKED');
+      throw error;
+    });
     let installed = false;
     try {
       if ((await git.raw(['ls-files', '--stage', '-z'])) !== indexBefore)

@@ -5,7 +5,14 @@ import { createRequire } from 'node:module';
 const { _electron } = createRequire(import.meta.url)(
   '../node_modules/.cache/nexnote-packaged-qa/node_modules/playwright-core',
 );
-import { mkdtempSync, realpathSync, writeFileSync, readFileSync, appendFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+  readFileSync,
+  appendFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -149,10 +156,54 @@ try {
   await invoke('vault:open', { path: root });
   trace('initial', { state: await status() });
   await invoke('fs:writeTextFile', { path: 'note.md', content: 'saved before crash\n' });
+  // Block the next save on its preflight inside the lease. No app-side
+  // test hook and no timer guesses: the first write has been acknowledged,
+  // while the second has not yet created its write intent.
+  const marker = join(home, 'held.json');
+  await app.evaluate(
+    (_, { root, marker }) => {
+      const fs = process.getBuiltinModule('fs');
+      const path = process.getBuiltinModule('path');
+      const original = fs.promises.lstat;
+      fs.promises.lstat = async function (file, ...args) {
+        if (file === path.join(root, '.git')) {
+          const dir = path.join(root, '.nexnote/sync-runtime');
+          const lease = JSON.parse(fs.readFileSync(path.join(dir, 'lease.json'), 'utf8'));
+          if (
+            lease.state === 'held' &&
+            lease.pid === process.pid &&
+            !fs.existsSync(path.join(dir, 'write.json'))
+          ) {
+            fs.writeFileSync(marker, JSON.stringify(lease));
+            return new Promise(() => {});
+          }
+        }
+        return original.call(this, file, ...args);
+      };
+    },
+    { root, marker },
+  );
+  const interrupted = invoke('fs:writeTextFile', {
+    path: 'note.md',
+    content: 'unacknowledged\n',
+  }).catch(() => undefined);
+  const deadline = Date.now() + 15000;
+  while (!existsSync(marker) && Date.now() < deadline) await sleep(25);
+  if (!existsSync(marker)) {
+    app.process().kill('SIGKILL');
+    throw Error('save did not reach lease preflight');
+  }
+  const held = JSON.parse(readFileSync(marker, 'utf8'));
   const closed = new Promise((r) => app.process().once('exit', r));
   process.kill(pid, 'SIGKILL');
   await closed;
+  await interrupted;
   const lease = JSON.parse(readFileSync(join(root, '.nexnote/sync-runtime/lease.json'), 'utf8'));
+  assert.equal(lease.state, 'held');
+  assert.equal(lease.pid, pid);
+  assert.equal(lease.ownerToken, held.ownerToken);
+  assert.equal(lease.processStartedAt, held.processStartedAt);
+  assert.equal(readFileSync(join(root, 'note.md'), 'utf8'), 'saved before crash\n');
   trace('terminated', { pid, state: lease.state, ownerMatches: lease.pid === pid });
   await start();
   await wait(async () => (await invoke('vault:getState')).vault?.root === root);

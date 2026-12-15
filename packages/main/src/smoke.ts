@@ -126,6 +126,8 @@ export class SmokeController {
         const { width, height } = payload as { width: number; height: number };
         const win = this.deps.windows.getMainWindow();
         if (!win) throw new Error('main window is not available');
+        win.show();
+        win.focus();
         win.setSize(Math.round(width), Math.round(height));
         return { ok: true };
       } catch (e) {

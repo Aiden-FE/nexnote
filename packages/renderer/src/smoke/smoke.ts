@@ -2589,12 +2589,8 @@ export async function runSmokeIfEnabled(): Promise<void> {
         requestAnimationFrame(ready);
       });
       let frames = 0;
-      let sampling = true;
-      const countFrame = () => {
-        frames += 1;
-        if (sampling) requestAnimationFrame(countFrame);
-      };
-      requestAnimationFrame(countFrame);
+      let longestFrame = 0;
+      let longestWheel = 0;
       const durationMs = 2_000;
       const startedAt = performance.now();
       let wheels = 0;
@@ -2605,6 +2601,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       while (performance.now() - startedAt < durationMs || (wheels < 50 && performance.now() - startedAt < 5000)) {
         wheels += 1;
         const pane = document.querySelector<HTMLElement>('.react-flow__pane') ?? graphSurface;
+        const tick = performance.now();
         pane.dispatchEvent(
           new WheelEvent('wheel', {
             bubbles: true,
@@ -2614,19 +2611,20 @@ export async function runSmokeIfEnabled(): Promise<void> {
             deltaY: wheels % 2 ? 90 : -90,
           }),
         );
-        await sleep(16);
+        longestWheel = Math.max(longestWheel, performance.now() - tick);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        frames++;
+        longestFrame = Math.max(longestFrame, performance.now() - tick);
         zoomed ||= !!viewport && viewport.style.transform !== originalTransform;
         const cache = viewport?.querySelector<HTMLCanvasElement>('canvas[data-graph-edges]');
         if (cache) cachedEdges = Math.max(cachedEdges, Number(cache.dataset.graphEdges));
       }
-      sampling = false;
-      await new Promise((resolve) => requestAnimationFrame(resolve));
       const sample = { frames, wheels };
       const fps = sample.frames * 1000 / (performance.now() - startedAt);
       check(
         '500 节点 / 2000 边连续交互 FPS ≥ 30',
         fps >= 30 && sample.wheels >= 50 && zoomed,
-        `fps=${fps.toFixed(1)} wheels=${sample.wheels} zoomed=${zoomed} cachedEdges=${cachedEdges}`,
+        `fps=${fps.toFixed(1)} wheels=${sample.wheels} zoomed=${zoomed} cachedEdges=${cachedEdges} maxWheelMs=${longestWheel.toFixed(1)} maxFrameMs=${longestFrame.toFixed(1)}`,
       );
       check(
         '缩放结束后恢复全部图谱矢量边',

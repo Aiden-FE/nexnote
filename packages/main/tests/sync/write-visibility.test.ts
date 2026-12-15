@@ -1,3 +1,7 @@
+import { beginInstall } from '../../src/sync/file-visibility';
+import { BinaryService } from '../../src/binary/binary-service';
+import { MetadataStore } from '../../src/document/metadata-store';
+import { metadataPathFor } from '../../src/document/document-domain';
 import { it, expect, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
@@ -44,5 +48,31 @@ it('does not expose the temporary name gap to a text reader or stat', async () =
       resume();
       hook.mockRestore();
     }
+  });
+});
+
+it('binary and sidecar reads wait for the replacement instead of reporting deletion', async () => {
+  await scenario('sidecar-visible', async ({ a }) => {
+    const file = join(a, 'test.xlsx');
+    const meta = metadataPathFor(a, 'doc.md');
+    await fs.mkdir(join(a, '.nexnote', 'metadata'), { recursive: true });
+    const binary = new BinaryService(new VaultFsService(() => a), () => a);
+    const store = new MetadataStore(a);
+    const done = [beginInstall(meta), beginInstall(file)];
+    const seen = Promise.allSettled([
+      store.read('doc.md'),
+      binary['readBytes']('test.xlsx', 'xlsx', true),
+    ]);
+    try {
+      await new Promise((r) => setTimeout(r, 80));
+      await fs.writeFile(meta, JSON.stringify({ format: 'markdown' }));
+      await fs.writeFile(file, 'abc');
+    } finally {
+      done.forEach((finish) => finish());
+    }
+    expect(await seen).toEqual([
+      { status: 'fulfilled', value: { format: 'markdown' } },
+      { status: 'fulfilled', value: Buffer.from('abc') },
+    ]);
   });
 });
