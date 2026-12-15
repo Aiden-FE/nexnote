@@ -393,7 +393,7 @@ export function EditorToolbar({
         ref={rowRef}
         data-testid="editor-toolbar-actions"
         onKeyDown={onToolbarKeyDown}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+        className="flex min-w-7 flex-1 items-center gap-1 overflow-hidden"
       >
         {visibleBeforeTail.map((entry, index) => trigger(entry, index))}
         {tail}

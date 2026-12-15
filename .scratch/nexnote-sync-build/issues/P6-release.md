@@ -40,3 +40,8 @@ Windows 11 x64，Node 22.20.0，Git 2.56.0.windows.2，seed 20261215。沿用 P5
 - 发布先保留同一批 preflight 文件，再通过 release-qa 保护环境读取不可变证据。提交的 tag 与渠道必须一致。beta 与 alpha 声明为预发布。对外上传前再次验证同一份原始记录、run ID、完整 commit、渠道和每个安装包 SHA-256。只提供总体通过的旧报告初次误放行，修复后 `pnpm exec vitest run packages/main/tests/release-policy.test.ts` 6/6。`node scripts/verify-release-config.mjs` 31/31。
 - `node --test scripts/sync-release-gate.test.mjs` 使用合成记录和占位安装包，审查后增加缺失证据、注入点缺失和篡改原始记录。缺项反例首次未被拒绝。生成器首次运行发现冒烟升级与矩阵升级共用标识，分开后 48/48。覆盖 3 渠道，缺失 E1、缺失一个平台、999 次混合、短于 24 小时、缺失 E8 子阶段、跳过、失败、替换文件、跨运行挪用或内容篡改均被拒绝。没有上传、签发或发布。
 - [用户升级与恢复指南](../../../docs/desktop-sync-recovery.md)包含故障隔离和停发步骤。完整成品验收、连续运行和风险版本处置演练仍须绑定实际候选包。
+
+### 2026-12-15 Windows 目录包实测
+
+- 下载并校验 dugite 3.2.3 清单指定 Git 2.53.0-4，SHA-256 `7b76bc5c32c0d7c5984efdc2a8a32697cf1e8a43bc55176fbf9869c0ee995130`。Electron 44.2.0 ABI 149。执行 `node scripts/run-builder.mjs --win --x64 --dir --publish never --config.electronDist=node_modules/electron/dist --config.directories.output=release/p6-local --config.win.signAndEditExecutable=false --config.npmRebuild false` 后使用 `node scripts/ci-smoke.mjs` 启动成品，临时 userData 和测试 vault。
+- 首轮 258/268，改用平台对应 Ctrl/Meta、保留更多菜单宽度、等待重命名写入完成，验证内部目录不可见。实际 Git 验证改为读取新 HEAD 的笔记并确认外部文件仍未提交。重建后 [268/268](../evidence/P6/windows-smoke.json)。此包是本地未签名目录包，包含 e2a82c8 后尚未提交的两处 UI 和冒烟调整。未执行安装器升级和 24 小时运行，不作为公开渠道绑定报告。已将 SQLite 切回 Node ABI 127。

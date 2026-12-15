@@ -2052,7 +2052,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
 
     // ── 6. ⌘K 命令面板：唤起 + 过滤 + 键盘执行 ────────────────
     window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', {
+        key: 'k',
+        [isMac ? 'metaKey' : 'ctrlKey']: true,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     check(
       '⌘K 唤起命令面板',
@@ -2133,7 +2138,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
     const settingsTabNow = useTabStore.getState().tabs.find((t) => t.kind === 'settings');
     if (settingsTabNow) useTabStore.getState().closeTab(settingsTabNow.id);
     window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', {
+        key: 'k',
+        [isMac ? 'metaKey' : 'ctrlKey']: true,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     const paletteInput = document.querySelector<HTMLInputElement>('[data-testid="palette-input"]');
     const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -2228,7 +2238,8 @@ export async function runSmokeIfEnabled(): Promise<void> {
     const rootEntries = await invoke('fs:listDir', { path: '' });
     check(
       'fs:listDir 经 IPC 返回知识库内容',
-      rootEntries.some((entry) => entry.path === '.nexnote'),
+      rootEntries.some((entry) => entry.path === '冒烟页面 A.md') &&
+        !rootEntries.some((entry) => ['.nexnote', '.git'].includes(entry.path)),
       rootEntries
         .slice(0, 5)
         .map((entry) => entry.path)
@@ -2439,6 +2450,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
         !treeRow('研究/外部笔记.md') &&
         renamedLinkSource.includes('[[改名后]]'),
       `linkSource=${renamedLinkSource.slice(-40)}`,
+    );
+    await waitFor(
+      () =>
+        !!document.querySelector('[data-testid="tab"][data-page-path="研究/改名后.md"]') &&
+        treeRow('研究/改名后.md')?.getAttribute('data-active') === 'true',
+      5000,
     );
     const renamedTab = document.querySelector(
       '[data-testid="tab"][data-page-path="研究/改名后.md"]',
@@ -2698,8 +2715,19 @@ export async function runSmokeIfEnabled(): Promise<void> {
     await invoke('fs:writeTextFile', { path: 'smoke-note.md', content: '冒烟笔记' });
     // 自动提交走 30s 防抖；这里用手动提交验证提交链路，随后时间线刷新。
     const manual = await invoke('git:commit', { message: 'smoke manual commit' });
-    check('手动提交成功（commitManual）', manual.status.changed === 0);
     const after = await invoke('git:getTimeline', {});
+    const committedNote = await invoke('git:previewRestore', {
+      path: 'smoke-note.md',
+      commit: after[0]!.hash,
+    });
+    const external = await invoke('git:getTimeline', { path: 'frontmatter标签.md' });
+    check(
+      '手动提交成功（commitManual）',
+      !manual.status.conflict &&
+        committedNote.target === '冒烟笔记' &&
+        external.length === 0 &&
+        (await invoke('fs:exists', { path: 'frontmatter标签.md' })),
+    );
     check('手动提交形成新 HEAD（kind=manual）', (after[0]?.kind ?? '') === 'manual');
     // 切换 dock 到 git 时间线
     useUiStore.getState().setActiveDockPanel('git-timeline');
