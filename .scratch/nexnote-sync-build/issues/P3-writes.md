@@ -1,7 +1,8 @@
 # 应用写盘与派生写入事务
 
 Stage: P3
-Status: blocked
+Status: in_progress
+Owner: Codex (2026-12-15)
 Blocked by: [GitAdapter、分支绑定与提交隔离](P2-git-adapter.md)
 
 ## 代码范围

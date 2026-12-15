@@ -812,6 +812,7 @@ export class GitService {
   async doctorFingerprint(root: string): Promise<{
     headOid: string | null;
     remoteOid: string | null;
+    targetDigest?: string;
     porcelain: string;
     files: Array<{ path: string; sha256: string | null }>;
   }> {
@@ -821,6 +822,15 @@ export class GitService {
       return { headOid: null, remoteOid: null, porcelain: '', files: [] };
     const headOid = (await git.revparse('HEAD').catch(() => '')).trim() || null;
     const remoteOid = (await git.revparse('@{u}').catch(() => '')).trim() || null;
+    const refs = await git.raw([
+      'for-each-ref',
+      '--format=%(refname) %(upstream) %(upstream:remotename) %(upstream:remoteref)',
+      'refs/heads',
+    ]);
+    const targetDigest = createHash('sha256')
+      .update(refs)
+      .update(JSON.stringify(await git.getRemotes(true)))
+      .digest('hex');
     const porcelain = await git.raw(['status', '--porcelain=v1']);
     const paths = porcelain
       .split(/\r?\n/)
@@ -836,7 +846,7 @@ export class GitService {
         }
       }),
     );
-    return { headOid, remoteOid, porcelain, files };
+    return { headOid, remoteOid, targetDigest, porcelain, files };
   }
 
   /** Doctor 只读获取 porcelain 冲突文件列表；不暴露 git 命令给 renderer。 */
@@ -1255,7 +1265,7 @@ export class GitService {
     for (const [file, expected] of batch) {
       const safe = await safeVaultPath(path.join(root, file));
       const bytes = await fsp.readFile(safe).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return null;
+        if (error.code === 'ENOENT' || (expected === null && error.code === 'EISDIR')) return null;
         throw error;
       });
       const actual = bytes === null ? null : createHash('sha256').update(bytes).digest('hex');
@@ -1264,6 +1274,7 @@ export class GitService {
   }
   private async commit(root: string, message: string): Promise<void> {
     const automatic = message.startsWith(AUTO_PREFIX);
+    const registeredOnly = automatic || message.startsWith(MANUAL_PREFIX);
     const pending = this.batches.get(root);
     const batch = new Map(pending);
     if (automatic && !batch.size) return;
@@ -1313,14 +1324,18 @@ export class GitService {
     // Only accept paths that currently resolve to a regular file on disk.
     const allowed: string[] = [];
     for (const file of leaves) {
-      if ((automatic && !batch.has(file)) || stagedBefore.has(file) || isVaultSyncGuardedPath(file))
+      if (
+        (registeredOnly && !batch.has(file)) ||
+        stagedBefore.has(file) ||
+        isVaultSyncGuardedPath(file)
+      )
         continue;
       const stat = await fsp.lstat(path.join(root, file)).catch(() => null);
       if (stat?.isFile()) allowed.push(file);
     }
     const removed = [...new Set(deletions)].filter(
       (file) =>
-        (!automatic || batch.has(file)) &&
+        (!registeredOnly || batch.has(file)) &&
         !conflictsWithStaged(file) &&
         !isVaultSyncGuardedPath(file),
     );
@@ -1344,6 +1359,7 @@ export class GitService {
 
     // Commit through an isolated index seeded from HEAD. This guarantees unrelated
     // user-staged content cannot leak into NexNote manual/automatic commits.
+    const indexBefore = await git.raw(['ls-files', '--stage', '-z']);
     const temp = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-git-index-'));
     try {
       const isolated = this.git(root, this.resolveRuntime(), {
@@ -1370,12 +1386,26 @@ export class GitService {
           'SYNC_GUARD_VIOLATION',
         );
       }
-      const committed = (await isolated.raw(['diff', '--cached', '--name-only', '-z']))
+      const committed = (
+        await isolated.raw(['diff', '--cached', '--no-renames', '--name-only', '-z'])
+      )
         .split('\0')
         .filter(Boolean);
       if (automatic && committed.some((file) => !batch.has(file)))
         throw new GitServiceError('UNREGISTERED_WRITE', 'UNREGISTERED_WRITE');
       await this.verifyBatch(root, batch);
+      for (const file of committed) {
+        const hash = batch.get(file);
+        if (!hash) continue;
+        const bytes = await fsp.readFile(await safeVaultPath(path.join(root, file)));
+        if (createHash('sha256').update(bytes).digest('hex') !== hash)
+          throw new GitServiceError('WRITE_DRIFT', 'WRITE_DRIFT');
+        const source = path.join(temp, 'content');
+        await fsp.writeFile(source, bytes);
+        const expected = (await git.raw(['hash-object', '--path=' + file, '--', source])).trim();
+        const actual = (await isolated.raw(['rev-parse', '--verify', ':' + file])).trim();
+        if (actual !== expected) throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
+      }
       const consume = () => {
         for (const [file, expected] of batch)
           if (pending?.get(file) === expected) pending.delete(file);
@@ -1384,9 +1414,37 @@ export class GitService {
         consume();
         return;
       }
+      const tree = (await isolated.raw(['write-tree'])).trim();
       await isolated.commit(message);
-      // Copy only committed entries from HEAD, never re-stage a newer edit from disk.
-      await this.stageLiteralPaths(git, ['reset', '-q', 'HEAD'], committed);
+      if ((await git.raw(['rev-parse', 'HEAD^{tree}'])).trim() !== tree)
+        throw new GitServiceError('BLOB_DRIFT', 'BLOB_DRIFT');
+      // Lock the real index before comparing. A concurrent git add must
+      // either win intact or observe index.lock, never be silently reset.
+      const index = path.resolve(
+        root,
+        (await git.raw(['rev-parse', '--git-path', 'index'])).trim(),
+      );
+      const lock = index + '.lock';
+      const handle = await fsp.open(lock, 'wx', 0o600);
+      let installed = false;
+      try {
+        if ((await git.raw(['ls-files', '--stage', '-z'])) !== indexBefore)
+          throw new GitServiceError('INDEX_DRIFT', 'INDEX_DRIFT');
+        const copy = path.join(temp, 'aligned');
+        await fsp.copyFile(index, copy).catch((e: NodeJS.ErrnoException) => {
+          if (e.code !== 'ENOENT') throw e;
+        });
+        const aligned = this.git(root, this.resolveRuntime(), { GIT_INDEX_FILE: copy });
+        await this.stageLiteralPaths(aligned, ['reset', '-q', 'HEAD'], committed);
+        await handle.writeFile(await fsp.readFile(copy));
+        await handle.sync();
+        await handle.close();
+        await fsp.rename(lock, index);
+        installed = true;
+      } finally {
+        await handle.close();
+        if (!installed) await fsp.rm(lock, { force: true });
+      }
       consume();
       this.lastCommitAt = Date.now();
       this.commitListener?.(root, committed);

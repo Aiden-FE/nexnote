@@ -40,6 +40,7 @@ export interface GitDoctorStatusSnapshot {
   /** Content-bound TOCTOU data; hashes never contain file contents or credentials. */
   headOid?: string | null;
   remoteOid?: string | null;
+  targetDigest?: string;
   porcelain?: string;
   files?: Array<{ path: string; sha256: string | null }>;
 }

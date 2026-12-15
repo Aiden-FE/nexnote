@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import type { DirEntry, FileInfo } from '@nexnote/shared';
@@ -37,7 +38,20 @@ export class VaultFsService {
     private readonly getVaultRoot: () => string | null,
     /** 应用写入登记：所有写盘落盘点登记，供 watch-service 判定事件 origin（防自写误判冲突）。 */
     private readonly appWrites: AppWriteTracker = new AppWriteTracker(),
+    private readonly registry?: {
+      registerWrites(root: string, writes: { path: string; sha256: string | null }[]): void;
+    },
   ) {}
+
+  private register(root: string, abs: string, bytes: Buffer | string | null) {
+    this.appWrites.record(abs);
+    this.registry?.registerWrites(root, [
+      {
+        path: path.relative(root, abs).split(path.sep).join('/'),
+        sha256: bytes === null ? null : createHash('sha256').update(bytes).digest('hex'),
+      },
+    ]);
+  }
 
   /** 该绝对路径是否在 TTL 内由应用自身写入（watcher 事件 origin 判定）。 */
   isRecentAppWrite(absPath: string): boolean {
@@ -81,7 +95,10 @@ export class VaultFsService {
     const targetReal = await realpathOrNull(abs);
     const probe = targetReal ?? (await realpathOrNull(path.dirname(abs)));
     if (probe && !probe.startsWith(`${rootReal}${path.sep}`) && probe !== rootReal) {
-      throw new FsError(tCurrent('fs.error.OUTSIDE_VAULT_AFTER_RESOLUTION', { path: normalized }), 'OUTSIDE_VAULT');
+      throw new FsError(
+        tCurrent('fs.error.OUTSIDE_VAULT_AFTER_RESOLUTION', { path: normalized }),
+        'OUTSIDE_VAULT',
+      );
     }
     return { root, abs };
   }
@@ -117,13 +134,13 @@ export class VaultFsService {
     content: string,
     createParentDirs = true,
   ): Promise<FileInfo> {
-    const { abs } = await this.resolve(relPath);
+    const { root, abs } = await this.resolve(relPath);
     const dir = path.dirname(abs);
     if (createParentDirs) await fsp.mkdir(dir, { recursive: true });
     const tmp = `${abs}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     await fsp.writeFile(tmp, content, 'utf8');
     await fsp.rename(tmp, abs);
-    this.appWrites.record(abs);
+    this.register(root, abs, content);
     const st = await fsp.stat(abs);
     return toFileInfo(relPath, st);
   }
@@ -138,7 +155,7 @@ export class VaultFsService {
     content: string,
     createParentDirs = true,
   ): Promise<FileInfo> {
-    const { abs } = await this.resolve(relPath);
+    const { root, abs } = await this.resolve(relPath);
     const dir = path.dirname(abs);
     if (createParentDirs) await fsp.mkdir(dir, { recursive: true });
     try {
@@ -149,7 +166,7 @@ export class VaultFsService {
         'APPEND_FAILED',
       );
     }
-    this.appWrites.record(abs);
+    this.register(root, abs, await fsp.readFile(abs));
     const st = await fsp.stat(abs);
     return toFileInfo(relPath, st);
   }
@@ -159,7 +176,7 @@ export class VaultFsService {
     content: string,
     createParentDirs = true,
   ): Promise<{ file: FileInfo | null; created: boolean }> {
-    const { abs } = await this.resolve(relPath);
+    const { root, abs } = await this.resolve(relPath);
     const dir = path.dirname(abs);
     if (createParentDirs) await fsp.mkdir(dir, { recursive: true });
     let handle;
@@ -178,7 +195,7 @@ export class VaultFsService {
     } finally {
       await handle.close();
     }
-    this.appWrites.record(abs);
+    this.register(root, abs, content);
     return { file: await this.stat(relPath), created: true };
   }
 
@@ -199,7 +216,7 @@ export class VaultFsService {
     const stemBase = path.basename(relPath, ext);
 
     const tryWrite = async (target: string): Promise<string> => {
-      const { abs } = await this.resolve(target);
+      const { root, abs } = await this.resolve(target);
       await fsp.mkdir(path.dirname(abs), { recursive: opts.createParentDirs !== false });
       try {
         const handle = await fsp.open(abs, 'wx', 0o666);
@@ -208,7 +225,7 @@ export class VaultFsService {
         } finally {
           await handle.close();
         }
-        this.appWrites.record(abs);
+        this.register(root, abs, data);
         return target;
       } catch (e) {
         if ((e as { code?: string }).code === 'EEXIST') return '';
@@ -220,7 +237,7 @@ export class VaultFsService {
     };
 
     if (opts.overwrite) {
-      const { abs } = await this.resolve(relPath);
+      const { root, abs } = await this.resolve(relPath);
       await fsp.mkdir(path.dirname(abs), { recursive: opts.createParentDirs !== false });
       const tmp = `${abs}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       await fsp.writeFile(tmp, data);
@@ -237,7 +254,7 @@ export class VaultFsService {
           'IMPORT_FAILED',
         );
       }
-      this.appWrites.record(abs);
+      this.register(root, abs, data);
       return relPath;
     }
 
@@ -245,7 +262,10 @@ export class VaultFsService {
     let target = relPath;
     if (await this.exists(target)) {
       if (!opts.createParentDirs)
-        throw new FsError(tCurrent(' docx.error.TARGET_EXISTS', { path: relPath }), 'TARGET_EXISTS');
+        throw new FsError(
+          tCurrent(' docx.error.TARGET_EXISTS', { path: relPath }),
+          'TARGET_EXISTS',
+        );
       // 碰撞去抖：`name.ext`、`name 2.ext`、`name 3.ext`…
       let seq = 2;
       for (;;) {
@@ -262,7 +282,10 @@ export class VaultFsService {
       const ok = await tryWrite(candidate);
       if (ok) return ok;
     }
-    throw new FsError(tCurrent('fs.error.noUniqueFilename', { name: path.basename(relPath) }), 'IMPORT_FAILED');
+    throw new FsError(
+      tCurrent('fs.error.noUniqueFilename', { name: path.basename(relPath) }),
+      'IMPORT_FAILED',
+    );
   }
 
   async listDir(relPath: string): Promise<DirEntry[]> {

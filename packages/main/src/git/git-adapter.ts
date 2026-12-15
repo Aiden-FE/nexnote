@@ -23,6 +23,7 @@ function single(value: string) {
 }
 
 export class GitAdapter {
+  private readonly endpoints = new WeakMap<SyncTarget, string>();
   constructor(
     private readonly git: SimpleGit,
     private readonly tx: Transaction,
@@ -60,13 +61,21 @@ export class GitAdapter {
     const fetch = single(await this.raw('remote', 'get-url', '--all', remote));
     const push = single(await this.raw('remote', 'get-url', '--push', '--all', remote));
     if (fetch !== push) throw new TargetError('AMBIGUOUS_UPSTREAM');
-    return {
+    const target = {
       local,
       remote,
       destination,
       tracking,
       endpointHash: createHash('sha256').update(fetch).digest('hex'),
     };
+    this.endpoints.set(target, fetch);
+    return target;
+  }
+
+  private endpoint(target: SyncTarget) {
+    const url = this.endpoints.get(target);
+    if (!url || url.startsWith('-')) throw new TargetError('INVALID_REMOTE');
+    return url;
   }
 
   private async check(target: SyncTarget) {
@@ -80,7 +89,7 @@ export class GitAdapter {
       'fetch',
       '--no-tags',
       '--no-recurse-submodules',
-      target.remote,
+      this.endpoint(target),
       target.destination + ':' + target.tracking,
     );
     await this.check(target);
@@ -117,20 +126,18 @@ export class GitAdapter {
       'push',
       '--no-follow-tags',
       '--recurse-submodules=no',
-      target.remote,
+      this.endpoint(target),
       head + ':' + target.destination,
     );
     await this.check(target);
-    if (
-      (await this.remoteOid(target)) !== head ||
-      (await this.raw('rev-parse', target.tracking)) !== head
-    )
-      throw new TargetError('PUSH_UNVERIFIED');
+    if ((await this.remoteOid(target)) !== head) throw new TargetError('PUSH_UNVERIFIED');
+    if ((await this.raw('rev-parse', target.tracking)) !== head)
+      await this.raw('update-ref', target.tracking, head, upstream);
   }
 
   private async remoteOid(target: SyncTarget) {
     const [oid, ref] = single(
-      await this.raw('ls-remote', '--refs', target.remote, target.destination),
+      await this.raw('ls-remote', '--refs', this.endpoint(target), target.destination),
     ).split('\t');
     if (ref !== target.destination) throw new TargetError('TARGET_DRIFT');
     return oid;

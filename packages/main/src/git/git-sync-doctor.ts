@@ -163,6 +163,7 @@ function fingerprintFromSnapshot(snapshot: GitDoctorStatusSnapshot): DoctorFinge
     ? {
         headOid: snapshot.headOid,
         remoteOid: snapshot.remoteOid,
+        targetDigest: snapshot.targetDigest,
         porcelain: snapshot.porcelain,
         files: snapshot.files,
       }
@@ -587,6 +588,7 @@ export class GitSyncDoctor {
         fingerprint !== undefined &&
         entry.fingerprint.headOid === fingerprint.headOid &&
         entry.fingerprint.remoteOid === fingerprint.remoteOid &&
+        entry.fingerprint.targetDigest === fingerprint.targetDigest &&
         entry.fingerprint.porcelain === fingerprint.porcelain &&
         sameFiles(entry.fingerprint.files, fingerprint.files);
       // DEV-082/083: a rebase that ended on its own between prepare and execute

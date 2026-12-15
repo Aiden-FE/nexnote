@@ -321,6 +321,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await fsp.writeFile(path.join(root, 'notes', '.DS_Store'), 'metadata');
     await fsp.writeFile(path.join(root, isWindows ? 'evil.md' : ':evil.md'), 'literal');
 
+    await registerEdit(path.join(root, isWindows ? 'evil.md' : ':evil.md'));
     await service.commitManual('literal paths');
 
     const git = simpleGit({ baseDir: root, binary: gitBinary() });
@@ -379,6 +380,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await fsp.mkdir(path.join(root, 'notes'));
     await fsp.writeFile(path.join(root, 'notes', '.DS_Store'), 'metadata');
 
+    service.registerWrites(root, [{ path: 'notes', sha256: null }]);
     await service.commitManual('file became directory');
 
     const head = (await git.raw(['ls-tree', '-r', '--name-only', 'HEAD'])).split('\n');
@@ -401,6 +403,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await fsp.writeFile(path.join(root, 'bundle', '.DS_Store'), 'metadata');
     await git.raw(['add', '-f', '--', 'bundle/.DS_Store']);
 
+    await registerEdit(path.join(root, 'bundle/note.md'));
     await service.commitManual('leaf staging');
 
     const head = (await git.raw(['ls-tree', '-r', '--name-only', 'HEAD'])).split('\n');
@@ -542,6 +545,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await fsp.mkdir(path.join(root, '.nexnote', 'index'), { recursive: true });
     await fsp.writeFile(path.join(root, '.nexnote', 'index', 'index.db'), 'db');
 
+    await registerEdit(path.join(root, 'page.md'));
     await service.commitManual('guarded commit');
 
     const git = simpleGit({ baseDir: root, binary: gitBinary() });
@@ -556,6 +560,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
   it('无用户规则时普通数据库正常提交', async () => {
     await service.initialize(root);
     await fsp.writeFile(path.join(root, 'user.db'), 'database-bytes');
+    await registerEdit(path.join(root, 'user.db'));
     await service.commitManual('user db');
 
     const git = simpleGit({ baseDir: root, binary: gitBinary() });
@@ -955,6 +960,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await service.initialize(root);
     const file = path.join(root, 'manual.md');
     await fsp.writeFile(file, 'manual content');
+    await registerEdit(file);
     const result = await service.commitManual('首次手写提交');
     expect(result.status.repository).toBe(true);
     const log = await service.timeline();
@@ -975,6 +981,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     expect(events.length).toBe(2);
 
     await fsp.writeFile(path.join(root, 'events.md'), 'v2');
+    await registerEdit(path.join(root, 'events.md'));
     await service.commitManual('手动保存');
     expect(events.length).toBe(3);
 
@@ -1090,6 +1097,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
         path.join(root, 'shared.md'),
         'hello from local\nadd a new line\nlocal ack\n',
       );
+      await registerEdit(path.join(root, 'shared.md'));
       await service.commitManual('本地回写');
       const beforePushEvents = events.length;
       const pushed = await service.push();
@@ -1145,7 +1153,10 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
 
       await expect(service.pull()).rejects.toMatchObject({ code: 'DIVERGED' });
       expect((await service.status()).conflict).toBe(false);
-      await expect(simpleGit(root).raw(['merge', '--no-edit', '@{u}'])).rejects.toThrow();
+      expect(() =>
+        execFileSync(gitBinary(), ['merge', '--no-edit', '@{u}'], { cwd: root, stdio: 'ignore' }),
+      ).toThrow();
+      expect((await service.status()).conflict).toBe(true);
       const beforeAuto = (await service.timeline()).length;
       await service.commitAuto('不得提交未解决冲突');
       const afterAuto = await service.timeline();
@@ -1183,7 +1194,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
 // 包括自动同步触发的那一次——修复前 setInterval 内部传 onProgress: undefined，
 // 导致 UI 完全静默收不到阶段/终态文案，spinner 也没法收尾。
 describe.runIf(runIfGit())('DEV-076 GitService syncProgressListener 全局可达', () => {
-  it('sync() 的 error 路径会发 fetching 起头 + 终态给 onSyncProgress listener', async () => {
+  it('未绑定目标时直接报告 error，不发虚假的 fetching 事件', async () => {
     await service.initialize(root);
     const events: Array<{ phase: string; message?: string }> = [];
     service.onSyncProgress((event) => events.push(event));
@@ -1195,7 +1206,7 @@ describe.runIf(runIfGit())('DEV-076 GitService syncProgressListener 全局可达
       service.onSyncProgress(null);
     }
     expect(events.length).toBeGreaterThan(0);
-    expect(events[0]!.phase).toBe('fetching');
+    expect(events[0]!.phase).toBe('error');
     expect(events.some((e) => e.phase === 'done' || e.phase === 'error')).toBe(true);
   });
 
@@ -1275,7 +1286,7 @@ describe.runIf(runIfGit())('DEV-088 sync() dirty 工作树守卫与 .gitignore �
 
     await service.ensureSyncGuard(root);
     await expect(service.sync({ strategy: 'rebase' })).rejects.toMatchObject({
-      code: 'NO_REMOTE',
+      code: 'WORKTREE_DIRTY',
     });
 
     const result = await fsp.readFile(path.join(root, '.gitignore'), 'utf8');

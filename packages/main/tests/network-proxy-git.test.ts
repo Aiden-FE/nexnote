@@ -1,3 +1,4 @@
+import { createHash as hashBytes } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -228,6 +229,9 @@ describe('Git proxy request path', () => {
       ).toBe('remote v2');
 
       writeFileSync(path.join(working, 'local.md'), 'local push');
+      service.registerWrites(working, [
+        { path: 'local.md', sha256: hashBytes('sha256').update('local push').digest('hex') },
+      ]);
       await service.commitManual('local change');
       await service.push();
       expect(git(['--git-dir', bare, 'show', 'main:local.md'])).toBe('local push');

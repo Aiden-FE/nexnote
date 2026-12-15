@@ -167,13 +167,13 @@ async function bootstrap(): Promise<void> {
     },
     onError: (e) => log('watch error:', e),
   });
-  const fs = new VaultFsService(() => vaultSession.getCurrent()?.root ?? null, appWrites);
   const git = new GitService({
     coordinator: vaultSession.coordinator,
     useSystemGit: appStore.getUseSystemGit(),
     allowSystemGitFallback: !app.isPackaged,
     defaultDebounceMs: appStore.getAutoCommitDebounceMs(),
   });
+  const fs = new VaultFsService(() => vaultSession.getCurrent()?.root ?? null, appWrites, git);
   const confidence = new ConfidenceService(
     index,
     git,
