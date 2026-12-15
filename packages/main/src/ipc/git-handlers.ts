@@ -24,6 +24,19 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     return ok(await services.git.status());
   });
 
+  registrar.register('git:doctor:diagnostics', async (_, services) => {
+    const root = services.vaultSession.getCurrent()?.root;
+    if (!root || !services.diagnostics) throw Error('DIAGNOSTICS_UNAVAILABLE');
+    return ok(services.diagnostics.preview(root));
+  });
+  registrar.register('git:doctor:previewExplanation', async (_, services) => {
+    requireDoctor(services);
+    return ok(await services.gitDoctor.previewExplanation());
+  });
+  registrar.register('git:doctor:confirmExplanation', async ({ ticket }, services) => {
+    requireDoctor(services);
+    return ok(await services.gitDoctor.confirmExplanation(ticket));
+  });
   registrar.register('git:doctor:diagnose', async (_payload, services) => {
     requireDoctor(services);
     return ok(await services.gitDoctor!.diagnose());

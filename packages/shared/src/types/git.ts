@@ -68,6 +68,9 @@ export interface GitDoctorRepairExecuteResult {
     aheadCount: number;
     exported: number;
     replayed: number;
+    preservedHead: string;
+    recoveryRef: string;
+    replayStatus: 'not-needed' | 'completed' | 'blocked';
     failed: string[];
     recoveryDir: string;
   };

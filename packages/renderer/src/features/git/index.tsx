@@ -474,7 +474,9 @@ function GitTimeline() {
         </button>
       </div>
       <details className="rounded border p-2">
-        <summary className="cursor-pointer text-xs font-medium">{tr('git.timeline.remoteSettings')}</summary>
+        <summary className="cursor-pointer text-xs font-medium">
+          {tr('git.timeline.remoteSettings')}
+        </summary>
         <div className="mt-2 space-y-2">
           <div className="flex gap-1">
             <input
@@ -498,9 +500,7 @@ function GitTimeline() {
               {tr('git.timeline.addOrUpdate')}
             </button>
           </div>
-          <p className="text-[10px] text-muted-foreground">
-            {tr('git.timeline.remotePreflight')}
-          </p>
+          <p className="text-[10px] text-muted-foreground">{tr('git.timeline.remotePreflight')}</p>
           {remotes.map((remote) => (
             <button
               type="button"
@@ -511,7 +511,8 @@ function GitTimeline() {
               }}
               className="block text-left text-xs underline"
             >
-              {remote.name}: {remote.pushUrl || remote.fetchUrl}{tr('git.timeline.editRemote')}
+              {remote.name}: {remote.pushUrl || remote.fetchUrl}
+              {tr('git.timeline.editRemote')}
             </button>
           ))}
           <label className="flex items-center gap-2 text-xs">
@@ -664,6 +665,17 @@ function DoctorDialog({
   onDismiss(): void;
 }) {
   const tr = useI18n();
+  const [preview, setPreview] = useState<{ ticket?: string; content: string } | null>(null);
+  const [response, setResponse] = useState('');
+  const failed = (e: unknown) => setResponse(e instanceof Error ? e.message : String(e));
+  const download = (json: string) => {
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    link.download = 'nexnote-diagnostics.json';
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const canRepair = diagnosis.plan.action !== null;
   const isRebaseRepair =
     diagnosis.plan.action === 'preserve-local-and-abort' ||
@@ -675,12 +687,63 @@ function DoctorDialog({
     <div
       role="dialog"
       aria-label={tr('git.doctor.title')}
-      className="fixed bottom-10 left-4 z-20 w-80 rounded border bg-card p-3 shadow"
+      className="fixed bottom-10 left-4 z-20 max-h-[80vh] w-80 overflow-auto rounded border bg-card p-3 shadow"
     >
-      <p className="font-medium">
-        {tr('git.doctor.heading', { message: issueText })}
-      </p>
+      <p className="font-medium">{tr('git.doctor.heading', { message: issueText })}</p>
       <p className="mt-1 text-xs">{diagnosis.explanation}</p>
+      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+        <button
+          type="button"
+          className="underline"
+          onClick={() =>
+            void invoke('git:doctor:diagnostics')
+              .then((content) => setPreview({ content }))
+              .catch(failed)
+          }
+        >
+          {tr('git.doctor.previewDiagnostics')}
+        </button>
+        <button
+          type="button"
+          className="underline"
+          onClick={() =>
+            void invoke('git:doctor:previewExplanation').then(setPreview).catch(failed)
+          }
+        >
+          {tr('git.doctor.previewAI')}
+        </button>
+        {preview && (
+          <>
+            <pre className="max-h-40 w-full overflow-auto whitespace-pre-wrap break-all rounded border p-2">
+              {preview.content}
+            </pre>
+            {preview.ticket ? (
+              <button
+                type="button"
+                className="rounded bg-primary p-2 text-primary-foreground"
+                onClick={() => {
+                  const ticket = preview.ticket!;
+                  setPreview(null);
+                  void invoke('git:doctor:confirmExplanation', { ticket })
+                    .then((result) => setResponse(result.text))
+                    .catch(failed);
+                }}
+              >
+                {tr('git.doctor.confirmAI')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="rounded border p-2"
+                onClick={() => download(preview.content)}
+              >
+                {tr('git.doctor.exportDiagnostics')}
+              </button>
+            )}
+          </>
+        )}
+        {response && <p role="status">{response}</p>}
+      </div>
       {diagnosis.conflictFiles.length > 0 && (
         <p className="mt-1 text-[10px]">
           {tr('git.doctor.conflictFiles', {

@@ -28,9 +28,11 @@ registerHooks({
 const { VaultCoordinator } = await import('../../src/sync/coordinator.ts');
 const { WriteGate } = await import('../../src/sync/write-gate.ts');
 const root = process.argv[2];
-if (process.argv[3] === 'push') {
+if (['push', 'migrate'].includes(process.argv[3])) {
   const { SyncEngine } = await import('../../src/git/sync-engine.ts');
   const { GitAdapter } = await import('../../src/git/git-adapter.ts');
+  if (process.argv[3] === 'migrate')
+    GitAdapter.prototype.fastForward = async () => process.exit(77);
   const push = GitAdapter.prototype.push;
   GitAdapter.prototype.push = async function (...args) {
     await push.apply(this, args);

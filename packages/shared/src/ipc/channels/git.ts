@@ -68,6 +68,9 @@ export const GIT_CHANNELS = [
   'git:getAutoCommitDebounce',
   'git:setAutoCommitDebounce',
   'git:doctor:diagnose',
+  'git:doctor:diagnostics',
+  'git:doctor:previewExplanation',
+  'git:doctor:confirmExplanation',
   'git:doctor:repairPrepare',
   'git:doctor:repairExecute',
   'git:doctor:dismiss',
@@ -108,6 +111,15 @@ export interface GitChannelMap {
   'git:setAutoCommitDebounce': {
     request: { milliseconds: number };
     response: Result<{ milliseconds: number }>;
+  };
+  'git:doctor:diagnostics': { request: void; response: Result<string> };
+  'git:doctor:previewExplanation': {
+    request: void;
+    response: Result<{ ticket: string; content: string }>;
+  };
+  'git:doctor:confirmExplanation': {
+    request: { ticket: string };
+    response: Result<{ text: string; source: 'ai' | 'rules' }>;
   };
   'git:doctor:diagnose': { request: void; response: Result<GitDoctorDiagnosis> };
   'git:doctor:repairPrepare': {

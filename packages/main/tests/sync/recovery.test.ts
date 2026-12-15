@@ -1,0 +1,50 @@
+import { it, expect } from 'vitest';
+import { join } from 'node:path';
+import { writeFileSync, readFileSync } from 'node:fs';
+import { SyncEngine } from '../../src/git/sync-engine';
+import { scenario, digest } from './git-lab';
+
+it.each(['merge', 'rebase'])(
+  'E6: preserves exact original head, index and user conflict bytes before %s abort',
+  async (mode) => {
+    await scenario('preserve-' + mode, async ({ a, b, git, record }) => {
+      for (const root of [a, b]) {
+        writeFileSync(join(root, 'doc.md'), root === a ? 'local' : 'remote');
+        git(root, 'commit', '-am', 'edit');
+      }
+      const local = git(a, 'rev-parse', 'HEAD');
+      git(b, 'push');
+      git(a, 'fetch');
+      expect(() => git(a, mode, '@{u}')).toThrow();
+      const bytes = Buffer.from([1, 255, 0, 2]);
+      writeFileSync(join(a, 'doc.md'), bytes);
+      const index = readFileSync(join(a, '.git/index'));
+      const engine = new SyncEngine({ useSystemGit: true });
+      engine.setRoot(a);
+      const result = await engine.preserveLocalAndAbortRebaseOrMerge();
+      expect(result).toMatchObject({
+        preservedHead: local,
+        replayed: 0,
+        replayStatus: 'not-needed',
+      });
+      expect(git(a, 'rev-parse', result.recoveryRef)).toBe(local);
+      expect(git(a, 'rev-parse', 'HEAD')).toBe(local);
+      const dir = join(a, result.recoveryDir);
+      const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+      expect(manifest.indexHash).toBe(digest(index));
+      expect(readFileSync(join(dir, 'index'))).toEqual(index);
+      const file = manifest.worktree.find((e: { path: string }) => e.path === 'doc.md');
+      expect(readFileSync(join(dir, file.copy))).toEqual(bytes);
+      expect(readFileSync(join(a, 'doc.md'), 'utf8')).toBe('local');
+      expect(git(a, 'ls-files', '-u')).toBe('');
+      git(a, 'bundle', 'verify', join(dir, 'history.bundle'));
+      record('verified', {
+        head: local,
+        ref: result.recoveryRef,
+        replayed: result.replayed,
+        hash: file.sha256,
+      });
+    });
+  },
+  30000,
+);

@@ -484,13 +484,13 @@ export class GitSyncDoctor {
     }
     const { action, plan } = planFor(classified.category, snapshot, conflictFiles);
     const base = ruleExplanation(classified, snapshot);
-    const ai = await this.explain(base, classified);
+
     return {
       issue: classified,
       plan: { action, ...plan },
       conflictFiles,
-      explanation: ai.text,
-      explanationSource: ai.source,
+      explanation: base,
+      explanationSource: 'rules',
       status: snapshot,
     };
   }
@@ -668,6 +668,9 @@ export class GitSyncDoctor {
           aheadCount: result.aheadCount,
           exported: result.exported,
           replayed: result.replayed,
+          preservedHead: result.preservedHead,
+          recoveryRef: result.recoveryRef,
+          replayStatus: result.replayStatus,
           failed: result.failed,
           recoveryDir: result.recoveryDir,
         };
@@ -739,24 +742,56 @@ export class GitSyncDoctor {
     }
   }
 
-  /** AI 解释（脱敏输入，纯文本输出；失败/未配置 → 规则降级）。 */
-  private async explain(
-    base: string,
-    issue: GitSyncIssue,
-  ): Promise<{ text: string; source: 'ai' | 'rules' }> {
+  private explanation?: {
+    root: string | null;
+    content: string;
+    ticket: string;
+    expires: number;
+    base: string;
+  };
+
+  async previewExplanation() {
+    const root = this.deps.getRoot();
+    const diagnosis = await this.diagnose();
+    if (!root || this.deps.getRoot() !== root) throw Error('STALE_VAULT');
+    const { issue, status } = diagnosis;
+    const content =
+      '请用简体中文解释此 Git 同步状态及安全下一步。只输出简短说明，不输出命令或索要凭据。\\n' +
+      JSON.stringify({
+        category: issue.category,
+        code: issue.code,
+        ahead: status.ahead,
+        behind: status.behind,
+        changed: status.changed,
+        conflict: status.conflict,
+      });
+    const ticket = randomUUID();
+    this.explanation = {
+      root,
+      content,
+      ticket,
+      expires: this.now() + this.ttlMs,
+      base: diagnosis.explanation,
+    };
+    return { ticket, content };
+  }
+
+  async confirmExplanation(ticket: string): Promise<{ text: string; source: 'ai' | 'rules' }> {
+    const preview = this.explanation;
+    this.explanation = undefined;
+    if (
+      !preview ||
+      ticket !== preview.ticket ||
+      preview.root !== this.deps.getRoot() ||
+      preview.expires <= this.now()
+    )
+      throw Error('EXPLANATION_EXPIRED');
+    const { base, content } = preview;
     if (!this.deps.ai) return { text: base, source: 'rules' };
     try {
       const result = await this.deps.ai.chatCompletion({
         feature: 'chat',
-        messages: [
-          {
-            role: 'user',
-            content:
-              `你是笔记应用的同步助手。用一两句简体中文向用户解释下面这个 Git 同步问题的影响，` +
-              `并给出安全的下一步建议。只输出解释文字；不要输出任何命令、代码或 JSON；` +
-              `不要请求或猜测任何凭据。问题：${issue.category}（${issue.code}）；状态：${base}`,
-          },
-        ],
+        messages: [{ role: 'user', content }],
       });
       const text = result.content.trim();
       // 防御：若模型仍返回了命令样式文本，丢弃并降级为规则文案。

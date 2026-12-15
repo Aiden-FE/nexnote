@@ -137,6 +137,9 @@ export class VaultCoordinator {
   private async transaction<T>(op: Operation, work: (tx: Transaction) => Promise<T>) {
     let lease;
     try {
+      const migration =
+        op.kind === 'resume-migration' ? this.ledger.read(op.root).migration : undefined;
+      if (op.kind === 'resume-migration' && !migration) throw new LeaseError('INVALID_MIGRATION');
       const recoveringPush = op.kind === 'resume-push';
       const push = recoveringPush ? this.ledger.read(op.root).push : undefined;
       if (recoveringPush && !push?.owner) throw new LeaseError('UNVERIFIED_PUSH');
@@ -144,8 +147,8 @@ export class VaultCoordinator {
       const plan = replay ? this.ledger.read(op.root).plan : undefined;
       if (replay && !plan) throw new LeaseError('UNTRUSTED_JOURNAL');
       lease = acquireLease(op.root, {
-        recovery: op.kind === 'recovery' || replay || recoveringPush,
-        expectedOwner: plan?.owner ?? push?.owner,
+        recovery: op.kind === 'recovery' || replay || recoveringPush || !!migration,
+        expectedOwner: plan?.owner ?? push?.owner ?? migration?.owner,
       });
     } catch (error) {
       this.observe({
@@ -176,6 +179,8 @@ export class VaultCoordinator {
           existsSync(join(op.root, '.nexnote/sync-runtime/write.json'))
         )
           throw new LeaseError('WRITE_RECOVERY_REQUIRED');
+        if (op.kind !== 'resume-migration' && this.ledger.read(op.root).migration)
+          throw new LeaseError('MIGRATION_RECOVERY_REQUIRED');
         const value = await work({ ...owned, assertHeld });
         assertHeld();
         success = true;
@@ -189,7 +194,8 @@ export class VaultCoordinator {
       lease.release(
         !timedOut &&
           recorded &&
-          (!['recovery', 'resume-write', 'resume-push'].includes(op.kind) || success),
+          (!['recovery', 'resume-write', 'resume-push', 'resume-migration'].includes(op.kind) ||
+            success),
         () => {
           if (
             this.ledger.read(op.root).plan?.owner === lease.ownerToken &&

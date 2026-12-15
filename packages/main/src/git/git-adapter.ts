@@ -100,9 +100,11 @@ export class GitAdapter {
     return { head, upstream, ahead, behind };
   }
 
-  async fastForward(target: SyncTarget, head: string, upstream: string) {
+  async fastForward(target: SyncTarget, head: string, upstream: string, removed: string[] = []) {
     await this.check(target);
-    if (await this.raw('status', '--porcelain=v1', '-z')) throw new TargetError('WORKTREE_DIRTY');
+    const changes = (await this.raw('status', '--porcelain=v1', '-z')).split('\0').filter(Boolean);
+    if (changes.some((line) => !removed.some((path) => line === ' D ' + path)))
+      throw new TargetError('WORKTREE_DIRTY');
     if (
       (await this.raw('rev-parse', 'HEAD')) !== head ||
       (await this.raw('rev-parse', target.tracking)) !== upstream

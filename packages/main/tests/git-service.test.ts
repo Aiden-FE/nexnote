@@ -1415,7 +1415,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     try {
       const before = execFileSync(gitBinary(), ['rev-parse', 'HEAD'], { cwd: root }).toString();
       const result = await service.abortInProgressRebaseOrMerge();
-      expect(result.message).toMatch(/rebase/);
+      expect(result.message).toMatch(/中止/);
       const gitDirRaw = execFileSync(gitBinary(), ['rev-parse', '--git-dir'], {
         cwd: root,
       }).toString();

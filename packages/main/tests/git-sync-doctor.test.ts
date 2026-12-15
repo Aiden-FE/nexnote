@@ -395,12 +395,20 @@ describe('AI 解释（脱敏降级）', () => {
     expect(d.explanationSource).toBe('rules');
     expect(d.explanation).toContain('落后');
   });
-  it('AI 可用时返回 ai 解释', async () => {
+  it('自动诊断不调用 AI，只有确认一次性预览才发送', async () => {
     const ai = { chatCompletion: vi.fn(async () => ({ content: '远程有新版本，拉取即可同步。' })) };
     const { doctor } = doctorWith(fakeGit({ behind: 2 }), { ai });
-    const d = await doctor.diagnose();
-    expect(d.explanationSource).toBe('ai');
-    expect(ai.chatCompletion).toHaveBeenCalled();
+    await doctor.diagnose();
+    const preview = await doctor.previewExplanation();
+    expect(ai.chatCompletion).not.toHaveBeenCalled();
+    const d = await doctor.confirmExplanation(preview.ticket);
+    expect(d.source).toBe('ai');
+    expect(ai.chatCompletion).toHaveBeenCalledExactlyOnceWith({
+      feature: 'chat',
+      messages: [{ role: 'user', content: preview.content }],
+    });
+    await expect(doctor.confirmExplanation(preview.ticket)).rejects.toThrow();
+    expect(ai.chatCompletion).toHaveBeenCalledOnce();
   });
   it('AI 失败 → 规则降级不抛错', async () => {
     const ai = {
@@ -409,17 +417,19 @@ describe('AI 解释（脱敏降级）', () => {
       }),
     };
     const { doctor } = doctorWith(fakeGit({ behind: 2 }), { ai });
-    const d = await doctor.diagnose();
-    expect(d.explanationSource).toBe('rules');
+    const preview = await doctor.previewExplanation();
+    const d = await doctor.confirmExplanation(preview.ticket);
+    expect(d.source).toBe('rules');
   });
   it('AI 返回命令样式文本 → 丢弃降级为规则', async () => {
     const ai = {
       chatCompletion: vi.fn(async () => ({ content: '请执行 git reset --hard origin/main' })),
     };
     const { doctor } = doctorWith(fakeGit({ behind: 2 }), { ai });
-    const d = await doctor.diagnose();
-    expect(d.explanationSource).toBe('rules');
-    expect(d.explanation).not.toContain('reset');
+    const preview = await doctor.previewExplanation();
+    const d = await doctor.confirmExplanation(preview.ticket);
+    expect(d.source).toBe('rules');
+    expect(d.text).not.toContain('reset');
   });
 });
 

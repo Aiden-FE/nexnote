@@ -1,3 +1,12 @@
+import type { SyncDiagnostics } from '../sync/diagnostics';
+import {
+  deviceFiles,
+  trackedDeviceFiles,
+  protectDeviceFiles,
+  restoreDeviceFiles,
+  withDeviceFilesRemoved,
+} from './config-migration';
+import { preserveAndAbort } from './recovery';
 import { AutoSyncScheduler, type ScheduleState } from '../sync/scheduler';
 import { confidenceOnly, isDerivedCommit } from './derived-commit';
 import { WriteGate, type Change, digest, fingerprint } from '../sync/write-gate';
@@ -77,6 +86,7 @@ export class GitServiceError extends Error {
 }
 
 export interface SyncEngineOptions {
+  diagnostics?: SyncDiagnostics;
   coordinator?: VaultCoordinator;
   onSchedule?: (root: string, state: ScheduleState) => void;
   /** 生产默认使用 dugite 的嵌入式 Git；因安装损坏不可用时仅开发环境退回系统 Git。 */
@@ -111,6 +121,9 @@ export interface SyncResult {
 
 /** DEV-083：保留本地 ahead commits 并中止 rebase 的统计结果。 */
 export interface PreserveLocalAbortResult {
+  preservedHead: string;
+  recoveryRef: string;
+  replayStatus: 'not-needed' | 'completed' | 'blocked';
   message: string;
   root: string;
   /** 原始分支上不属于 rebase 目标的提交数。 */
@@ -307,7 +320,9 @@ export class SyncEngine {
       delete s.derived;
     });
   }
+  private readonly diagnostics?: SyncDiagnostics;
   constructor(options: SyncEngineOptions = {}) {
+    this.diagnostics = options.diagnostics;
     this.coordinator = options.coordinator ?? new VaultCoordinator();
     this.scheduler = new AutoSyncScheduler(
       (start) =>
@@ -589,32 +604,9 @@ export class SyncEngine {
     });
   }
 
-  /**
-   * Abort a paused rebase or merge. Only callable through a doctor ticket after
-   * TOCTOU validation — never exposed directly to the renderer. Neither
-   * `rebase --abort` nor `merge --abort` touches worktree files; both restore
-   * the pre-operation HEAD and index.
-   */
   async abortInProgressRebaseOrMerge(tx?: Transaction): Promise<GitOperationResult> {
-    const root = this.requireRoot();
-    return this.mutate(root, 'abortInProgressRebaseOrMerge', tx, async (ctx) => {
-      ctx.assertHeld();
-      const git = this.git(root);
-      const [hasRebase, hasMerge] = await Promise.all([
-        this.hasGitDirEntry(root, 'rebase-merge').then((v) =>
-          v ? true : this.hasGitDirEntry(root, 'rebase-apply'),
-        ),
-        this.hasGitDirEntry(root, 'MERGE_HEAD'),
-      ]);
-      if (hasRebase) {
-        await git.raw(['rebase', '--abort']);
-      } else if (hasMerge) {
-        await git.raw(['merge', '--abort']);
-      } else {
-        throw new GitServiceError(tCurrent('git.service.NO_OPERATION_ABORT'), 'NO_OPERATION');
-      }
-      return this.notified({ message: tCurrent('git.service.abortSuccess'), root });
-    });
+    const result = await this.preserveLocalAndAbortRebaseOrMerge(tx);
+    return this.notified({ message: result.message, root: result.root });
   }
 
   /**
@@ -765,84 +757,28 @@ export class SyncEngine {
         originalHead = (await fsp.readFile(path.join(rebaseDir, 'orig-head'), 'utf8')).trim();
         onto = (await fsp.readFile(path.join(rebaseDir, 'onto'), 'utf8')).trim();
       } else {
-        // merge state 下保留本地 ahead commits 语义不清晰，直接中止并把 ahead
-        // 留给 doctor 用户在 doctor 之外通过 commit/push 自行处理。
-        await git.raw(['merge', '--abort']);
-        await this.notified({
-          message: tCurrent('git.service.mergeAbortNoPreserve'),
-          root,
-        });
-        return {
-          message: tCurrent('git.service.mergeAbortNoPreserve'),
-          root,
-          aheadCount: 0,
-          exported: 0,
-          replayed: 0,
-          failed: [],
-          recoveryDir: '',
-        };
+        originalHead = (await git.raw(['rev-parse', 'HEAD'])).trim();
+        onto = (await git.raw(['rev-parse', 'MERGE_HEAD'])).trim();
       }
-
-      const baseSha = (await git.raw(['merge-base', originalHead, onto])).trim();
-      const aheadShas = (await git.raw(['rev-list', `${baseSha}..${originalHead}`, '--reverse']))
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      if (aheadShas.length === 0) {
-        await git.raw(['rebase', '--abort']);
-        throw new GitServiceError(
-          tCurrent('git.service.NO_AHEAD_TO_PRESERVE'),
-          'NO_AHEAD_TO_PRESERVE',
-        );
-      }
-
-      const safe = await safeVaultPath(root);
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace(/Z$/, '');
-      const recoveryDir = path.join(safe, '.nexnote', '.rebase-recovery', timestamp);
-      await fsp.mkdir(recoveryDir, { recursive: true });
-
-      let exported = 0;
-
       try {
-        const tempIndex = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-format-patch-'));
-        try {
-          const isolated = this.git(root, this.resolveRuntime(), {
-            GIT_INDEX_FILE: path.join(tempIndex, 'index'),
-          });
-          await isolated.raw(['read-tree', originalHead]);
-          await isolated.raw(['format-patch', '-o', recoveryDir, `${baseSha}..${originalHead}`]);
-          exported = (await fsp.readdir(recoveryDir)).filter((name) =>
-            name.endsWith('.patch'),
-          ).length;
-          if (exported !== aheadShas.length) {
-            throw new Error(tCurrent('git.service.preserveBackupIncomplete'));
-          }
-        } finally {
-          await fsp.rm(tempIndex, { recursive: true, force: true });
-        }
-
-        await git.raw(['rebase', '--abort']);
-        const restoredHead = (await git.raw(['rev-parse', 'HEAD'])).trim();
-        if (restoredHead !== originalHead) {
-          throw new Error(tCurrent('git.service.preserveHeadNotRestored'));
-        }
+        const result = await preserveAndAbort(
+          ctx,
+          git,
+          isRebase ? 'rebase' : 'merge',
+          originalHead,
+          onto,
+        );
+        return {
+          ...result,
+          message: tCurrent('git.service.preserveAbortSuccess', { count: result.aheadCount }),
+        };
       } catch (error) {
         throw new GitServiceError(
           tCurrent('git.service.PRESERVE_LOCAL_FAILED', { message: errorMessage(error) }),
           'PRESERVE_LOCAL_FAILED',
+          { cause: error },
         );
       }
-
-      return {
-        message: tCurrent('git.service.preserveAbortSuccess', { count: aheadShas.length }),
-        root,
-        aheadCount: aheadShas.length,
-        exported,
-        replayed: 0,
-        failed: [],
-        recoveryDir: path.relative(safe, recoveryDir),
-      };
     });
   }
 
@@ -1126,6 +1062,13 @@ export class SyncEngine {
     return this.mutate(root, 'push', tx, (ctx) => this.transfer(ctx, 'push'));
   }
 
+  async resumeMigration(root: string) {
+    if (this.coordinator.ledger.read(root).migration)
+      await this.coordinator.run(root, 'resume-migration', (tx) =>
+        restoreDeviceFiles(tx, this.coordinator.ledger),
+      );
+  }
+
   async resumePush(root: string) {
     if (!this.coordinator.ledger.read(root).push) return;
     await this.coordinator.run(root, 'resume-push', async (tx) => {
@@ -1186,6 +1129,43 @@ export class SyncEngine {
     };
     try {
       if (this.coordinator.ledger.read(root).derived) await this.applyDerived(tx);
+      const legacy = await trackedDeviceFiles(git);
+      if (legacy.length) {
+        const target = await adapter.bind();
+        if (await this.isRebaseOrMergeInProgress(root))
+          throw new TargetError('OPERATION_IN_PROGRESS');
+        const status = await git.status();
+        if (status.files.some((f) => !legacy.includes(f.path) || f.index !== ' '))
+          throw new TargetError('MIGRATION_STAGED');
+        const relation = await adapter.fetch(target);
+        if (relation.ahead && relation.behind) throw new TargetError('DIVERGED');
+        if (relation.behind) {
+          if (action === 'push') throw new TargetError('BEHIND_REMOTE');
+          const remote = await git.raw([
+            'ls-tree',
+            '-r',
+            '--name-only',
+            relation.upstream,
+            '--',
+            ...deviceFiles,
+          ]);
+          if (remote.trim()) throw new TargetError('MIGRATION_REMOTE_CONFIG');
+          await withDeviceFilesRemoved(tx, git, legacy, this.coordinator.ledger, () =>
+            adapter.fastForward(target, relation.head, relation.upstream, legacy),
+          );
+        } else {
+          await protectDeviceFiles(tx, git, legacy);
+          await this.writeDefaultGitignore(root);
+          const hash = await fingerprint(path.join(root, '.gitignore'));
+          await this.commit(
+            root,
+            'nexnote: migrate device-local settings',
+            new Map([['.gitignore', hash]]),
+            () => this.verifySource(root, relation.head),
+            legacy,
+          );
+        }
+      }
       if (!this.hasPendingAutoCommit()) {
         const dirty = await git.status();
         if (dirty.files.length)
@@ -1206,6 +1186,15 @@ export class SyncEngine {
         );
       emit('fetching');
       const { head, upstream, ahead, behind } = await adapter.fetch(target);
+      this.diagnostics?.record(root, {
+        stage: 'fetched',
+        operationId: tx.operationId,
+        ahead,
+        behind,
+        snapshot: createHash('sha256')
+          .update(head + upstream)
+          .digest('hex'),
+      });
       const targetHash = createHash('sha256').update(JSON.stringify(target)).digest('hex');
       const prior = this.coordinator.ledger.read(root).push;
       if (prior) {
@@ -1253,6 +1242,17 @@ export class SyncEngine {
       };
     } catch (error) {
       emit('error');
+      const code = (error as { code?: string }).code;
+      if (
+        code &&
+        ['OPERATION_IN_PROGRESS', 'DIVERGED', 'MERGE_CONFLICT', 'WORKTREE_DIRTY'].includes(code)
+      ) {
+        const snapshot = await this.doctorFingerprint(root).catch(() => null);
+        this.diagnostics?.detect(root, 'git-integration', 'HEAD', code, JSON.stringify(snapshot), {
+          operationId: tx.operationId,
+          vaultGeneration: this.generation,
+        });
+      }
       if (error instanceof TargetError) throw new GitServiceError(error.message, error.code);
       if (error instanceof GitServiceError) throw error;
       throw this.remoteOperationError(action, error);
@@ -1454,6 +1454,7 @@ export class SyncEngine {
     message: string,
     derived?: Map<string, string | null>,
     beforeCommit?: () => Promise<void>,
+    migration: string[] = [],
   ): Promise<void> {
     const automatic = derived !== undefined || message.startsWith(AUTO_PREFIX);
     const registeredOnly = automatic || message.startsWith(MANUAL_PREFIX);
@@ -1572,7 +1573,7 @@ export class SyncEngine {
       )
         .split('\0')
         .filter(Boolean);
-      if (automatic && committed.some((file) => !batch.has(file)))
+      if (automatic && committed.some((file) => !batch.has(file) && !migration.includes(file)))
         throw new GitServiceError('UNREGISTERED_WRITE', 'UNREGISTERED_WRITE');
       await this.verifyBatch(root, batch);
       for (const file of committed) {
@@ -1825,6 +1826,14 @@ export class SyncEngine {
 
   async ensureSyncGuard(root: string): Promise<void> {
     const git = this.git(root);
+    if ((await this.isRebaseOrMergeInProgress(root)) || (await git.raw(['ls-files', '-u'])).length)
+      return;
+    const staged = (await git.raw(['diff', '--cached', '--name-only', '-z', '--no-renames']))
+      .split('\0')
+      .filter(Boolean);
+    if (staged.some((file) => isVaultSyncGuardedPath(file) || file === '.gitignore'))
+      throw new GitServiceError('MIGRATION_STAGED', 'MIGRATION_STAGED');
+    if ((await trackedDeviceFiles(git)).length) return;
     await this.writeDefaultGitignore(root);
     await this.untrackGuardedArtifacts(git);
   }
@@ -1840,9 +1849,23 @@ export class SyncEngine {
     const guarded = [
       ...new Set(tracked.split('\0').filter(Boolean).filter(isVaultSyncGuardedPath)),
     ];
-    // -f permits removing a staged blob that differs from both HEAD and disk.
-    // --cached is mandatory: no worktree file is ever removed.
-    await this.stageLiteralPaths(git, ['rm', '--cached', '-f', '--ignore-unmatch'], guarded);
+    const staged = (await git.raw(['diff', '--cached', '--name-only', '-z', '--no-renames'])).split(
+      '\0',
+    );
+    // Only drop redundant system metadata when Git confirms the worktree
+    // still has the same bytes. Settings and staged-only versions remain protected.
+    const dirty = new Set(
+      (await git.raw(['diff', '--no-renames', '--name-only', '-z'])).split('\0'),
+    );
+    if (
+      guarded.some(
+        (file) =>
+          staged.includes(file) &&
+          (dirty.has(file) || !OS_METADATA_FILES_LOWER.includes(path.basename(file).toLowerCase())),
+      )
+    )
+      throw new GitServiceError('MIGRATION_STAGED', 'MIGRATION_STAGED');
+    await this.stageLiteralPaths(git, ['rm', '--cached', '--ignore-unmatch'], guarded);
     if (guarded.length) console.info('[git] sync guard untracked:', guarded.length);
   }
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { AppStore } from './vault/app-store';
 import { VaultSession } from './vault/vault-session';
 import { VaultCoordinator } from './sync/coordinator';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { SyncDiagnostics } from './sync/diagnostics';
 import { createHash } from 'node:crypto';
 import { VaultFsService } from './fs/fs-service';
 import { AppWriteTracker } from './fs/app-write-tracker';
@@ -79,23 +79,19 @@ async function bootstrap(): Promise<void> {
     devTools: !!process.env.NEXNOTE_DEVTOOLS,
   });
   let initializingRoot: string | null | undefined;
+  const diagnostics = new SyncDiagnostics(join(app.getPath('userData'), 'sync'));
   const vaultSession = new VaultSession({
     appStore,
     windows,
     resumeWrites: async (root: string): Promise<void> => {
+      await git.resumeMigration(root);
       await fs.writes.resume(root);
       if (root !== vaultSession.getCurrent()?.root) await git.resumePush(root);
     },
     coordinator: new VaultCoordinator({
       stateDir: join(app.getPath('userData'), 'sync'),
       observe({ root, ...event }) {
-        const vaultKey = createHash('sha256').update(root).digest('hex');
-        const dir = join(app.getPath('userData'), 'sync', vaultKey);
-        mkdirSync(dir, { recursive: true });
-        appendFileSync(
-          join(dir, 'operations.jsonl'),
-          JSON.stringify({ ...event, at: Date.now() }) + '\n',
-        );
+        diagnostics.record(root, event);
       },
     }),
     freezeInput: () => {
@@ -130,6 +126,7 @@ async function bootstrap(): Promise<void> {
         index.setRoot(root);
         await watch.sync();
         if (root) {
+          diagnostics.rotate(root);
           const settings = await readVaultSettings(root);
           git.setDebounceMs(settings.git.autoCommitIntervalMs);
           git.configureAutoSync(settings.git.autoSyncIntervalSec, settings.git.syncStrategy, true);
@@ -180,17 +177,9 @@ async function bootstrap(): Promise<void> {
     onError: (e) => log('watch error:', e),
   });
   const git = new SyncEngine({
+    diagnostics,
     onSchedule: (root, state) => {
-      const dir = join(
-        app.getPath('userData'),
-        'sync',
-        createHash('sha256').update(root).digest('hex'),
-      );
-      mkdirSync(dir, { recursive: true });
-      appendFileSync(
-        join(dir, 'operations.jsonl'),
-        JSON.stringify({ ...state, stage: 'schedule', at: Date.now() }) + '\n',
-      );
+      diagnostics.record(root, { ...state, stage: 'schedule' });
     },
     coordinator: vaultSession.coordinator,
     useSystemGit: appStore.getUseSystemGit(),
@@ -393,6 +382,7 @@ async function bootstrap(): Promise<void> {
     agent,
     git,
     gitDoctor,
+    diagnostics,
     binaryEditors,
     dialogs: {
       async pickDirectory() {

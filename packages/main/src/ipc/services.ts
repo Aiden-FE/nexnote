@@ -1,3 +1,4 @@
+import type { SyncDiagnostics } from '../sync/diagnostics';
 import type {
   AppInfo,
   UpdateChannel,
@@ -35,6 +36,7 @@ export interface IpcServices {
   ai: AiService;
   agent: AgentGateway;
   git: SyncEngine;
+  diagnostics?: SyncDiagnostics;
   /** Git 同步诊断/安全修复（dry-run + 一次性 ticket + 显式确认）。 */
   gitDoctor?: GitSyncDoctor;
   /** 系统目录选择对话框（渲染层无原生能力，统一走主进程） */

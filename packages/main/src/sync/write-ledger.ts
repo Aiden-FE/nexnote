@@ -6,6 +6,11 @@ import { join } from 'node:path';
 type Version = [string, string | null];
 interface State {
   schedule?: ScheduleState;
+  migration?: {
+    owner: string;
+    operationId: string;
+    files: Array<{ file: string; original: string | null; slot: number }>;
+  };
   push?: { owner: string; targetHash: string; head: string; upstream: string };
   version: 1;
   pending: Version[];
