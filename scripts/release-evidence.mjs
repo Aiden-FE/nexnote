@@ -7,8 +7,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 
+import { pathToFileURL } from 'node:url';
+import { validateSync } from './sync-release-gate.mjs';
+
 const [mode, file = 'release-qa-evidence.json'] = process.argv.slice(2);
-const MAX_EVIDENCE_BYTES = 256 * 1024;
+const MAX_EVIDENCE_BYTES = 8 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 10_000;
 const required = (name) => {
   const value = process.env[name]?.trim();
@@ -89,7 +92,7 @@ export async function fetchEvidence(rawUrl) {
   }
 }
 
-export function validateAttestation(attestation, want, evidenceCommit) {
+export function validateAttestation(attestation, want, evidenceCommit, dir = 'release') {
   if (!attestation || typeof attestation !== 'object' || Array.isArray(attestation))
     throw new Error('QA evidence must be a JSON object');
   for (const key of ['repository', 'tag', 'commit', 'channel']) {
@@ -102,9 +105,10 @@ export function validateAttestation(attestation, want, evidenceCommit) {
     throw new Error('invalid immutable evidence source commit');
   if (attestation.allRequiredChecksPassed !== true || want.allRequiredChecksPassed !== true)
     throw new Error('all required QA checks must be explicitly attested');
+  validateSync(attestation.sync, want, dir);
 }
 
-export async function create(output) {
+export async function create(output, dir = 'release') {
   const want = expected();
   if (want.repository !== 'Aiden-FE/nexnote')
     throw new Error('release evidence only supports canonical Aiden-FE/nexnote');
@@ -122,9 +126,10 @@ export async function create(output) {
   } catch {
     throw new Error('fetched QA evidence must be UTF-8 JSON');
   }
-  validateAttestation(attestation, want, evidenceCommit);
+  validateAttestation(attestation, want, evidenceCommit, dir);
   const manifest = {
-    schemaVersion: 2,
+    schemaVersion: 3,
+    raw: body.toString('base64'),
     ...want,
     evidenceCommit,
     fetchedSha256: actualSha256,
@@ -135,9 +140,9 @@ export async function create(output) {
   console.log(`fetched and bound QA evidence for ${manifest.tag} / run ${manifest.runId}`);
 }
 
-export function validate(data) {
+export function validate(data, dir = 'release') {
   const want = expected();
-  if (data.schemaVersion !== 2) throw new Error('unsupported QA evidence schema');
+  if (data.schemaVersion !== 3) throw new Error('unsupported QA evidence schema');
   for (const key of [
     'repository',
     'runId',
@@ -159,10 +164,17 @@ export function validate(data) {
   ) {
     throw new Error('QA evidence manifest integrity bounds failed');
   }
-  validateAttestation(data.attestation, want, evidenceCommit);
+  const raw = Buffer.from(data.raw, 'base64');
+  if (
+    raw.length !== data.fetchedBytes ||
+    createHash('sha256').update(raw).digest('hex') !== want.evidenceSha256 ||
+    JSON.stringify(JSON.parse(raw.toString('utf8'))) !== JSON.stringify(data.attestation)
+  )
+    throw Error('QA manifest changed');
+  validateAttestation(data.attestation, want, evidenceCommit, dir);
 }
 
-const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   if (mode === 'create') await create(file);
   else if (mode === 'validate') validate(JSON.parse(readFileSync(file, 'utf8')));

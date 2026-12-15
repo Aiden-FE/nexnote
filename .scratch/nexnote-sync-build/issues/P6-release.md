@@ -33,3 +33,10 @@ Windows 11 x64，Node 22.20.0，Git 2.56.0.windows.2，seed 20261215。沿用 P5
 `pnpm test` 首轮 2063 通过、10 失败、7 跳过。更新过期 IPC、编辑器事务、写入登记、翻译检查和测试服务注入，编辑器超时单独重跑通过。第二轮 2078 通过、2 失败、7 跳过。拒绝提交的 hook 在 HEAD 与 index 都未变化时保留原批次并撤销空意图。进程中断测试在并行写源码时读取不完整 TS，此后全量运行冻结应用源码。第三轮 2079 通过、1 失败、7 跳过。源码编辑器在断言前已保存合法输入，改用实际保存完成信号校验准确内容与次数，`pnpm exec vitest run packages/renderer/tests/source-slash-menu.test.tsx` 40/40。
 
 第四轮全量 `pnpm test` 226 文件通过、2 文件跳过，2080 项通过、7 项跳过、0 失败。用时 216.52 秒。主进程与渲染层 tsc、变更文件 ESLint 通过。跳过项不计入发布验收。
+
+### 2026-12-15 构建与发布验证
+
+- 首次 `pnpm build` 失败，Windows esbuild 读取临时文件后清理返回 Access is denied，调整 TEMP 仍失败。在本机用进程级 Node preload 提高 esbuild 输入的内存阈值至 256 MiB，未修改仓库工具依赖，重新执行生产构建通过。对 fc5f3d5 的 `out` 执行 `node scripts/audit-sync-engine.mjs`，见[静态审计](../evidence/P6/audit.json)。335 个源码和 98 个输出文件各一组 SyncEngine、GitAdapter 和启动点，禁用标识零匹配。此记录不替代安装后运行时审计。
+- 发布先保留同一批 preflight 文件，再通过 release-qa 保护环境读取不可变证据。提交的 tag 与渠道必须一致。beta 与 alpha 声明为预发布。对外上传前再次验证同一份原始记录、run ID、完整 commit、渠道和每个安装包 SHA-256。只提供总体通过的旧报告初次误放行，修复后 `pnpm exec vitest run packages/main/tests/release-policy.test.ts` 6/6。`node scripts/verify-release-config.mjs` 31/31。
+- `node --test scripts/sync-release-gate.test.mjs` 使用合成记录和占位安装包，审查后增加缺失证据、注入点缺失和篡改原始记录。缺项反例首次未被拒绝。生成器首次运行发现冒烟升级与矩阵升级共用标识，分开后 48/48。覆盖 3 渠道，缺失 E1、缺失一个平台、999 次混合、短于 24 小时、缺失 E8 子阶段、跳过、失败、替换文件、跨运行挪用或内容篡改均被拒绝。没有上传、签发或发布。
+- [用户升级与恢复指南](../../../docs/desktop-sync-recovery.md)包含故障隔离和停发步骤。完整成品验收、连续运行和风险版本处置演练仍须绑定实际候选包。
