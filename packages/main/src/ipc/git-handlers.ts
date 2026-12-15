@@ -164,9 +164,13 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
       throw new GitServiceError(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
     }
     // legacy channel 仍可用，但写入 vault config 这一唯一权威，再回灌 GitService。
-    const updated = await saveVaultSettings(root, {
-      git: { autoCommitIntervalMs: milliseconds },
-    });
+    const updated = await saveVaultSettings(
+      root,
+      {
+        git: { autoCommitIntervalMs: milliseconds },
+      },
+      services.fs,
+    );
     const accepted = services.git.setDebounceMs(updated.git.autoCommitIntervalMs);
     services.windows.sendToMainWindow('settings:changed', {
       global: services.settings.get(),

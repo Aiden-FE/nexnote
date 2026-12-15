@@ -6,12 +6,15 @@ import { runtimeDirectory } from './vault-lease';
 import { safeVaultPath } from '../vault/vault-manager';
 
 type Hash = string | null;
+type DirectoryOp = 'mkdir' | 'rmdir';
 export interface Change {
+  directory?: DirectoryOp;
   path: string;
   base: Hash;
   bytes: Buffer | null;
 }
 interface Entry {
+  directory?: DirectoryOp;
   path: string;
   base: Hash;
   expected: Hash;
@@ -54,6 +57,15 @@ function location(root: string, path: string) {
   return safeVaultPath(join(root, path));
 }
 
+async function directoryExists(target: string) {
+  const stat = await fs.lstat(target).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  });
+  if (stat && !stat.isDirectory()) throw Error('WRITE_DRIFT');
+  return !!stat;
+}
+
 async function load(root: string) {
   const file = await safeVaultPath(join(root, '.nexnote/sync-runtime/write.json'));
   const bytes = await read(file);
@@ -69,10 +81,31 @@ async function load(root: string) {
     throw Error('INVALID_JOURNAL');
   for (const entry of journal.entries) {
     await location(root, entry.path);
+    if (
+      entry.directory !== undefined &&
+      (!['mkdir', 'rmdir'].includes(entry.directory) ||
+        entry.base !== null ||
+        entry.expected !== null)
+    )
+      throw Error('INVALID_JOURNAL');
     for (const hash of [entry.base, entry.expected])
       if (hash !== null && !/^[a-f0-9]{64}$/.test(hash)) throw Error('INVALID_JOURNAL');
   }
   return journal;
+}
+
+async function installExclusive(source: string, target: string) {
+  try {
+    await fs.link(source, target);
+  } catch (error) {
+    if (
+      !['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EXDEV'].includes(
+        (error as NodeJS.ErrnoException).code ?? '',
+      )
+    )
+      throw error;
+    await fs.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+  }
 }
 
 export class WriteGate {
@@ -80,6 +113,7 @@ export class WriteGate {
     private readonly coordinator: VaultCoordinator,
     private readonly hooks: {
       onPhase?: (event: Readonly<Journal>) => void;
+      onInstalled?: (root: string, entry: Entry, id: string, parent?: string) => void;
       onApplied?: (root: string, entries: Entry[], operationId: string) => void;
     } = {},
   ) {}
@@ -98,7 +132,14 @@ export class WriteGate {
     if (!changes.length) return;
     if (await load(tx.root)) throw Error('WRITE_RECOVERY_REQUIRED');
     const dir = runtimeDirectory(tx.root);
-    const plan = changes.slice().sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const rank = (c: Change) =>
+      c.directory === 'mkdir' ? 0 : c.directory === 'rmdir' ? 3 : c.bytes === null ? 2 : 1;
+    const plan = changes
+      .slice()
+      .sort(
+        (a, b) =>
+          rank(a) - rank(b) || (a.path < b.path ? -1 : 1) * (a.directory === 'rmdir' ? -1 : 1),
+      );
     const seen = new Set<string>();
     const journal: Journal = {
       version: 1,
@@ -108,12 +149,30 @@ export class WriteGate {
       completed: 0,
       entries: [],
     };
-    for (const [i, change] of plan.entries()) {
+    for (const change of plan) {
       const key = process.platform === 'win32' ? change.path.toLowerCase() : change.path;
       if (seen.has(key)) throw Error('DUPLICATE_WRITE');
       seen.add(key);
-      await location(tx.root, change.path);
-      const expected = digest(change.bytes);
+      const target = await location(tx.root, change.path);
+      if (change.directory) {
+        if ((await directoryExists(target)) !== (change.directory === 'rmdir'))
+          throw Error('WRITE_DRIFT');
+        journal.entries.push({
+          path: change.path,
+          directory: change.directory,
+          base: null,
+          expected: null,
+        });
+        continue;
+      }
+      if ((await fingerprint(target)) !== change.base) throw Error('WRITE_DRIFT');
+      journal.entries.push({
+        path: change.path,
+        base: change.base,
+        expected: digest(change.bytes),
+      });
+    }
+    for (const [i, change] of plan.entries()) {
       if (change.bytes !== null) {
         await fs.writeFile(join(dir, tx.operationId + '-' + i + '.new'), change.bytes, {
           flag: 'wx',
@@ -121,7 +180,6 @@ export class WriteGate {
           flush: true,
         });
       }
-      journal.entries.push({ path: change.path, base: change.base, expected });
     }
     await this.store(tx, journal, 'prepared');
     await this.finish(tx, journal);
@@ -154,6 +212,15 @@ export class WriteGate {
       await this.store(tx, journal, 'applying');
       for (const [i, entry] of journal.entries.entries()) {
         const target = await location(tx.root, entry.path);
+        if (entry.directory) {
+          tx.assertHeld();
+          const exists = await directoryExists(target);
+          if (entry.directory === 'mkdir' && !exists) await fs.mkdir(target, { recursive: true });
+          if (entry.directory === 'rmdir' && exists) await fs.rmdir(target);
+          journal.completed++;
+          await this.store(tx, journal, 'applying');
+          continue;
+        }
         const temp = prefix + i + '.new';
         const original = prefix + i + '.old';
         const current = await fingerprint(target);
@@ -167,19 +234,8 @@ export class WriteGate {
           )
             throw Error('INVALID_WRITE_PAYLOAD');
           await fs.mkdir(dirname(target), { recursive: true });
-          tx.assertHeld();
-          if (current !== null) {
-            if (saved !== null) throw Error('WRITE_DRIFT');
-            await fs.rename(target, original);
-            if ((await fingerprint(original)) !== entry.base) {
-              await fs.link(original, target);
-              throw Error('WRITE_DRIFT');
-            }
-          }
-          // A concurrent creation cannot be overwritten. The journal owns
-          // both original and replacement until every entry verifies.
+          const install = prefix + i + '.install';
           if (entry.expected !== null) {
-            const install = prefix + i + '.install';
             await fs
               .copyFile(temp, install, fs.constants.COPYFILE_EXCL)
               .catch(async (error: NodeJS.ErrnoException) => {
@@ -189,20 +245,53 @@ export class WriteGate {
                 )
                   throw error;
               });
-            await fs.link(install, target);
-            await fs.unlink(install);
+          }
+          tx.assertHeld();
+          if (current !== null) {
+            if (saved !== null) throw Error('WRITE_DRIFT');
+            await fs.rename(target, original);
+          }
+          try {
+            if (current !== null && (await fingerprint(original)) !== entry.base)
+              throw Error('WRITE_DRIFT');
+            tx.assertHeld();
+            if (entry.expected !== null) {
+              await installExclusive(install, target);
+              await fs.unlink(install);
+            }
+          } catch (error) {
+            // Restore only into an empty path. A racing creation and both
+            // journal copies must survive for diagnosis.
+            if (current !== null && (await fingerprint(target)) === null) {
+              await installExclusive(original, target);
+              await fs.unlink(original);
+            }
+            throw error;
           }
         }
         if ((await fingerprint(target)) !== entry.expected) throw Error('WRITE_DRIFT');
+        this.hooks.onInstalled?.(tx.root, entry, journal.operationId, journal.parentOperationId);
         journal.completed++;
         await this.store(tx, journal, 'applying');
       }
       for (const entry of journal.entries) {
+        if (entry.directory) {
+          if (
+            (await directoryExists(await location(tx.root, entry.path))) !==
+            (entry.directory === 'mkdir')
+          )
+            throw Error('WRITE_DRIFT');
+          continue;
+        }
         if ((await fingerprint(await location(tx.root, entry.path))) !== entry.expected)
           throw Error('WRITE_DRIFT');
       }
       await this.store(tx, journal, 'applied');
-      this.hooks.onApplied?.(tx.root, journal.entries, journal.operationId);
+      this.hooks.onApplied?.(
+        tx.root,
+        journal.entries.filter((e) => !e.directory),
+        journal.operationId,
+      );
     } catch (error) {
       await this.store(tx, journal, 'failed');
       throw error;

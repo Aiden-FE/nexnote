@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 /**
  * 应用写入登记（origin 追踪的根源修复，DEV-020 冲突误判）：
  *
@@ -18,7 +18,7 @@ export class AppWriteTracker {
   /** 插入序 = 登记时间序（record 时先删后插刷新顺序），供逐出最旧条目。 */
   private readonly recent = new Map<
     string,
-    { at: number; expected?: string | null; operationId?: string }
+    { at: number; expected?: string | null; operationId?: string; parentOperationId?: string }
   >();
 
   constructor(
@@ -28,12 +28,17 @@ export class AppWriteTracker {
   ) {}
 
   /** 登记一次应用写入落盘（绝对路径）。 */
-  record(absPath: string, expected?: string | null, operationId?: string): void {
+  record(
+    absPath: string,
+    expected?: string | null,
+    operationId?: string,
+    parentOperationId?: string,
+  ): void {
     const now = this.now();
     this.pruneExpired(now);
     // 先删后插：重复登记刷新插入序（最新写入排在最后）
     this.recent.delete(absPath);
-    this.recent.set(absPath, { at: now, expected, operationId });
+    this.recent.set(absPath, { at: now, expected, operationId, parentOperationId });
     while (this.recent.size > this.maxEntries) {
       const oldest = this.recent.keys().next().value;
       if (oldest === undefined) break;
@@ -57,6 +62,24 @@ export class AppWriteTracker {
       if (recordedAt.expected === null && (error as NodeJS.ErrnoException).code === 'ENOENT')
         return true;
     }
+    this.recent.delete(absPath);
+    return false;
+  }
+
+  async matches(absPath: string) {
+    const entry = this.recent.get(absPath);
+    if (!entry || this.now() - entry.at > this.ttlMs || entry.expected === undefined) return false;
+    const hash = createHash('sha256');
+    let actual: string | null;
+    try {
+      for await (const chunk of createReadStream(absPath)) hash.update(chunk);
+      actual = hash.digest('hex');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+      actual = null;
+    }
+    if (this.recent.get(absPath) !== entry) return false;
+    if (actual === entry.expected) return true;
     this.recent.delete(absPath);
     return false;
   }

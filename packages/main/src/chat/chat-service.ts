@@ -135,15 +135,26 @@ export class ChatService {
    * 产物是普通文档（vault 根下唯一文件名），与会话脱钩；原会话保留。
    */
   async saveAsDocument(relPath: string, userAsQuote = true): Promise<FileInfo> {
+    const vault = this.fs.capture();
     const session = await this.getChat(relPath);
     const title = session.meta.title || tCurrent('chat.default.documentTitle');
     const body = this.renderDocumentBody(session.turns, userAsQuote);
     const fileName = await this.uniqueRootName(title);
     const target = `${fileName}.md`;
     const content = `# ${title}\n\n${body}\n`;
-    const info = await this.fs.writeTextFile(target, content, true);
-    await new MetadataStore(this.root(),this.fs.writes).write(target, defaultNoteMetadata('native-block'));
-    return info;
+    return this.fs.mutate(async (tx) => {
+      const metadata = await new MetadataStore(tx.root, this.fs.writes).plan(
+        target,
+        defaultNoteMetadata('native-block'),
+      );
+      await this.fs.writes.apply(tx, [
+        { path: target, base: null, bytes: Buffer.from(content) },
+        metadata,
+      ]);
+      const info = await this.fs.stat(target);
+      if (!info) throw Error('WRITE_DRIFT');
+      return info;
+    }, vault);
   }
 
   private async uniqueRootName(title: string): Promise<string> {

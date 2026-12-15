@@ -117,7 +117,10 @@ describe('源码模式保存（DEV-020）', () => {
     }));
     const text = '---\nupdated: 2026-01-01T00:00:00.000Z\n---\n\n# A\nnew content';
     await saveSourceText({
-      io: io({ write, read: async () => '---\nupdated: 2026-01-01T00:00:00.000Z\n---\n\n# A\nold content' }),
+      io: io({
+        write,
+        read: async () => '---\nupdated: 2026-01-01T00:00:00.000Z\n---\n\n# A\nold content',
+      }),
       path: 'a.md',
       text,
       baseVersion: { modifiedAt: 't1', size: 1 },
@@ -152,9 +155,10 @@ describe('源码模式保存（DEV-020）', () => {
 describe('外部变更分类（写入前版本检查）', () => {
   const base = { modifiedAt: 't1', size: 10 };
 
-  it('版本一致视为无变化', async () => {
+  it('版本与内容均一致视为无变化', async () => {
     const result = await classifyExternalChange({
       io: io({
+        read: async () => 'baseline',
         stat: async () => ({
           path: 'a.md',
           name: 'a.md',
@@ -254,4 +258,19 @@ describe('文件版本比较', () => {
     );
     expect(fileVersionOf(null)).toBeNull();
   });
+});
+
+it('detects same-size external edits even when timestamps match before a title rename', async () => {
+  const renameLinked = vi.fn();
+  const write = vi.fn();
+  const result = await saveSourceText({
+    io: io({ renameLinked, write, read: async () => 'B' }),
+    path: 'a.md',
+    text: '# New',
+    baseVersion: { size: 1, modifiedAt: 't1' },
+    baseText: 'A',
+  });
+  expect(result.kind).toBe('conflict');
+  expect(renameLinked).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
 });

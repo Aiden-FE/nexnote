@@ -40,11 +40,10 @@ export class GitAdapter {
     const local = await this.raw('symbolic-ref', '-q', 'HEAD').catch(() => '');
     if (!local.startsWith('refs/heads/')) throw new TargetError('DETACHED_HEAD');
     const prefix = 'branch.' + local.slice('refs/heads/'.length) + '.';
-    const remote = single(
-      await this.raw('config', '--get-all', prefix + 'remote').catch(() => {
-        throw new TargetError('NO_REMOTE');
-      }),
-    );
+    const configured = await this.raw('config', '--get-all', prefix + 'remote').catch(() => '');
+    if (!configured)
+      throw new TargetError((await this.raw('remote')) ? 'NO_UPSTREAM' : 'NO_REMOTE');
+    const remote = single(configured);
     if (remote === '.' || remote.startsWith('-')) throw new TargetError('INVALID_REMOTE');
     const destination = single(
       await this.raw('config', '--get-all', prefix + 'merge').catch(() => {

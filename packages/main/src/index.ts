@@ -154,7 +154,7 @@ async function bootstrap(): Promise<void> {
         ? value.format
         : undefined;
     },
-    isRecentAppWrite: (absPath) => appWrites.isRecent(absPath),
+    isRecentAppWrite: (absPath) => appWrites.matches(absPath),
     emit: (event) => {
       windows?.sendToMainWindow('fs:changed', event);
       const root = vaultSession.getCurrent()?.root ?? null;
@@ -178,6 +178,7 @@ async function bootstrap(): Promise<void> {
     appWrites,
     git,
     vaultSession.coordinator,
+    () => vaultSession.generation,
   );
   const confidence = new ConfidenceService(
     index,
@@ -250,9 +251,17 @@ async function bootstrap(): Promise<void> {
       document: {
         read: (path) => fs.readTextFile(path),
         write: (path, content) => fs.writeTextFile(path, content, true),
-        writeTransaction: async (writes) => {
-          for (const write of writes) await fs.writeTextFile(write.path, write.content, true);
-        },
+        capture: () => fs.capture(),
+        writeTransaction: (writes, session) =>
+          fs.mutate(async (tx) => {
+            const plan = writes.map((w) => ({
+              path: w.path,
+              base: createHash('sha256').update(w.baseText).digest('hex'),
+              bytes: Buffer.from(w.content),
+            }));
+            await fs.writes.apply(tx, plan);
+            git.scheduleAutoCommit(tCurrent('git.service.autoSummarySavePage'));
+          }, session),
       },
       // 让 Agent 在审批后调 doctor.prepare/execute 真正执行 git 修复。
       doctor: {

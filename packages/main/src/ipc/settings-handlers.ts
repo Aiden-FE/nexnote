@@ -39,7 +39,7 @@ export function registerSettingsHandlers(registrar: IpcRegistrar): void {
     async (payload, services): Promise<Result<VaultSettings>> => {
       const root = services.vaultSession.getCurrent()?.root;
       if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
-      const updated = await saveVaultSettings(root, payload.patch);
+      const updated = await saveVaultSettings(root, payload.patch, services.fs);
       // vault config 是自动提交间隔的唯一权威；UI 保存后立即应用。
       services.git.setDebounceMs(updated.git.autoCommitIntervalMs);
       services.windows.sendToMainWindow('settings:changed', {

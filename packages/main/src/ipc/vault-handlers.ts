@@ -340,7 +340,7 @@ export function registerVaultHandlers(registrar: IpcRegistrar): void {
   registrar.register('vault:saveLayout', async ({ layout }, services): Promise<Result<void>> => {
     const current = services.vaultSession.getCurrent();
     if (!current) return { ok: false, error: tCurrent('vault.error.NO_VAULT'), code: 'NO_VAULT' };
-    await saveVaultLayout(current.root, layout);
+    await saveVaultLayout(current.root, layout, services.fs);
     // DEV-083/ADR-0016：layout 仅在本设备保留（`.nexnote/layout.json` 已脱离 git），
     // 因此不再 scheduleAutoCommit，也不再推送 layout 相关的状态变更事件。
     return ok(undefined);

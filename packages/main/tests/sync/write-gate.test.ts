@@ -62,3 +62,89 @@ it('E12: immediate same-path external edits are not watcher echoes', async () =>
     expect(fs.isRecentAppWrite(file)).toBe(false);
   });
 });
+
+it('rejects an old save when the same vault has reopened while queued', async () => {
+  await scenario('stale-session', async ({ a }) => {
+    let generation = 1;
+    const coordinator = new VaultCoordinator();
+    const fs = new VaultFsService(
+      () => a,
+      undefined,
+      undefined,
+      coordinator,
+      () => generation,
+    );
+    const before = readFileSync(join(a, 'doc.md'));
+    let release!: () => void;
+    const active = coordinator.run(
+      a,
+      'sync',
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const pending = fs.writeTextFile('doc.md', 'stale');
+    generation += 2;
+    release();
+    await active;
+    await expect(pending).rejects.toThrow('STALE_VAULT');
+    expect(readFileSync(join(a, 'doc.md'))).toEqual(before);
+  });
+});
+it('rejects stale editor bytes without blocking unrelated saves', async () => {
+  await scenario('stale-editor', async ({ a }) => {
+    const fs = new VaultFsService(() => a);
+    const file = join(a, 'doc.md');
+    const base = digest(readFileSync(file));
+    writeFileSync(file, 'external');
+    await expect(fs.writeTextFile('doc.md', 'mine', true, base)).rejects.toThrow('WRITE_DRIFT');
+    expect(readFileSync(file, 'utf8')).toBe('external');
+    await fs.writeTextFile('other.md', 'ok');
+  });
+});
+it('preserves both files when a volume cannot create hardlinks', async () => {
+  await scenario('no-links', async ({ a }) => {
+    const { promises } = await import('node:fs');
+    const { vi } = await import('vitest');
+    const spy = vi
+      .spyOn(promises, 'link')
+      .mockRejectedValue(Object.assign(new Error('unsupported'), { code: 'ENOTSUP' }));
+    try {
+      const fs = new VaultFsService(() => a);
+      await fs.writeTextFile('doc.md', 'replacement');
+      expect(readFileSync(join(a, 'doc.md'), 'utf8')).toBe('replacement');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+it('groups directory relocation, sidecars and link updates in one batch and records deleted paths', async () => {
+  await scenario('rename-plan', async ({ a }) => {
+    const { renameWithLinks, createNote } = await import('../../src/fs/page-ops');
+    const { MetadataStore } = await import('../../src/document/metadata-store');
+    const batches: string[][] = [];
+    const fs = new VaultFsService(() => a, undefined, {
+      registerWrites: (_, writes) => {
+        batches.push(writes.map((e) => e.path));
+      },
+    });
+    const metadata = new MetadataStore(a, fs.writes);
+    await createNote(fs, 'folder', 'One', 'hello', metadata);
+    await fs.writeTextFile('other.md', '[[folder/One]]');
+    await fs.mkdir('folder/empty', true);
+    batches.length = 0;
+    await renameWithLinks(fs, 'folder', 'renamed');
+    expect(batches).toHaveLength(1);
+    expect(batches[0]).toEqual(
+      expect.arrayContaining(['folder/One.md', 'renamed/One.md', 'other.md']),
+    );
+    expect(await metadata.read('renamed/One.md')).toBeTruthy();
+    expect(await metadata.read('folder/One.md')).toBeNull();
+    expect(await fs.exists('renamed/empty')).toBe(true);
+    await fs.delete('renamed');
+    expect(batches.at(-1)).toContain('renamed/One.md');
+    expect(await metadata.read('renamed/One.md')).toBeNull();
+  });
+});

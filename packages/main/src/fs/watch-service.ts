@@ -31,7 +31,7 @@ export class VaultWatchService {
        * 附 origin:'app'，渲染层据此不弹外部修改冲突。TTL 覆盖 awaitWriteFinish
        * 延迟（stabilityThreshold 120ms + 事件分发）远有余量。
        */
-      isRecentAppWrite?: (absPath: string) => boolean;
+      isRecentAppWrite?: (absPath: string) => boolean | Promise<boolean>;
     },
   ) {}
 
@@ -54,7 +54,7 @@ export class VaultWatchService {
     if (!root) return;
 
     const capturedRoot = root;
-    const toEvent = (kind: FsChangeEvent['kind']) => (absPath: string) => {
+    const toEvent = (kind: FsChangeEvent['kind']) => async (absPath: string) => {
       // 发送前再校验：调用方已切换 vault 则丢弃
       if (this.watcher !== watcher || this.deps.getRoot() !== capturedRoot) return;
       const rel = toRelative(capturedRoot, absPath);
@@ -62,9 +62,11 @@ export class VaultWatchService {
       // 应用自身写入（含 renameWithLinks 联动重写的其它文件）：命中登记即标记 origin，
       // 事件在 awaitWriteFinish 延迟后到达，TTL 足以覆盖。未命中时省略 origin（外部事件）。
       const origin =
-        (kind === 'change' || kind === 'add') && this.deps.isRecentAppWrite?.(absPath) === true
+        (kind === 'change' || kind === 'add') &&
+        (await this.deps.isRecentAppWrite?.(absPath)) === true
           ? ('app' as const)
           : undefined;
+      if (this.watcher !== watcher || this.deps.getRoot() !== capturedRoot) return;
       if (kind === 'add' && /\.(?:md|markdown)$/i.test(rel) && this.deps.getFormat) {
         void this.deps
           .getFormat(rel)

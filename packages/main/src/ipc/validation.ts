@@ -74,10 +74,6 @@ const object = (allowed: readonly string[], fields: PayloadValidator[]) =>
   validateObject(allowed, fields);
 const pathOnly = object(['path'], [stringField('path')]);
 const rename = object(['from', 'to'], [stringField('from'), stringField('to')]);
-const write = object(
-  ['path', 'content', 'createParentDirs'],
-  [stringField('path'), stringField('content'), optionalField('createParentDirs', 'boolean')],
-);
 const mkdir = object(
   ['path', 'recursive'],
   [stringField('path'), optionalField('recursive', 'boolean')],
@@ -776,7 +772,16 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
     Record<IpcChannel, PayloadValidator>
   >),
   'fs:readTextFile': pathOnly,
-  'fs:writeTextFile': write,
+  'fs:writeTextFile': object(
+    ['path', 'content', 'createParentDirs', 'expectedSha256', 'renameFrom'],
+    [
+      stringField('path'),
+      stringField('content'),
+      optionalField('createParentDirs', 'boolean'),
+      optionalField('expectedSha256', 'string'),
+      optionalField('renameFrom', 'string'),
+    ],
+  ),
   'fs:createTextFile': createTextFile,
   'fs:importBinaryFile': importBinaryFile,
   'fs:exists': pathOnly,

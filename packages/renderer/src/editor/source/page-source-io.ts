@@ -20,7 +20,11 @@ export interface PageFileIo {
   stat(path: string): Promise<FileInfo | null>;
   read(path: string): Promise<string>;
   exists(path: string): Promise<boolean>;
-  write(path: string, content: string): Promise<FileInfo>;
+  write(
+    path: string,
+    content: string,
+    base?: { expectedSha256: string; renameFrom?: string },
+  ): Promise<FileInfo>;
   renameLinked(from: string, to: string): Promise<void>;
 }
 
@@ -61,13 +65,19 @@ export async function saveSourceText(params: {
   path: string;
   text: string;
   baseVersion: FileVersion | null;
+  baseText?: string;
   /** 关闭后仅写盘不改名（例如 vault 设置 bindFileNameToTitle=false）。默认开启。 */
   bindTitle?: boolean;
 }): Promise<SaveSourceResult> {
   const { io, path, text, baseVersion } = params;
 
   const current = fileVersionOf(await io.stat(path));
-  if (baseVersion && current && !sameVersion(baseVersion, current)) {
+  const diskText = await io.read(path).catch(() => null);
+  if (
+    params.baseText !== undefined
+      ? diskText !== params.baseText
+      : baseVersion && !sameVersion(baseVersion, current)
+  ) {
     return { kind: 'conflict', path, diskVersion: current };
   }
 
@@ -83,7 +93,7 @@ export async function saveSourceText(params: {
     if (desiredPath.toLowerCase() !== path.toLowerCase()) {
       if (await io.exists(desiredPath))
         throw new Error(t('source.rename.targetExists', { path: desiredPath }));
-      await io.renameLinked(path, desiredPath);
+      if (params.baseText === undefined) await io.renameLinked(path, desiredPath);
       targetPath = desiredPath;
       title = desiredTitle;
       renamedFrom = path;
@@ -93,13 +103,35 @@ export async function saveSourceText(params: {
   // DEV-088 + DEV-077：内容真有变化时把 markdown 的 frontmatter.updated 刷新为当前时间。
   // 仅作用于 .md 格式（其他格式由 fs-service 路径接管，不走 saveSourceText）。
   // 内容与磁盘字节一致时（无编辑往返）跳过刷新，保证 ADR-0004 的字节保真语义。
-  const diskText = await io.read(path).catch(() => null);
   let finalText = text;
   if (diskText !== null && diskText !== text) {
     finalText = stampUpdated(text);
   }
 
-  const written = await io.write(targetPath, finalText);
+  let written: FileInfo;
+  if (params.baseText !== undefined) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(params.baseText));
+    const expectedSha256 = Array.from(new Uint8Array(hash), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('');
+    try {
+      written = await io.write(targetPath, finalText, {
+        expectedSha256,
+        renameFrom: renamedFrom ?? undefined,
+      });
+    } catch (error) {
+      if (
+        (error as { code?: string }).code !== 'WRITE_DRIFT' &&
+        (error as Error).message !== 'WRITE_DRIFT'
+      )
+        throw error;
+      return {
+        kind: 'conflict',
+        path,
+        diskVersion: fileVersionOf(await io.stat(path)) ?? baseVersion,
+      };
+    }
+  } else written = await io.write(targetPath, finalText);
   return {
     kind: 'saved',
     path: targetPath,
@@ -129,7 +161,6 @@ export async function classifyExternalChange(params: {
 }): Promise<ExternalChange> {
   const current = fileVersionOf(await params.io.stat(params.path));
   if (!current) return { kind: 'unchanged' };
-  if (sameVersion(params.baseVersion, current)) return { kind: 'unchanged' };
   try {
     if ((await params.io.read(params.path)) === params.baseText) return { kind: 'unchanged' };
   } catch {

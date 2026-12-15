@@ -9,7 +9,7 @@ import {
 } from '@nexnote/shared';
 import { FsError, type VaultFsService } from './fs-service';
 import type { DocumentFormat, DocumentMetadata } from '../document/document-domain';
-import type { Change } from '../sync/write-gate';
+import { digest, type Change } from '../sync/write-gate';
 import { tCurrent } from '@nexnote/shared';
 
 /**
@@ -71,6 +71,7 @@ export async function createNote(
   format: DocumentFormat = 'native-block',
   frontmatter?: { created?: Date },
 ): Promise<FileInfo> {
+  const session = fs.capture();
   let finalName = name;
   if (finalName === undefined || finalName.trim() === '') {
     finalName = await nextUntitledName(fs, parentDir);
@@ -90,18 +91,20 @@ export async function createNote(
     frontmatter?.created !== undefined
       ? `---\ncreated: ${frontmatter.created.toISOString()}\n---\n\n${body}`
       : body;
+  session.check();
   if (sidecar?.plan) {
-    const { root } = await fs.resolve(relPath);
-    const metadata = await sidecar.plan(relPath, defaultNoteMetadata(format));
-    await fs.writes.write(root, [
-      { path: relPath, base: null, bytes: Buffer.from(text) },
-      metadata,
-    ]);
-    const info = await fs.stat(relPath);
-    if (!info) throw new FsError('WRITE_DRIFT', 'WRITE_DRIFT');
-    return info;
+    return fs.mutate(async (tx) => {
+      const metadata = await sidecar.plan!(relPath, defaultNoteMetadata(format));
+      await fs.writes.apply(tx, [
+        { path: relPath, base: null, bytes: Buffer.from(text) },
+        metadata,
+      ]);
+      const info = await fs.stat(relPath);
+      if (!info) throw new FsError('WRITE_DRIFT', 'WRITE_DRIFT');
+      return info;
+    }, session);
   }
-  const info = await fs.writeTextFile(relPath, text, true);
+  const info = await fs.writeTextFile(relPath, text, true, null);
   if (sidecar) await sidecar.write(relPath, defaultNoteMetadata(format));
   return info;
 }
@@ -149,44 +152,44 @@ export async function renameWithLinks(
   fs: VaultFsService,
   fromRel: string,
   toRel: string,
+  edit?: { expectedSha256: string; content: string },
 ): Promise<{ info: FileInfo; updatedFiles: string[] }> {
-  const fromStat = await fs.stat(fromRel);
-  if (!fromStat)
-    throw new FsError(tCurrent('fs.error.SOURCE_NOT_FOUND', { path: fromRel }), 'NOT_FOUND');
-  const isDir = fromStat.kind === 'directory';
-  const normalizedFrom = fromRel.replace(/\/+$/, '');
-  const normalizedTo = toRel.replace(/\/+$/, '');
-  if (isDir && (normalizedTo === normalizedFrom || normalizedTo.startsWith(`${normalizedFrom}/`))) {
-    throw new FsError(tCurrent('fs.error.INVALID_MOVE'), 'INVALID_MOVE');
-  }
-
-  const info = await fs.rename(normalizedFrom, normalizedTo);
-
-  const fromMd = normalizedFrom.toLowerCase().endsWith('.md');
-  const toMd = normalizedTo.toLowerCase().endsWith('.md');
-  const updatedFiles: string[] = [];
-  if ((fromMd && toMd) || isDir) {
-    const fromStem = isDir ? normalizedFrom : normalizedFrom.replace(/\.md$/i, '');
-    const toStem = isDir ? normalizedTo : normalizedTo.replace(/\.md$/i, '');
-    for (const file of await listMarkdownFiles(fs)) {
-      let text: string;
-      try {
-        text = await fs.readTextFile(file);
-      } catch {
-        continue; // 单文件读取失败不阻断整体重命名
-      }
-      const wiki = rewriteWikilinks(text, fromStem, toStem);
-      const normal = rewriteMarkdownLinks(wiki.content, fromStem, toStem, file);
-      if (wiki.changed || normal.changed) {
-        const content = normal.content;
-        // 联动重写的其它文件经 fs.writeTextFile 落盘时已在主进程登记为应用写入
-        // （AppWriteTracker），watcher 事件据此标记 origin:'app'，不触发冲突横幅。
-        await fs.writeTextFile(file, content, true);
-        updatedFiles.push(file);
+  return fs.mutate(async (tx) => {
+    const { from, to, changes, isDir } = await fs.planMove(tx, fromRel, toRel);
+    if (!to) throw Error('INVALID_MOVE');
+    if (edit) {
+      const src = changes.find((e) => e.path === from);
+      const dest = changes.find((e) => e.path === to);
+      if (isDir || src?.base !== edit.expectedSha256 || !dest)
+        throw new FsError('WRITE_DRIFT', 'WRITE_DRIFT');
+      dest.bytes = Buffer.from(edit.content);
+    }
+    const updatedFiles: string[] = [];
+    if (isDir || (/\.md$/i.test(from) && /\.md$/i.test(to))) {
+      const fromStem = isDir ? from : from.slice(0, -3);
+      const toStem = isDir ? to : to.slice(0, -3);
+      const byPath = new Map(changes.map((e) => [e.path, e]));
+      for (const file of await listMarkdownFiles(fs)) {
+        if (edit && file === from) continue;
+        const target =
+          file === from || file.startsWith(from + '/') ? to + file.slice(from.length) : file;
+        const planned = byPath.get(target);
+        const text = planned?.bytes?.toString('utf8') ?? (await fs.readTextFile(file));
+        const wiki = rewriteWikilinks(text, fromStem, toStem);
+        const normal = rewriteMarkdownLinks(wiki.content, fromStem, toStem, target);
+        if (wiki.changed || normal.changed) {
+          const bytes = Buffer.from(normal.content);
+          if (planned) planned.bytes = bytes;
+          else changes.push({ path: file, base: digest(Buffer.from(text)), bytes });
+          updatedFiles.push(target);
+        }
       }
     }
-  }
-  return { info, updatedFiles };
+    await fs.writes.apply(tx, changes);
+    const info = await fs.stat(to);
+    if (!info) throw Error('WRITE_DRIFT');
+    return { info, updatedFiles };
+  });
 }
 
 // ── 标签扫描 ─────────────────────────────────────────────────

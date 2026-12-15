@@ -7,7 +7,7 @@ import {
 } from '@nexnote/shared';
 import { tCurrent } from '@nexnote/shared';
 import type { IpcRegistrar } from './registrar';
-import { readVaultConfig, writeVaultConfig } from '../vault/vault-manager';
+import { readVaultConfig, updateVaultConfig } from '../vault/vault-manager';
 
 /** DEV-004 index:* IPC facade. SQLite access never crosses the renderer boundary. */
 export function registerIndexHandlers(registrar: IpcRegistrar): void {
@@ -46,11 +46,15 @@ export function registerIndexHandlers(registrar: IpcRegistrar): void {
   });
   registrar.register('index:setConfidenceFrontmatter', async ({ enabled }, services) => {
     const current = services.vaultSession.getCurrent();
-    if (!current)
-      return { ok: false, error: tCurrent('vault.error.NO_VAULT'), code: 'NO_VAULT' };
-    const config = await readVaultConfig(current.root);
-    config.features.confidenceFrontmatter = enabled === true;
-    await writeVaultConfig(current.root, config);
+    if (!current) return { ok: false, error: tCurrent('vault.error.NO_VAULT'), code: 'NO_VAULT' };
+    const config = await updateVaultConfig(
+      current.root,
+      (value) => ({
+        ...value,
+        features: { ...value.features, confidenceFrontmatter: enabled === true },
+      }),
+      services.fs,
+    );
     services.git.scheduleAutoCommit(tCurrent('index.autosummary.confidenceSettings'));
     await services.confidence?.refresh();
     return ok({ writeFrontmatter: config.features.confidenceFrontmatter });

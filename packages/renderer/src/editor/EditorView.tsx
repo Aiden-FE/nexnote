@@ -433,9 +433,15 @@ export function EditorView({ tab }: EditorViewProps) {
           markdown = await invoke('fs:readTextFile', { path });
         } else {
           markdown = `# ${titleFromPath(path)}\n\n`;
-          await invoke('fs:writeTextFile', { path, content: markdown, createParentDirs: true });
+          const created = await invoke('fs:createTextFile', {
+            path,
+            content: markdown,
+            createParentDirs: true,
+          });
+          if (!created.created) markdown = await invoke('fs:readTextFile', { path });
         }
 
+        const diskMarkdown = markdown;
         // 默认绑定：无首 H1 则用文件名补一个（保留 frontmatter 在最前）
         if (!firstH1(markdown)) markdown = bindH1ToTitle(markdown, titleFromPath(path));
         if (!cancelled) {
@@ -445,7 +451,7 @@ export function EditorView({ tab }: EditorViewProps) {
           setFmSource(inspected.source);
           setFmLocked(inspected.locked);
           setFmParseError(inspected.parseError);
-          baseTextRef.current = markdown;
+          baseTextRef.current = diskMarkdown;
           const info = await invoke('fs:stat', { path });
           baseVersionRef.current = fileVersionOf(info);
           dirtyRef.current = false;
@@ -476,8 +482,8 @@ export function EditorView({ tab }: EditorViewProps) {
         stat: (p) => invoke('fs:stat', { path: p }),
         read: (p) => invoke('fs:readTextFile', { path: p }),
         exists: (p) => invoke('fs:exists', { path: p }),
-        write: (p, content) =>
-          invoke('fs:writeTextFile', { path: p, content, createParentDirs: true }),
+        write: (p, content, base) =>
+          invoke('fs:writeTextFile', { path: p, content, createParentDirs: true, ...base }),
         renameLinked: async (from, to) => {
           await invoke('fs:renameLinked', { from, to });
         },
@@ -489,6 +495,7 @@ export function EditorView({ tab }: EditorViewProps) {
           path: fromPath,
           text: markdown,
           baseVersion: baseVersionRef.current,
+          baseText: baseTextRef.current,
         });
         if (result.kind === 'conflict') {
           conflictRef.current = result.diskVersion;
@@ -1220,6 +1227,9 @@ export function EditorView({ tab }: EditorViewProps) {
                   void (async () => {
                     const info = await invoke('fs:stat', { path: pathRef.current });
                     baseVersionRef.current = fileVersionOf(info);
+                    baseTextRef.current = await invoke('fs:readTextFile', {
+                      path: pathRef.current,
+                    });
                     conflictRef.current = null;
                     setConflict(null);
                     dirtyRef.current = true;

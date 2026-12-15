@@ -138,7 +138,8 @@ const ipcIo: PageFileIo = {
   stat: (path) => invoke('fs:stat', { path }),
   read: (path) => invoke('fs:readTextFile', { path }),
   exists: (path) => invoke('fs:exists', { path }),
-  write: (path, content) => invoke('fs:writeTextFile', { path, content, createParentDirs: true }),
+  write: (path, content, base) =>
+    invoke('fs:writeTextFile', { path, content, createParentDirs: true, ...base }),
   renameLinked: async (from, to) => {
     await invoke('fs:renameLinked', { from, to });
   },
@@ -329,6 +330,7 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
       path: fromPath,
       text,
       baseVersion: baseVersionRef.current,
+      baseText: baseTextRef.current,
     });
     if (result.kind === 'conflict') {
       // 不静默覆盖任一版本：暂停自动保存，交给横幅处理。
@@ -800,7 +802,7 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
           }
         }
         if (!(await invoke('fs:exists', { path: nextPath }))) {
-          await invoke('fs:writeTextFile', {
+          await invoke('fs:createTextFile', {
             path: nextPath,
             content: `# ${titleFromPath(nextPath)}\n\n`,
             createParentDirs: true,
@@ -864,6 +866,7 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
     void (async () => {
       const info = await invoke('fs:stat', { path: pathRef.current });
       baseVersionRef.current = fileVersionOf(info);
+      baseTextRef.current = await invoke('fs:readTextFile', { path: pathRef.current });
       setConflict(null);
       setSaveState('saving');
       setSaveError(null);

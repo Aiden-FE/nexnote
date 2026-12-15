@@ -101,7 +101,8 @@ export class BinaryService {
     input: { base64?: string; name?: string },
     targetDir: string,
   ): Promise<{ path: string; sha256: string }> {
-    const root = this.requireRoot();
+    const session = this.fs.capture();
+    const { root } = session;
     if (!input.base64) {
       throw new BinaryServiceError(
         tCurrent('binary.error.IMPORT_SOURCE_MISSING'),
@@ -140,9 +141,20 @@ export class BinaryService {
     let name = path.basename(raw).length > 0 ? path.basename(raw) : `导入文档${ext}`;
     if (!name.toLowerCase().endsWith(ext)) name = `${name}${ext}`;
     const relPath = targetDir ? `${targetDir}/${name}` : name;
-    const written = await this.fs.importBinaryFile(relPath, bytes, { createParentDirs: true });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    await new MetadataStore(root,this.fs.writes).write(written, { format: kind, sourceSha256: sha256 });
+    const written = await this.fs.importBinaryFile(
+      relPath,
+      bytes,
+      {
+        createParentDirs: true,
+        sidecar: (file) =>
+          new MetadataStore(root, this.fs.writes).plan(file, {
+            format: kind,
+            sourceSha256: sha256,
+          }),
+      },
+      session,
+    );
     return { path: written, sha256 };
   }
 
@@ -156,7 +168,8 @@ export class BinaryService {
     kind: BinaryKind,
     opts: { title?: string; targetDir?: string } = {},
   ): Promise<{ path: string; sha256: string }> {
-    const root = this.requireRoot();
+    const session = this.fs.capture();
+    const { root } = session;
     const title = opts.title ?? '未命名';
     const baseName = sanitizeBaseName(title);
     const ext = EXT_BY_KIND[kind];
@@ -172,9 +185,20 @@ export class BinaryService {
     }
 
     const bytes = await renderEmptyBinary(kind, title);
-    const written = await this.fs.importBinaryFile(relPath, bytes, { createParentDirs: true });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    await new MetadataStore(root,this.fs.writes).write(written, { format: kind, sourceSha256: sha256 });
+    const written = await this.fs.importBinaryFile(
+      relPath,
+      bytes,
+      {
+        createParentDirs: true,
+        sidecar: (file) =>
+          new MetadataStore(root, this.fs.writes).plan(file, {
+            format: kind,
+            sourceSha256: sha256,
+          }),
+      },
+      session,
+    );
     return { path: written, sha256 };
   }
 
@@ -225,6 +249,7 @@ export class BinaryService {
     data: unknown,
     expectedSha256: string,
   ): Promise<{ sha256: string }> {
+    const session = this.fs.capture();
     const current = await this.readBytes(relPath, kind);
     const actual = createHash('sha256').update(current).digest('hex');
     if (actual !== expectedSha256) {
@@ -273,7 +298,7 @@ export class BinaryService {
       // ADR-0015 Decision 4：恢复模型未涵盖的主题资源、外框/关联线等原始 archive entries。
       bytes = await preserveXmindReadonly(current, rebuilt);
     }
-    await this.fs.writeBytes(relPath,bytes,expectedSha256);
+    await this.fs.writeBytes(relPath, bytes, expectedSha256, true, session);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     return { sha256 };
   }

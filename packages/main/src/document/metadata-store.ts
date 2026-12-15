@@ -24,7 +24,8 @@ export class MetadataStore {
     let names: string[];
     try {
       names = await fsp.readdir(dir);
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       return [];
     }
     const result: Array<{ documentPath: string; file: string }> = [];
@@ -86,7 +87,24 @@ export class MetadataStore {
     await this.move([{ file: this.pathFor(fromPath), to: this.pathFor(toPath) }]);
   }
 
+  async planMove(from: string, to: string | undefined, isDir: boolean) {
+    const files = isDir
+      ? await this.entriesUnder(from)
+      : [{ file: this.pathFor(from), documentPath: from }];
+    return this.planFiles(
+      files.map((e) => ({
+        file: e.file,
+        to: to ? this.pathFor(to + e.documentPath.slice(from.length)) : undefined,
+      })),
+    );
+  }
+
   private async move(files: Array<{ file: string; to?: string }>) {
+    const changes = await this.planFiles(files);
+    if (changes.length) await this.gate.write(this.root, changes);
+  }
+
+  private async planFiles(files: Array<{ file: string; to?: string }>) {
     const changes: Change[] = [];
     for (const { file, to } of files) {
       const bytes = await fsp.readFile(file).catch((e: NodeJS.ErrnoException) => {
@@ -97,6 +115,6 @@ export class MetadataStore {
       changes.push({ path: this.relative(file), base: digest(bytes), bytes: null });
       if (to) changes.push({ path: this.relative(to), base: null, bytes });
     }
-    if (changes.length) await this.gate.write(this.root, changes);
+    return changes;
   }
 }

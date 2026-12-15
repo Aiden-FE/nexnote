@@ -19,7 +19,11 @@ export interface BuiltinToolDeps {
     read(path: string): Promise<string>;
     write(path: string, content: string): Promise<unknown>;
     /** Shared atomic write seam used by full-mode/batch edits. */
-    writeTransaction?(writes: Array<{ path: string; content: string }>): Promise<unknown>;
+    capture?(): { root: string; check: () => void };
+    writeTransaction?(
+      writes: Array<{ path: string; content: string; baseText: string }>,
+      session?: { root: string; check: () => void },
+    ): Promise<unknown>;
   };
   /** 三阶段检索（DEV-011 RetrievalService.retrieve）。 */
   retrieve: (query: string) => Promise<{
@@ -114,8 +118,7 @@ export function createBuiltinTools(deps: BuiltinToolDeps): AgentTool[] {
       },
     },
     async execute(input) {
-      if (!deps.document)
-        throw new Error(tCurrent('agent.error.DOCUMENT_SERVICE_UNAVAILABLE'));
+      if (!deps.document) throw new Error(tCurrent('agent.error.DOCUMENT_SERVICE_UNAVAILABLE'));
       if (
         !isRecord(input) ||
         typeof input.path !== 'string' ||
@@ -124,6 +127,7 @@ export function createBuiltinTools(deps: BuiltinToolDeps): AgentTool[] {
       ) {
         throw new Error(tCurrent('agent.error.INVALID_EDIT_INPUT'));
       }
+      const session = deps.document.capture?.();
       const current = await deps.document.read(input.path);
       const index = current.indexOf(input.expectedText);
       if (index < 0 || current.indexOf(input.expectedText, index + 1) >= 0) {
@@ -134,7 +138,10 @@ export function createBuiltinTools(deps: BuiltinToolDeps): AgentTool[] {
       const next =
         current.slice(0, index) + input.content + current.slice(index + input.expectedText.length);
       if (deps.document.writeTransaction) {
-        await deps.document.writeTransaction([{ path: input.path, content: next }]);
+        await deps.document.writeTransaction(
+          [{ path: input.path, content: next, baseText: current }],
+          session,
+        );
       } else {
         await deps.document.write(input.path, next);
       }
@@ -156,14 +163,17 @@ export function createBuiltinTools(deps: BuiltinToolDeps): AgentTool[] {
       },
     },
     async execute(input) {
-      if (!deps.document)
-        throw new Error(tCurrent('agent.error.DOCUMENT_SERVICE_UNAVAILABLE'));
+      if (!deps.document) throw new Error(tCurrent('agent.error.DOCUMENT_SERVICE_UNAVAILABLE'));
       if (!isRecord(input) || typeof input.path !== 'string' || typeof input.content !== 'string')
         throw new Error(tCurrent('agent.error.INVALID_APPEND_INPUT'));
+      const session = deps.document.capture?.();
       const current = await deps.document.read(input.path);
       const next = current + (current.endsWith('\n') ? '' : '\n') + input.content;
       if (deps.document.writeTransaction) {
-        await deps.document.writeTransaction([{ path: input.path, content: next }]);
+        await deps.document.writeTransaction(
+          [{ path: input.path, content: next, baseText: current }],
+          session,
+        );
       } else {
         await deps.document.write(input.path, next);
       }
