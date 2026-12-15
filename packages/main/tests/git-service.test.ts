@@ -1741,7 +1741,7 @@ describe.runIf(runIfGit())('同步链路：等待中的自动提交不再被丢�
     ).toBe(true);
   });
 
-  it('自动同步失败按倍数退避（第二跳为 2×interval，而不是恒定周期）', async () => {
+  it('网络重试间隔依次为基础周期的 1、2、4 倍并封顶', async () => {
     await service.initialize(root);
     const originalSync = service.sync.bind(service);
     const calls: number[] = [];
@@ -1758,11 +1758,13 @@ describe.runIf(runIfGit())('同步链路：等待中的自动提交不再被丢�
       service.configureAutoSync(1, 'rebase');
       await vi.advanceTimersByTimeAsync(1_000);
       expect(calls).toHaveLength(1);
-      // backoff=2 之后，第二个 interval 内不应再触发
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect(calls).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect(calls).toHaveLength(2);
+      for (const interval of [1000, 2000, 4000, 4000]) {
+        const count = calls.length;
+        await vi.advanceTimersByTimeAsync(interval - 1);
+        expect(calls).toHaveLength(count);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(calls).toHaveLength(count + 1);
+      }
     } finally {
       service.stopAutoSync();
       vi.useRealTimers();

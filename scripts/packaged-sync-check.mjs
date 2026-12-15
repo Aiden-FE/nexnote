@@ -56,6 +56,8 @@ console.log(home);
 trace('source', {
   installerSha256: process.env.NEXNOTE_CHECK_INSTALLER,
   binary: sha(readFileSync(binary)),
+  platform: process.platform,
+  arch: process.arch,
   commit: git(process.cwd(), 'rev-parse', 'HEAD'),
   version: git(home, '--version'),
 });
@@ -96,9 +98,43 @@ const wake = () =>
     powerMonitor.emit('resume');
   });
 const status = () => invoke('git:getStatus');
+let sampling = false,
+  sampledAt = 0;
+async function sample(force = false) {
+  if (!sampling || (!force && Date.now() - sampledAt < 60000)) return;
+  const state = await status();
+  const stats = await app.evaluate(() => ({
+    pid: process.pid,
+    rss: process.memoryUsage().rss,
+    uptime: process.uptime(),
+    resources: process.getActiveResourcesInfo().length,
+  }));
+  assert.equal(stats.pid, pid);
+  const handles =
+    process.platform === 'win32'
+      ? Number(
+          execFileSync(
+            'pwsh',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              '(Get-Process -Id ' + pid + ').HandleCount',
+            ],
+            { windowsHide: true, timeout: 15000 },
+          ),
+        )
+      : undefined;
+  if (process.platform === 'win32') assert.ok(Number.isSafeInteger(handles) && handles > 0);
+  sampledAt = Date.now();
+  trace('sample', { ...stats, handles, state });
+  assert.equal(state.runtime.incidents.length, 0);
+  assert.notEqual(state.runtime.phase, 'blocked');
+}
 async function wait(predicate, timeout = 30000) {
   const start = Date.now();
   while (Date.now() - start < timeout) {
+    await sample();
     if (await predicate()) return;
     await sleep(timeout > 30000 ? 5000 : 500);
   }
@@ -173,9 +209,11 @@ try {
       source: 'backoff-timer',
     });
   }
-  await reconnect(peer);
-  const begin = Date.now();
   const long = process.argv.includes('--soak');
+  sampling = long;
+  await sample(true);
+  const begin = Date.now();
+  await reconnect(peer);
   const idleRound = (n) => n % 8 !== 0;
   let i = 0;
   do {
@@ -235,6 +273,7 @@ try {
     }
     i++;
   } while (long && Date.now() - begin < 86400000);
+  await sample(true);
   trace('verified', { elapsed: Date.now() - begin, cycles: i });
 } finally {
   remote.close();

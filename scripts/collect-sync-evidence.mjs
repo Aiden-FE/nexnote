@@ -39,7 +39,7 @@ export function assemble(input, dir) {
         runs: events.length,
         passed: events.length,
         required,
-        seed: events[0].seed,
+        seed: [...new Set(events.map((e) => e.seed))].sort().join(','),
         injection: [...new Set(events.map((e) => e.injection))].sort().join(','),
         orders: new Set(events.map((e) => e.order)).size,
         contentVerified: events.filter((e) => e.contentVerified === true).length,

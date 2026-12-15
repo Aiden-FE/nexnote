@@ -170,6 +170,18 @@ for (const channel of ['stable', 'beta', 'alpha']) {
       collect(report);
       const input = { ...want, allRequiredChecksPassed: true, sync: report, traces };
       check(assemble(input, dir).sync);
+      const splitRuns = structuredClone(input);
+      const mixed = splitRuns.traces.filter((e) => e.step === 'windows-x64/matrix/mixed');
+      mixed.forEach((e, i) => {
+        e.seed = String(20261215 + Math.floor(i / 100));
+      });
+      const split = assemble(splitRuns, dir).sync;
+      assert.equal(
+        split.matrix['windows-x64'].scenarios.mixed.seed,
+        [...new Set(mixed.map((e) => e.seed))].join(','),
+      );
+      split.matrix['windows-x64'].scenarios.mixed.seed = mixed[0].seed;
+      assert.throws(() => check(split), /sync evidence/);
       assert.throws(() => assemble({ ...input, traces: traces.slice(1) }, dir));
       assert.throws(() =>
         assemble({ ...input, traces: [...traces, { ...traces[0], status: 'failed' }] }, dir),

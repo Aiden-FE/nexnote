@@ -218,7 +218,8 @@ export function validateSync(report, want, dir) {
           new Set(traces.map((e) => e.operationId)).size === scenario.runs &&
           traces.every(
             (e) =>
-              e.seed === scenario.seed &&
+              text(e.seed) &&
+              !e.seed.includes(',') &&
               e.recovered === true &&
               e.contentVerified === true &&
               text(e.order) &&
@@ -228,7 +229,8 @@ export function validateSync(report, want, dir) {
         id + '/traces',
       );
       requireEvidence(
-        scenario.injection === [...new Set(traces.map((e) => e.injection))].sort().join(',') &&
+        scenario.seed === [...new Set(traces.map((e) => e.seed))].sort().join(',') &&
+          scenario.injection === [...new Set(traces.map((e) => e.injection))].sort().join(',') &&
           scenario.orders === new Set(traces.map((e) => e.order)).size,
         id + '/counts',
       );

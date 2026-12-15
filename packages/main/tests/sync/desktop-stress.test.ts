@@ -1,3 +1,5 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import { it, expect, vi } from 'vitest';
 import { join, dirname } from 'node:path';
 import { writeFileSync, readFileSync } from 'node:fs';
@@ -27,7 +29,15 @@ it(
       const before = [snapshot('baseline-a'), snapshot('baseline-b', b)];
       const starts = [0, 0],
         finishes = [0, 0];
-      const engines = [a, b].map((root, device) => {
+      const peer = fork(join(import.meta.dirname, 'empty-peer.mjs'), [b], { execArgv: [] });
+      const exited = once(peer, 'exit');
+      const receive = async () => {
+        const [message] = await once(peer, 'message', { signal: AbortSignal.timeout(25000) });
+        expect(message.pid).toBe(peer.pid);
+        return message;
+      };
+      const ready = receive();
+      const engines = [a].map((root, device) => {
         const coordinator = new VaultCoordinator({
           observe({ root: _root, ownerToken: _token, ...event }) {
             if (event.kind !== 'auto-sync') return;
@@ -39,26 +49,42 @@ it(
         const engine = new SyncEngine({ useSystemGit: true, coordinator });
         engine.setRoot(root);
         engine.configureAutoSync(300);
-        return { engine, coordinator, root };
+        return { engine, coordinator, root, pid: process.pid };
       });
       try {
+        expect((await ready).phase).toBe('ready');
         for (const id of ['E0', 'E9']) {
           for (let i = 0; i < rounds; i++) {
             const order = permute(i);
             const devices = id === 'E0' ? [0] : i % 2 ? [1, 0] : [0, 1];
-            record('round', { id, i, devices, order });
+            const pids = devices.map((d) => (d === 0 ? process.pid : peer.pid));
+            expect(new Set(pids).size).toBe(devices.length);
+            record('round', { id, i, devices, order, pids });
             const previous = starts.slice();
+            const response = id === 'E9' ? receive() : null;
             for (const d of devices) {
+              if (d === 1) {
+                peer.send({ order, i });
+                continue;
+              }
               const { engine, coordinator, root } = engines[d]!;
               // Hold the lane for this turn so all queued events join the same request.
               void coordinator.run(root, 'barrier', async () => {});
               engine.scheduler.trigger('timer');
               for (const source of order) engine.scheduler.trigger(source);
             }
+            if (response) {
+              const result = await response;
+              expect(result).toMatchObject({ phase: 'scheduled', i });
+              for (const event of result.events) {
+                if (event.stage === 'start') starts[1]!++;
+                if (event.stage === 'finish' && event.code === 'OK') finishes[1]!++;
+                record(event.stage, { ...event, device: 1, pid: peer.pid });
+              }
+            }
             await vi.waitFor(
               () => {
-                for (const d of devices)
-                  expect(engines[d]!.engine.scheduler.state.phase).toBe('scheduled');
+                expect(engines[0]!.engine.scheduler.state.phase).toBe('scheduled');
               },
               { timeout: 20000, interval: 25 },
             );
@@ -67,11 +93,13 @@ it(
               expect(finishes[d]).toBe(starts[d]);
               expect(snapshot(id + '-' + i, [a, b][d]!)).toEqual(before[d]);
             }
-            record('verified', { id, i, order, devices, finishes: finishes.slice() });
+            record('verified', { id, i, order, devices, pids, finishes: finishes.slice() });
           }
         }
       } finally {
         for (const e of engines) e.engine.stopAutoSync();
+        if (peer.connected) peer.disconnect();
+        await exited;
       }
     });
   },

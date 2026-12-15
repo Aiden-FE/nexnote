@@ -1,0 +1,59 @@
+import { expect, it, vi } from 'vitest';
+import { SyncDiagnostics } from '../../src/sync/diagnostics';
+import { join, dirname } from 'node:path';
+import { readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { SyncEngine } from '../../src/git/sync-engine';
+import { scenario, digest } from './git-lab';
+
+it('parallel status reads leave the index unchanged even when its stat cache is stale', async () => {
+  await scenario('status-index', async ({ a, record }) => {
+    const engine = new SyncEngine({ useSystemGit: true });
+    engine.setRoot(a);
+    const index = join(a, '.git/index');
+    utimesSync(join(a, 'doc.md'), 1, 1);
+    const before = digest(readFileSync(index));
+    const statuses = await Promise.all([engine.status(), engine.statusFor(a)]);
+    const after = digest(readFileSync(index));
+    record('observed', { before, after });
+    expect(statuses.map((s) => s.changed)).toEqual([0, 0]);
+    expect(after).toBe(before);
+  });
+});
+
+it('an external index lock defers automatic sync without creating an integration incident', async () => {
+  await scenario('external-index-lock', async ({ a, snapshot, record, git }) => {
+    const diagnostics = new SyncDiagnostics(join(dirname(a), 'profile'));
+    const engine = new SyncEngine({ useSystemGit: true, diagnostics });
+    engine.setRoot(a);
+    engine.setDerivation(async () => []);
+    const before = snapshot('before');
+    writeFileSync(join(a, 'doc.md'), 'local change\n');
+    git(a, 'commit', '-am', 'ahead');
+    const ahead = snapshot('ahead');
+    const lock = join(a, '.git/index.lock');
+    writeFileSync(lock, 'external');
+    try {
+      await expect(engine.refreshDerived(a)).rejects.toMatchObject({ code: 'LOCK_BLOCKED' });
+      expect(diagnostics.open(a)).toEqual([]);
+      engine.configureAutoSync(300);
+      engine.scheduler.trigger('timer');
+      await vi.waitFor(
+        () => expect(['blocked', 'backoff']).toContain(engine.scheduler.state.phase),
+        { timeout: 10000 },
+      );
+      record('wait', { phase: engine.scheduler.state.phase, code: engine.scheduler.state.code });
+      expect(engine.scheduler.state).toMatchObject({ phase: 'backoff', code: 'LOCK_BLOCKED' });
+      expect(readFileSync(lock, 'utf8')).toBe('external');
+      unlinkSync(lock);
+      await vi.waitFor(() => expect(engine.scheduler.state.phase).toBe('scheduled'), {
+        timeout: 10000,
+      });
+      expect(diagnostics.open(a)).toEqual([]);
+      expect(snapshot('after').doc).toEqual(ahead.doc);
+      expect(git(a, 'rev-parse', 'origin/main')).toBe(ahead.head);
+      expect(before.head).not.toBe(ahead.head);
+    } finally {
+      engine.stopAutoSync();
+    }
+  });
+}, 30000);

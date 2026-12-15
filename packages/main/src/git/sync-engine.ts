@@ -239,6 +239,7 @@ export class SyncEngine {
     try {
       await this.commitDerived(tx);
     } catch (error) {
+      if (error instanceof GitServiceError && error.code === 'LOCK_BLOCKED') throw error;
       throw new GitServiceError('DERIVED_WRITE_BLOCKED', 'DERIVED_WRITE_BLOCKED', { cause: error });
     }
   }
@@ -364,6 +365,9 @@ export class SyncEngine {
         ].includes(f),
       );
       const unmerged = await git.raw(['ls-files', '-u', '-z']);
+      if (!unmerged && markers.length === 1 && markers[0] === 'index.lock') {
+        throw new GitServiceError('LOCK_BLOCKED', 'LOCK_BLOCKED');
+      }
       if (markers.length || unmerged) {
         this.diagnostics?.detect(
           tx.root,
@@ -1761,6 +1765,8 @@ export class SyncEngine {
     try {
       this.assertEditorSafety(root);
       if (await this.hasPendingGitOperation(root)) throw new TargetError('OPERATION_IN_PROGRESS');
+      if (await this.hasGitDirEntry(root, 'index.lock'))
+        throw new GitServiceError('LOCK_BLOCKED', 'LOCK_BLOCKED');
       if (this.coordinator.ledger.read(root).derived) await this.applyDerived(tx);
       let migrated:
         { target: Awaited<ReturnType<GitAdapter['bind']>>; upstream: string } | undefined;
@@ -2766,6 +2772,9 @@ export class SyncEngine {
         env[`GIT_CONFIG_VALUE_${index}`] = entry.slice(separator + 1);
       });
     }
+    // Concurrent status reads must never take index.lock to refresh Git's
+    // stat cache. Required locks on actual writes are unaffected.
+    env.GIT_OPTIONAL_LOCKS = '0';
     const instance = simpleGit({
       baseDir,
       binary,
