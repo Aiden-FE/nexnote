@@ -2593,6 +2593,10 @@ export async function runSmokeIfEnabled(): Promise<void> {
       const durationMs = 2_000;
       const startedAt = performance.now();
       let wheels = 0;
+      const viewport = graphSurface.querySelector<HTMLElement>('.react-flow__viewport');
+      const originalTransform = viewport?.style.transform;
+      let zoomed = false;
+      let cachedEdges = 0;
       while (performance.now() - startedAt < durationMs || (wheels < 50 && performance.now() - startedAt < 5000)) {
         wheels += 1;
         const pane = document.querySelector<HTMLElement>('.react-flow__pane') ?? graphSurface;
@@ -2606,6 +2610,9 @@ export async function runSmokeIfEnabled(): Promise<void> {
           }),
         );
         await sleep(16);
+        zoomed ||= !!viewport && viewport.style.transform !== originalTransform;
+        const cache = viewport?.querySelector<HTMLCanvasElement>('canvas[data-graph-edges]');
+        if (cache) cachedEdges = Math.max(cachedEdges, Number(cache.dataset.graphEdges));
       }
       sampling = false;
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -2613,8 +2620,17 @@ export async function runSmokeIfEnabled(): Promise<void> {
       const fps = sample.frames * 1000 / (performance.now() - startedAt);
       check(
         '500 节点 / 2000 边连续交互 FPS ≥ 30',
-        fps >= 30 && sample.wheels >= 50,
-        `fps=${fps.toFixed(1)} wheels=${sample.wheels}`,
+        fps >= 30 && sample.wheels >= 50 && zoomed,
+        `fps=${fps.toFixed(1)} wheels=${sample.wheels} zoomed=${zoomed} cachedEdges=${cachedEdges}`,
+      );
+      check(
+        '缩放结束后恢复全部图谱矢量边',
+        await waitFor(() => {
+          const edges = viewport?.querySelector<HTMLElement>('.react-flow__edges');
+          return !!edges && !viewport?.querySelector('canvas[data-graph-edges]') &&
+            getComputedStyle(edges).opacity === '1' &&
+            edges.querySelectorAll('.react-flow__edge-path').length >= (graphSeed.links ?? 2000);
+        }),
       );
     } else {
       check('React Flow 交互 surface 存在', false);

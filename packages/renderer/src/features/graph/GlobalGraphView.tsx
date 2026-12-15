@@ -1,5 +1,5 @@
 import { openDocumentTab } from '../../lib/open-document';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -11,6 +11,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { useIndexStore } from '../../stores/index-store';
 import { filterGraph, graphElements, layoutGraph, uniqueFolders, uniqueTags } from './model';
+import { cacheEdges } from './edge-cache';
 import { graphNodeTypes } from './GraphPageNode';
 import { useI18n } from '../../lib/i18n';
 
@@ -25,7 +26,7 @@ export function GlobalGraphView() {
   const [hoverPath, setHoverPath] = useState<string | null>(null);
 
   useEffect(() => {
-    if (status === 'idle' || status === 'stale' || status === 'error') void loadGraph();
+    if (status === 'idle' || status === 'stale') void loadGraph();
   }, [status, loadGraph]);
 
   const filtered = useMemo(
@@ -37,8 +38,16 @@ export function GlobalGraphView() {
     () => graphElements(filtered, positions, hoverPath),
     [filtered, positions, hoverPath],
   );
+  const container = useRef<HTMLDivElement>(null);
+  const restore = useRef<(() => void) | undefined>(undefined);
+  function restoreEdges() {
+    restore.current?.();
+    restore.current = undefined;
+  }
   const [nodes, setNodes, onNodesChange] = useNodesState(elements.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(elements.edges);
+
+  useEffect(() => restoreEdges, [edges, nodes]);
 
   useEffect(() => {
     setNodes(elements.nodes);
@@ -50,12 +59,12 @@ export function GlobalGraphView() {
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2">
         <strong className="text-sm">{tr('graph.title')}</strong>
         <span className="text-xs text-muted-foreground">
-          {status === 'loading'
-            ? tr('graph.loading')
-            : tr('graph.summary', {
-                pages: filtered.pages.length,
-                links: filtered.links.length,
-              })}
+          {(status !== 'loading' || graph.pages.length > 0) &&
+            tr('graph.summary', {
+              pages: filtered.pages.length,
+              links: filtered.links.length,
+            })}
+          {status === 'loading' && <span className="ml-1">{tr('graph.loading')}</span>}
         </span>
         <label className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
           {tr('graph.tag')}
@@ -99,13 +108,22 @@ export function GlobalGraphView() {
           {tr('graph.isolated')}
         </label>
       </div>
-      <div className="relative min-h-0 flex-1 [&_.react-flow__viewport]:will-change-transform">
+      <div
+        ref={container}
+        className="relative min-h-0 flex-1 [&_.react-flow__viewport]:will-change-transform"
+      >
         <ReactFlow
           nodes={nodes}
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           nodeTypes={graphNodeTypes}
+          onMoveStart={(event) => {
+            if (event?.type === 'wheel' && container.current && !restore.current) {
+              restore.current = cacheEdges(container.current, edges.length);
+            }
+          }}
+          onMoveEnd={restoreEdges}
           onNodeMouseEnter={(_, node) => setHoverPath(node.id)}
           onNodeMouseLeave={() => setHoverPath(null)}
           onNodeClick={(_, node) => void openDocumentTab(node.id)}

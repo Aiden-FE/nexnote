@@ -1,6 +1,7 @@
 // Only run installers on a disposable hosted runner. No release credentials.
 import { execFileSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -49,15 +50,17 @@ const run = (bin, args, cwd = base) =>
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
   }).trimEnd();
-run('curl', [
-  '-fsSL',
-  '--retry',
-  '3',
-  '-o',
-  old,
-  'https://github.com/Aiden-FE/nexnote/releases/download/v0.0.36/' + oldName,
-]);
-assert.equal(hash(old), digest);
+function downloadPrevious() {
+  run('curl', [
+    '-fsSL',
+    '--retry',
+    '3',
+    '-o',
+    old,
+    'https://github.com/Aiden-FE/nexnote/releases/download/v0.0.36/' + oldName,
+  ]);
+  assert.equal(hash(old), digest);
+}
 function install(artifact, prior) {
   const dest = join(base, 'app');
   if (process.platform === 'win32') {
@@ -91,8 +94,10 @@ git('init', '-b', 'main');
 git('config', 'user.name', 'QA');
 git('config', 'user.email', 'qa@example.invalid');
 const doc = join(fixture, 'legacy.md');
-writeFileSync(doc, 'before upgrade exercise\n');
-git('add', 'legacy.md');
+const baseline = join(fixture, 'baseline.md');
+writeFileSync(baseline, 'before upgrade exercise\n');
+const original = hash(baseline);
+git('add', 'baseline.md');
 git('commit', '-m', 'before');
 const head = git('rev-parse', 'HEAD');
 
@@ -115,20 +120,25 @@ async function check(executablePath, expected, first) {
         (path) => window.nexnote.invoke('vault:open', { path }),
         fixture,
       );
-      assert.equal(result.ok, true);
+      assert.equal(result.ok, true, JSON.stringify(result.error));
+    }
+    await page.waitForFunction(
+      async (expected) =>
+        (await window.nexnote.invoke('vault:getState')).data?.vault?.root === expected,
+      fixture,
+    );
+    const seed = await page.evaluate(() =>
+      window.nexnote.invoke('fs:readTextFile', { path: 'baseline.md' }),
+    );
+    assert.equal(seed.data, 'before upgrade exercise\n', JSON.stringify(seed.error));
+    if (first) {
       const saved = await page.evaluate(() =>
         window.nexnote.invoke('fs:writeTextFile', {
           path: 'legacy.md',
           content: 'saved on previous version\n',
         }),
       );
-      assert.equal(saved.ok, true);
-    } else {
-      await page.waitForFunction(
-        async (expected) =>
-          (await window.nexnote.invoke('vault:getState')).data?.vault?.root === expected,
-        fixture,
-      );
+      assert.equal(saved.ok, true, JSON.stringify(saved));
     }
     const result = await page.evaluate(() =>
       window.nexnote.invoke('fs:readTextFile', { path: 'legacy.md' }),
@@ -158,28 +168,39 @@ async function check(executablePath, expected, first) {
     console.log('Closed', expected);
   }
 }
-await check(install(old, true), '0.0.36', true);
-const before = hash(doc);
-const binary = install(candidate, false);
-await check(binary, version, false);
-assert.equal(hash(doc), before);
-git('merge-base', '--is-ancestor', head, 'HEAD');
 const installerSha256 = hash(candidate);
-writeFileSync(
-  report,
-  JSON.stringify({
-    commit: process.env.GITHUB_SHA,
-    platform,
-    file,
-    installerSha256,
-    previous: digest,
-    head,
-    before,
-    after: hash(doc),
-    installedVersion: version,
-    upgrade: true,
-  }),
-);
+let binary;
+try {
+  downloadPrevious();
+  await check(install(old, true), '0.0.36', true);
+  const before = hash(doc);
+  binary = install(candidate, false);
+  await check(binary, version, false);
+  assert.equal(hash(baseline), original);
+  assert.equal(hash(doc), before);
+  git('merge-base', '--is-ancestor', head, 'HEAD');
+  writeFileSync(
+    report,
+    JSON.stringify({
+      commit: process.env.GITHUB_SHA,
+      platform,
+      file,
+      installerSha256,
+      previous: digest,
+      head,
+      original,
+      before,
+      after: hash(doc),
+      installedVersion: version,
+      upgrade: true,
+    }),
+  );
+} catch (error) {
+  // Preserve an upgrade failure while still collecting independent crash evidence.
+  console.error('Upgrade validation failed', error);
+  process.exitCode = 1;
+  binary ??= install(candidate, !existsSync(join(base, 'app')));
+}
 execFileSync(process.execPath, ['scripts/packaged-sync-check.mjs', binary], {
   windowsHide: true,
   stdio: 'inherit',

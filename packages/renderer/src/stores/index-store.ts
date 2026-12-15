@@ -48,6 +48,7 @@ let tagLoadGeneration = 0;
 let summaryLoadGeneration = 0;
 let backlinkGeneration = 0;
 let graphLoadGeneration = 0;
+let graphRevision = 0;
 
 /** 进程内绑定一次 index:statusChanged 推送。 */
 export function bindIndexEvents(): void {
@@ -157,11 +158,23 @@ export const useIndexStore = create<IndexState>((set, get) => ({
 
   async loadGraph() {
     const generation = ++graphLoadGeneration;
+    const revision = graphRevision;
+    const previous = get().graph;
     set({ graphStatus: 'loading' });
     try {
       const graph = await invoke('index:graph');
       if (generation !== graphLoadGeneration) return;
-      set({ graph, graphStatus: 'ready' });
+      // A watcher batch may repeat the snapshot just returned by a full rebuild.
+      // Preserve dragged positions and avoid another spring simulation in that case.
+      const unchanged =
+        previous.pages.length > 0 &&
+        previous.pages.length === graph.pages.length &&
+        previous.links.length === graph.links.length &&
+        JSON.stringify(previous) === JSON.stringify(graph);
+      set({
+        graph: unchanged ? previous : graph,
+        graphStatus: revision === graphRevision ? 'ready' : 'stale',
+      });
     } catch (e) {
       if (generation !== graphLoadGeneration) return;
       set({
@@ -178,10 +191,13 @@ export const useIndexStore = create<IndexState>((set, get) => ({
   },
 
   applyStatusEvent(status) {
+    if (status.phase === 'ready') graphRevision++;
     set((state) => ({
       status,
       graphStatus:
-        status.phase === 'ready' && state.graphStatus === 'ready' ? 'stale' : state.graphStatus,
+        status.phase === 'ready' && (state.graphStatus === 'ready' || state.graphStatus === 'error')
+          ? 'stale'
+          : state.graphStatus,
     }));
   },
 
