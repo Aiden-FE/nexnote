@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { join } from 'node:path';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { SyncEngine } from '../../src/git/sync-engine';
 import { VaultSession } from '../../src/vault/vault-session';
 import { VaultCoordinator } from '../../src/sync/coordinator';
-import { scenario } from './git-lab';
+import { scenario, digest } from './git-lab';
 
 it.each(['index.lock', 'legacy', 'late-lock'])(
   'refuses %s before modifying config, ignore, or index',
@@ -40,15 +40,17 @@ it.each(['index.lock', 'legacy', 'late-lock'])(
     });
   },
 );
-it('opening a tracked ignore template leaves a verified pending change and repeated sync converges', async () => {
+it('opening a shared vault cannot manufacture an ignore-only commit', async () => {
   await scenario('takeover-repeat', async ({ a, snapshot }) => {
     const engine = new SyncEngine({ useSystemGit: true });
     await engine.ensureSyncGuard(a);
     engine.setRoot(a);
-    expect(engine.hasPendingAutoCommit()).toBe(true);
+    expect(engine.hasPendingAutoCommit()).toBe(false);
+    const before = snapshot('opened');
     await engine.sync({ strategy: 'merge' });
     const synced = snapshot('after');
     expect(synced.status).toBe('');
+    expect(synced.head).toBe(before.head);
     await engine.ensureSyncGuard(a);
     await engine.sync({ strategy: 'merge' });
     expect(snapshot('reopened')).toEqual(synced);
@@ -135,3 +137,50 @@ it('syncs ordinary Markdown setext headings without a local conflict', async () 
     expect(snapshot('synced').status).toBe('');
   });
 }, 30000);
+
+it.each(['partial', 'missing'])(
+  'E10: opening both clones with %s shared ignore rules allows fast-forward without divergence',
+  async (mode) => {
+    await scenario('open-pair-' + mode, async ({ a, b, git, snapshot }) => {
+      if (mode === 'missing') {
+        git(a, 'rm', '.gitignore');
+        git(a, 'commit', '-m', 'no rules');
+        git(a, 'push');
+        git(b, 'pull', '--ff-only');
+      }
+      const first = snapshot('baseline');
+      for (const root of [a, b]) {
+        const coordinator = new VaultCoordinator();
+        const engine = new SyncEngine({ useSystemGit: true, coordinator });
+        engine.setRoot(root);
+        const session = new VaultSession({
+          coordinator,
+          appStore: { setLastVault() {}, touchRecent() {} } as never,
+          windows: { sendToMainWindow() {} } as never,
+        });
+        await session.open(root, (_info, tx) => engine.ensureSyncGuard(root, tx));
+        if (root === a) {
+          // Use a distinct author for the second device even when Git time is fixed.
+          git(b, 'config', 'user.name', 'device B');
+          const data = Buffer.from('edited on first device');
+          writeFileSync(join(a, 'doc.md'), data);
+          engine.registerWrites(a, [{ path: 'doc.md', sha256: digest(data) }]);
+        }
+        await engine.sync({ strategy: 'merge' });
+        expect(snapshot('stable', root).status).toBe('');
+      }
+      const final = snapshot('peer', b);
+      expect(final.head).toBe(final.remote);
+      expect(final.doc).toBe(digest('edited on first device'));
+      expect(git(a, 'rev-list', '--count', first.head + '..HEAD')).toBe('1');
+      expect(git(a, 'diff', '--name-only', first.head, 'HEAD')).toBe('doc.md');
+      mkdirSync(join(a, '.nexnote/metadata'), { recursive: true });
+      writeFileSync(join(a, '.nexnote/metadata/doc.json'), '{}');
+      writeFileSync(join(a, '.nexnote/metadata/doc.json.tmp-4'), '{}');
+      expect(git(a, 'ls-files', '--others', '--exclude-standard', '.nexnote')).toBe(
+        '.nexnote/metadata/doc.json',
+      );
+    });
+  },
+  30000,
+);

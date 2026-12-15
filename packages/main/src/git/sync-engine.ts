@@ -2615,6 +2615,24 @@ export class SyncEngine {
     if (staged.some((file) => isVaultSyncGuardedPath(file) || file === '.gitignore'))
       throw new GitServiceError('MIGRATION_STAGED', 'MIGRATION_STAGED');
     if ((await trackedDeviceFiles(git)).length) return;
+    // Opening two existing clones must not generate two independent template
+    // commits before either one has fetched. Keep runtime exclusions private.
+    if ((await git.raw(['remote'])).trim()) {
+      if (tx.root !== (await fsp.realpath(await safeVaultPath(root)))) throw Error('STALE_VAULT');
+      const file = '.nexnote/.gitignore';
+      if ((await git.raw(['ls-files', '-z', '--', file])).length) return;
+      const local = await safeVaultPath(path.join(tx.root, file));
+      tx.assertHeld();
+      await fsp
+        .writeFile(local, '/*\n!/metadata/\n/metadata/*.tmp-*\n', {
+          flag: 'wx',
+          flush: true,
+        })
+        .catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'EEXIST') throw error;
+        });
+      return;
+    }
     const clean = !(
       await git.raw(['--no-optional-locks', 'status', '--porcelain=v1', '--', '.gitignore'])
     ).length;
