@@ -83,7 +83,7 @@ function requireEvidence(value, key) {
 function text(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
-function proof(row, key) {
+function proof(row, key, want, installerSha256) {
   requireEvidence(
     row?.status === 'passed' &&
       row.failed === 0 &&
@@ -95,6 +95,9 @@ function proof(row, key) {
         (event) =>
           event?.step === key &&
           event.status === 'passed' &&
+          event.commit === want.commit &&
+          event.channel === want.channel &&
+          (!installerSha256 || event.installerSha256 === installerSha256) &&
           text(event.operationId) &&
           hex.test(event.snapshot),
       ),
@@ -176,7 +179,7 @@ export function validateSync(report, want, dir) {
     byPlatform[platform] = digests[installer];
     for (const step of smokeSteps) {
       const result = smoke.steps?.[step];
-      proof(result, platform + '/' + step);
+      proof(result, platform + '/' + step, want, smoke.installerSha256);
       requireEvidence(
         hex.test(result.before) && hex.test(result.after) && result.contentVerified === true,
         step,
@@ -196,7 +199,7 @@ export function validateSync(report, want, dir) {
     );
     for (const [id, min] of Object.entries(repetitions)) {
       const scenario = row.scenarios?.[id];
-      proof(scenario, platform + '/matrix/' + id);
+      proof(scenario, platform + '/matrix/' + id, want, row.installerSha256);
       requireEvidence(
         Number.isSafeInteger(scenario.runs) &&
           scenario.runs >= min &&
@@ -241,12 +244,14 @@ export function validateSync(report, want, dir) {
             scenario.orders <= scenario.runs,
           id + '/orders',
         );
+      for (const event of traces) clean(event.metrics, id + '/' + event.operationId);
       clean(scenario.metrics, id);
     }
   }
-  for (const step of auditSteps) proof(report.audit?.[step], step);
+  for (const step of auditSteps) proof(report.audit?.[step], step, want);
   const soak = report.soak;
-  proof(soak, 'soak');
+  proof(soak, 'soak', want, soak?.installerSha256);
+  for (const event of soak.evidence) clean(event.metrics, 'soak/' + event.operationId);
   clean(soak.metrics, 'soak');
   requireEvidence(
     platforms.includes(soak.platform) &&
@@ -265,5 +270,6 @@ export function validateSync(report, want, dir) {
       soak.end - soak.start >= 86400000,
     '24h',
   );
-  for (const step of soakSteps) proof(soak.steps?.[step], 'soak/' + step);
+  for (const step of soakSteps)
+    proof(soak.steps?.[step], 'soak/' + step, want, soak.installerSha256);
 }

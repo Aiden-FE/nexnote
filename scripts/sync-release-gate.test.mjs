@@ -108,6 +108,9 @@ for (const channel of ['stable', 'beta', 'alpha']) {
         const variants = points[id] ?? [id];
         row.evidence = Array.from({ length: runs }, (_, index) => ({
           step: key,
+          commit: want.commit,
+          channel,
+          metrics: metrics(),
           operationId: key + '-' + index,
           snapshot: hash,
           status: 'passed',
@@ -125,13 +128,15 @@ for (const channel of ['stable', 'beta', 'alpha']) {
         }
       }
       for (const p of platforms)
-        for (const key of smokeSteps) bind(report.smoke[p].steps[key], p + '/' + key);
+        for (const key of smokeSteps)
+          bind(report.smoke[p].steps[key], p + '/' + key, 1, report.smoke[p].installerSha256);
       for (const [p, row] of Object.entries(report.matrix))
         for (const [id, value] of Object.entries(row.scenarios))
           bind(value, p + '/matrix/' + id, value.runs, row.installerSha256, id);
       for (const step of auditSteps) bind(report.audit[step], step);
-      for (const step of soakSteps) bind(report.soak.steps[step], 'soak/' + step);
-      bind(report.soak, 'soak');
+      for (const step of soakSteps)
+        bind(report.soak.steps[step], 'soak/' + step, 1, report.soak.installerSha256);
+      bind(report.soak, 'soak', 1, report.soak.installerSha256);
       const check = (r) => validateSync(r, want, dir);
       check(report);
       const traces = [];
@@ -157,7 +162,21 @@ for (const channel of ['stable', 'beta', 'alpha']) {
         assemble({ ...input, traces: [...traces, { ...traces[0], status: 'failed' }] }, dir),
       );
 
+      function alter(row, change) {
+        change(row.evidence[0]);
+        row.sha256 = traceDigest(row.evidence);
+      }
       for (const [label, change] of Object.entries({
+        hiddenFailure: (r) =>
+          alter(r.matrix['windows-x64'].scenarios.E1, (e) => e.metrics.contentLoss++),
+        missingMeasurement: (r) =>
+          alter(r.matrix['windows-x64'].scenarios.E3, (e) => delete e.metrics.overlaps),
+        staleCommit: (r) => alter(r.audit.source, (e) => (e.commit = 'd'.repeat(40))),
+        wrongPlatformBuild: (r) =>
+          alter(r.smoke['macos-x64'].steps.install, (e) => (e.installerSha256 = hash)),
+        wrongSoakBuild: (r) => alter(r.soak.steps.wake, (e) => (e.installerSha256 = hash)),
+        hiddenSoakFailure: (r) => alter(r.soak, (e) => e.metrics.lostRequests++),
+        rawOverride: (r) => alter(r.audit.restart, (e) => (e.channel = 'other')),
         brokenProof: (r) => (r.audit.normal.evidence = 'does-not-exist'),
         injection: (r) => (r.matrix['windows-x64'].scenarios.E5.injection = 'head'),
         fakeTrace: (r) => (r.matrix['windows-x64'].scenarios.E1.evidence[0].recovered = false),

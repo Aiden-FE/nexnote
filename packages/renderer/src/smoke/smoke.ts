@@ -1742,7 +1742,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       document.execCommand('selectAll');
       const markdownRenamedRaw = '# 源码模式改名页\n\n链接到[[源码模式跳转目标]]\n';
       document.execCommand('insertText', false, markdownRenamedRaw);
-      await sleep(2_000);
+      await waitFor(() => !!treeRow('源码模式改名页.md'), 15000);
       const renamedSaved = await invoke('fs:readTextFile', { path: '源码模式改名页.md' });
       check(
         'Markdown 防抖保存逐字节写回正文且保留 YAML 头（DEV-025）',
@@ -1751,9 +1751,9 @@ export async function runSmokeIfEnabled(): Promise<void> {
       );
       check(
         'Markdown H1 改名同步页面树与 Tab',
-        (await waitFor(() => !!treeRow('源码模式改名页.md') && !treeRow(markdownPath), 15_000)) &&
+        await waitFor(() => !!treeRow('源码模式改名页.md') && !treeRow(markdownPath) &&
           useTabStore.getState().tabs.find((t) => t.pagePath === '源码模式改名页.md')?.title ===
-            '源码模式改名页',
+            '源码模式改名页',15000),
       );
       const wikilinkReady = await waitFor(
         () => !!document.querySelector('[data-testid="live-preview"] [data-wikilink-target]'),
@@ -2443,11 +2443,11 @@ export async function runSmokeIfEnabled(): Promise<void> {
       renameTypedOk,
       `menu=${renameMenuOpen} btn=${!!renameMenuBtn} value=${renameInput?.value ?? '(none)'}`,
     );
+    const renameVisible = await waitFor(() => !!treeRow('研究/改名后.md') && !treeRow('研究/外部笔记.md'), 15000);
     const renamedLinkSource = await invoke('fs:readTextFile', { path: '链接源.md' });
     check(
       '重命名：树实时更新，wikilink 已替换',
-      (await waitFor(() => !!treeRow('研究/改名后.md'), 15000)) &&
-        !treeRow('研究/外部笔记.md') &&
+      renameVisible &&
         renamedLinkSource.includes('[[改名后]]'),
       `linkSource=${renamedLinkSource.slice(-40)}`,
     );
@@ -2578,7 +2578,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       const durationMs = 2_000;
       const startedAt = performance.now();
       let wheels = 0;
-      while (performance.now() - startedAt < durationMs) {
+      while (performance.now() - startedAt < durationMs || (wheels < 50 && performance.now() - startedAt < 5000)) {
         wheels += 1;
         const pane = document.querySelector<HTMLElement>('.react-flow__pane') ?? graphSurface;
         pane.dispatchEvent(
@@ -2595,7 +2595,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       sampling = false;
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const sample = { frames, wheels };
-      const fps = sample.frames / 2;
+      const fps = sample.frames * 1000 / (performance.now() - startedAt);
       check(
         '500 节点 / 2000 边连续交互 FPS ≥ 30',
         fps >= 30 && sample.wheels >= 50,

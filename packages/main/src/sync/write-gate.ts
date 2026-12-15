@@ -204,34 +204,28 @@ export class WriteGate {
   }
 
   async resume(root: string) {
-    const plan = this.coordinator.ledger.read(root).plan;
-    const initial = (await load(root)) ?? (plan && (JSON.parse(plan.journal) as Journal));
-    if (!initial) return;
-    if (
-      !plan ||
-      plan.digest !== planDigest(initial) ||
-      (plan.kind !== 'save' &&
-        !(
-          plan.kind === 'template-repair' &&
-          initial.entries.length === 1 &&
-          initial.entries[0]?.path === '.gitignore'
-        ) &&
-        plan.kind !== 'restoreFile' &&
-        !(plan.kind === 'derived' && plan.source && this.hooks.checkSource))
-    )
-      throw Error('UNTRUSTED_JOURNAL');
-    return this.coordinator.run(root, 'resume-write', async (tx) => {
-      const journal = (await load(tx.root)) ?? (JSON.parse(plan.journal) as Journal);
+    return this.coordinator.resume(root, 'write', async (tx) => {
+      const plan = this.coordinator.ledger.read(tx.root).plan;
+      if (!plan) throw Error('UNTRUSTED_JOURNAL');
+      const initial = (await load(tx.root)) ?? (JSON.parse(plan.journal) as Journal);
       if (
-        !journal ||
-        planDigest(journal) !== plan.digest ||
-        this.coordinator.ledger.read(tx.root).plan?.digest !== plan.digest
+        !initial ||
+        plan.digest !== planDigest(initial) ||
+        (plan.kind !== 'save' &&
+          !(
+            plan.kind === 'template-repair' &&
+            initial.entries.length === 1 &&
+            initial.entries[0]?.path === '.gitignore'
+          ) &&
+          plan.kind !== 'restoreFile' &&
+          !(plan.kind === 'derived' && plan.source && this.hooks.checkSource))
       )
         throw Error('UNTRUSTED_JOURNAL');
+      tx.assertHeld();
       this.coordinator.ledger.update(tx.root, (state) => {
         state.plan = { ...plan, owner: tx.ownerToken! };
       });
-      await this.finish(tx, journal, plan.source, plan.kind === 'template-repair');
+      await this.finish(tx, initial, plan.source, plan.kind === 'template-repair');
     });
   }
 

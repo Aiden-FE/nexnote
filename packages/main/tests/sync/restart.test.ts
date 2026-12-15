@@ -137,3 +137,30 @@ it('E12: restore refuses to overwrite a local edit made after preview', async ()
     expect(readFileSync(join(a, 'doc.md'), 'utf8')).toBe('external');
   });
 });
+
+it('does not replay a live write when exit overlaps journal installation', async () => {
+  await scenario('live-save-exit', async ({ a, record }) => {
+    const { coordinator, session } = desktop(a);
+    await session.open(a);
+    let exiting: Promise<void> | undefined;
+    let installs = 0;
+    const gate = new WriteGate(coordinator, {
+      onPhase(j) {
+        if (j.phase === 'prepared') {
+          record('prepared');
+          exiting = session.prepareExit();
+          void exiting.catch(() => undefined);
+        }
+      },
+      onInstalled() {
+        installs++;
+      },
+    });
+    await gate.write(a, [{ path: 'save.md', base: null, bytes: Buffer.from('safe') }]);
+    expect(exiting).toBeDefined();
+    await exiting;
+    expect(installs).toBe(1);
+    expect(coordinator.ledger.read(a).plan).toBeUndefined();
+    expect(readFileSync(join(a, 'save.md'), 'utf8')).toBe('safe');
+  });
+});

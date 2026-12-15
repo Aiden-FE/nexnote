@@ -59,6 +59,45 @@ export class VaultCoordinator {
   }
 
   async run<T>(vault: string, kind: string, work: (tx: Transaction) => Promise<T>): Promise<T> {
+    return this.enqueue(vault, kind, (op) => this.transaction(op, work));
+  }
+
+  // A session can request recovery while a healthy operation is still writing
+  // its intent. Only decide whether replay is needed at the head of the FIFO.
+  async resume(
+    vault: string,
+    key: 'commit' | 'migration' | 'transfer' | 'write' | 'push' | 'upgrade',
+    work: (tx: Transaction) => Promise<void>,
+  ) {
+    const root = realpathSync.native(vault);
+    const pending = this.ledger.read(root);
+    // No evidence to replay. Do not wait in front of drain() and allow
+    // pending automatic requests to jump ahead of a switch.
+    if (
+      key === 'write'
+        ? !pending.plan && !existsSync(join(root, '.nexnote/sync-runtime/write.json'))
+        : !pending[key]
+    )
+      return;
+    return this.enqueue(root, 'resume-' + key, async (op) => {
+      const state = this.ledger.read(op.root);
+      if (!(key === 'write' ? state.plan : state[key])) {
+        if (key === 'write' && existsSync(join(op.root, '.nexnote/sync-runtime/write.json'))) {
+          this.observe({ ...op, stage: 'blocked', code: 'UNTRUSTED_JOURNAL' });
+          throw new LeaseError('UNTRUSTED_JOURNAL');
+        }
+        this.observe({ ...op, stage: 'cancelled', code: 'NO_PENDING_INTENT' });
+        return;
+      }
+      await this.transaction(op, work);
+    });
+  }
+
+  private async enqueue<T>(
+    vault: string,
+    kind: string,
+    execute: (op: Operation) => Promise<T>,
+  ): Promise<T> {
     const root = realpathSync.native(vault);
     const lane = this.lane(root);
     if (lane.draining) throw new LeaseError('VAULT_SWITCHING');
@@ -86,7 +125,7 @@ export class VaultCoordinator {
       reject,
       execute: async () => {
         try {
-          resolve(await this.transaction(operation, work));
+          resolve(await execute(operation));
         } catch (error) {
           reject(error);
         }

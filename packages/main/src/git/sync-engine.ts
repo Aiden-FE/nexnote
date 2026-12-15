@@ -1514,7 +1514,7 @@ export class SyncEngine {
   async resumeCommit(root: string) {
     const ledger = this.coordinator.ledger;
     if (!ledger.read(root).commit) return;
-    await this.coordinator.run(root, 'resume-commit', async (tx) => {
+    await this.coordinator.resume(root, 'commit', async (tx) => {
       const plan = ledger.read(root).commit;
       if (plan?.version !== 1 || !plan.paths.length || (await this.hasPendingGitOperation(root)))
         throw new TargetError('UNVERIFIED_COMMIT');
@@ -1563,17 +1563,17 @@ export class SyncEngine {
     const state = this.coordinator.ledger.read(root);
     if (state.upgrade) {
       if (state.plan) await new WriteGate(this.coordinator).resume(root);
-      await this.coordinator.run(root, 'resume-upgrade', (tx) => this.finishUpgrade(tx));
+      await this.coordinator.resume(root, 'upgrade', (tx) => this.finishUpgrade(tx));
     }
     if (this.coordinator.ledger.read(root).migration)
-      await this.coordinator.run(root, 'resume-migration', (tx) =>
+      await this.coordinator.resume(root, 'migration', (tx) =>
         restoreDeviceFiles(tx, this.coordinator.ledger),
       );
   }
 
   async resumeTransfer(root: string) {
     if (!this.coordinator.ledger.read(root).transfer) return;
-    await this.coordinator.run(root, 'resume-transfer', async (tx) => {
+    await this.coordinator.resume(root, 'transfer', async (tx) => {
       const ledger = this.coordinator.ledger;
       const plan = ledger.read(root).transfer;
       if (
@@ -1661,7 +1661,7 @@ export class SyncEngine {
   }
   async resumePush(root: string) {
     if (!this.coordinator.ledger.read(root).push) return;
-    await this.coordinator.run(root, 'resume-push', async (tx) => {
+    await this.coordinator.resume(root, 'push', async (tx) => {
       const prior = this.coordinator.ledger.read(root).push;
       if (!prior) throw new TargetError('PUSH_UNVERIFIED');
       this.coordinator.ledger.update(root, (state) => {

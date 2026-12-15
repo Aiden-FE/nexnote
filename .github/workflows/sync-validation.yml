@@ -114,6 +114,8 @@ jobs:
       - name: Configure Chromium sandbox on the isolated Linux runner
         if: runner.os == 'Linux'
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y openbox fonts-noto-cjk
           sudo chown root:root release/linux-unpacked/chrome-sandbox
           sudo chmod 4755 release/linux-unpacked/chrome-sandbox
       - name: Exercise packaged app
@@ -128,7 +130,7 @@ jobs:
           NEXNOTE_SMOKE_OUTPUT_DIR: ${{ runner.temp }}/sync-smoke
         run: |
           $env:NEXNOTE_SMOKE_EXPECTED_VERSION = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($IsLinux) { xvfb-run -a node scripts/ci-smoke.mjs }
+          if ($IsLinux) { xvfb-run -a -s "-screen 0 1920x1080x24" sh -ec 'openbox & exec node scripts/ci-smoke.mjs' }
           else { node scripts/ci-smoke.mjs }
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
