@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { VaultCoordinator } from '../../src/sync/coordinator';
 import { GitService } from '../../src/git/git-service';
-import { scenario, commitBarrier } from './git-lab';
+import { scenario, commitBarrier, digest } from './git-lab';
 
 it.each(['manual', 'timer'])(
   'E2: %s sync waits for active auto commit, no dirty retry',
@@ -24,6 +24,7 @@ it.each(['manual', 'timer'])(
       const operation = trigger === 'timer' ? 'auto-sync' : 'sync';
       let manual: Promise<unknown> | undefined;
       try {
+        app.registerWrites(a, [{ path: 'doc.md', sha256: digest('edited\n') }]);
         app.scheduleAutoCommit('edit', 500);
         const hookPid = await gate.entered;
         record('pre-commit', { hookPid, pending: app.hasPendingAutoCommit() });

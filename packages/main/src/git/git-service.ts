@@ -1,3 +1,4 @@
+import { GitAdapter, TargetError } from './git-adapter';
 import { VaultCoordinator, type Transaction } from '../sync/coordinator';
 import { createHash } from 'node:crypto';
 import { constants, mkdirSync } from 'node:fs';
@@ -586,7 +587,6 @@ export class GitService {
           !(await this.resolveGitDirEntry(root, 'rebase-merge')) &&
           !(await this.resolveGitDirEntry(root, 'rebase-apply'))
         ) {
-          await this.pushAfterResolve(root);
           return this.notified({ message: tCurrent('git.service.resolveConflictSuccess'), root });
         }
       }
@@ -646,16 +646,6 @@ export class GitService {
     }
     const content = `${[...GitService.GITIGNORE_LINES, ...userLines].join('\n')}\n`;
     await fsp.writeFile(target, content, 'utf8');
-  }
-
-  /** rebase 完成后把本地提交推送到远程（无远程/无 ahead 时跳过）。 */
-  private async pushAfterResolve(root: string): Promise<void> {
-    const git = this.git(root);
-    const status = await git.status();
-    if (status.ahead <= 0 || !status.current) return;
-    const remote = await this.branchRemote(git, status.current);
-    if (!remote) return;
-    await this.git(root).push(['-u', remote, status.current]);
   }
 
   /**
@@ -830,14 +820,7 @@ export class GitService {
     if (!(await this.isRepository(root, runtime)))
       return { headOid: null, remoteOid: null, porcelain: '', files: [] };
     const headOid = (await git.revparse('HEAD').catch(() => '')).trim() || null;
-    const branch = (await git.revparse(['--abbrev-ref', 'HEAD']).catch(() => '')).trim();
-    let remoteOid: string | null = null;
-    if (branch && branch !== 'HEAD') {
-      const remote = (await this.branchRemote(git, branch))?.trim();
-      if (remote)
-        remoteOid =
-          (await git.revparse(`refs/remotes/${remote}/${branch}`).catch(() => '')).trim() || null;
-    }
+    const remoteOid = (await git.revparse('@{u}').catch(() => '')).trim() || null;
     const porcelain = await git.raw(['status', '--porcelain=v1']);
     const paths = porcelain
       .split(/\r?\n/)
@@ -1029,152 +1012,90 @@ export class GitService {
     }));
   }
 
-  async pull(input: { force?: boolean } = {}, tx?: Transaction): Promise<GitOperationResult> {
+  async pull(_input: { force?: boolean } = {}, tx?: Transaction): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    return this.mutate(root, 'pull', tx, async (ctx) => {
-      ctx.assertHeld();
-      // 待提交的自动写入必须先落地：直接 cancelAutoCommit() 等于把它丢掉，
-      // 留下 dirty 工作区让本次拉取必然失败（历史缺陷之一）。
-      await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'));
-      // Never allow a pre-pull debounce to race with merge/conflict handling.
-      this.cancelAutoCommit();
-      try {
-        const git = this.git(root);
-        const status = await git.status();
-        // Safety: refuse to pull into a dirty worktree by default. Pull can overwrite
-        // uncommitted local edits; users must explicitly confirm to bypass.
-        if (status.files.length > 0 && input.force !== true) {
-          throw new GitServiceError(
-            tCurrent('git.service.WORKTREE_DIRTY', { count: status.files.length }),
-            'WORKTREE_DIRTY',
-          );
-        }
-        const remote = status.current ? await this.branchRemote(git, status.current) : null;
-        if (!remote || !status.current)
-          throw new GitServiceError(tCurrent('git.service.NO_REMOTE_PULL'), 'NO_REMOTE');
-        // --no-rebase pins the merge strategy: without it modern Git aborts divergent
-        // pulls with "Need to specify how to reconcile divergent branches", which would
-        // hide a genuine conflict behind a generic network/auth error.
-        ctx.assertHeld();
-        await git.pull(remote, status.current, { '--no-rebase': null });
-      } catch (error) {
-        // A failed pull can leave conflict markers and an unmerged index.
-        await this.notifyCurrentStatus();
-        if (error instanceof GitServiceError) throw error;
-        throw this.remoteOperationError('pull', error);
-      }
-      return this.notified({ message: tCurrent('git.service.pullSuccess'), root });
-    });
+    return this.mutate(root, 'pull', tx, (ctx) => this.transfer(ctx, 'pull'));
   }
 
   async push(tx?: Transaction): Promise<GitOperationResult> {
     const root = this.requireRoot();
-    return this.mutate(root, 'push', tx, async (ctx) => {
-      ctx.assertHeld();
-      try {
-        const git = this.git(root);
-        const status = await git.status();
-        const remote = status.current ? await this.branchRemote(git, status.current) : null;
-        if (!remote || !status.current)
-          throw new GitServiceError(tCurrent('git.service.NO_REMOTE_PUSH'), 'NO_REMOTE');
-        ctx.assertHeld();
-        await this.git(root).push(['-u', remote, status.current]);
-      } catch (error) {
-        await this.notifyCurrentStatus();
-        if (error instanceof GitServiceError) throw error;
-        throw this.remoteOperationError('push', error);
-      }
-      return this.notified({ message: tCurrent('git.service.pushSuccess'), root });
-    });
+    return this.mutate(root, 'push', tx, (ctx) => this.transfer(ctx, 'push'));
   }
 
-  /**
-   * DEV-073：sync = fetch → rebase/merge → push（仅 ahead>0）。
-   * 全程禁止 --force；遇冲突或分叉时中止并通知 UI 让 Agent 接管。
-   *
-   * DEV-088：sync() 与 pull() 对齐，加 WORKTREE_DIRTY 守卫——工作区有用户可见的
-   * 未暂存内容（.md / docx / xlsx / xmind 等）时直接抛错，让 doctor 引导用户先
-   * commit 或 stash。.gitignore 含两份 ADR-0016 模板块的脏状态属于「用户解冲突
-   * 残留」，由 writeDefaultGitignore 收敛后再继续。
-   */
   async sync(options: SyncOptions): Promise<SyncResult> {
     const root = this.requireRoot();
-    return this.coordinator.run(root, options.automatic ? 'auto-sync' : 'sync', async (tx) => {
-      const emit = (event: SyncProgressEvent) => {
-        try {
-          options.onProgress?.(event);
-          this.syncProgressListener?.(event);
-        } catch {
-          /* listener self-contained */
-        }
-      };
-      // 同步前先落地待提交的自动写入：cancelAutoCommit() 单独使用会把它丢弃，
-      // 本次同步随即被 WORKTREE_DIRTY 拦下，且没有任何机制会重新排队（历史缺陷之一）。
-      await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'));
-      this.cancelAutoCommit();
-      const git = this.git(root);
+    return this.coordinator.run(root, options.automatic ? 'auto-sync' : 'sync', (ctx) =>
+      this.transfer(ctx, 'sync', options),
+    );
+  }
+
+  private async transfer(
+    tx: Transaction,
+    action: 'sync' | 'pull' | 'push',
+    options?: SyncOptions,
+  ): Promise<SyncResult> {
+    const { root } = tx;
+    const git = this.git(root);
+    const adapter = new GitAdapter(git, tx);
+    const emit = (phase: SyncProgressEvent['phase']) => {
+      if (!options) return;
       try {
-        emit({ phase: 'fetching', message: tCurrent('git.service.progress.fetching') });
-        const preStatus = await git.status();
-        if (preStatus.files.length > 0) {
-          // 仅 dirty 在 .gitignore（且其内容含两份 ADR-0016 模板块）时自动收敛；
-          // 其他用户可见内容一律拒绝，与 pull() 行为一致。
-          const dirtyOnly = preStatus.files.map((file) => file.path).filter(Boolean);
-          const dirtyMeaningful = dirtyOnly.filter((p) => p !== '.gitignore');
-          const dirtyGitignore = dirtyOnly.includes('.gitignore');
-          if (dirtyMeaningful.length > 0) {
-            throw new GitServiceError(
-              tCurrent('git.service.WORKTREE_DIRTY', { count: dirtyMeaningful.length }),
-              'WORKTREE_DIRTY',
-            );
-          }
-          if (dirtyGitignore) {
-            const recovered = await this.recoverDuplicatedGitignore(root);
-            if (!recovered) {
-              throw new GitServiceError(tCurrent('git.service.GITIGNORE_DIRTY'), 'WORKTREE_DIRTY');
-            }
-          }
-        }
-        const remote = preStatus.current ? await this.branchRemote(git, preStatus.current) : null;
-        if (!remote || !preStatus.current)
-          throw new GitServiceError(tCurrent('git.service.NO_REMOTE_SYNC'), 'NO_REMOTE');
-        tx.assertHeld();
-        await git.fetch(remote);
-        tx.assertHeld();
-        const afterFetch = await git.status();
-        if (afterFetch.behind > 0) {
-          const phase = options.strategy === 'rebase' ? 'rebasing' : 'merging';
-          emit({
-            phase,
-            message:
-              options.strategy === 'rebase'
-                ? tCurrent('git.service.progress.rebasing')
-                : tCurrent('git.service.progress.merging'),
-          });
-          tx.assertHeld();
-          if (options.strategy === 'rebase') {
-            await git.raw(['rebase', `${remote}/${preStatus.current}`]);
-          } else {
-            await git.merge([remote + '/' + preStatus.current, '--no-edit']);
-          }
-        }
-        const postMerge = await git.status();
-        if (postMerge.ahead > 0) {
-          emit({ phase: 'pushing', message: tCurrent('git.service.progress.pushing') });
-          tx.assertHeld();
-          await git.push(['-u', remote, preStatus.current]);
-        }
-        emit({ phase: 'done' });
-        const final = await this.statusFor(root);
-        this.notifyStatus(final);
-        return { message: tCurrent('git.service.syncSuccess'), status: final };
-      } catch (error) {
-        emit({ phase: 'error', message: error instanceof Error ? error.message : String(error) });
-        await this.notifyCurrentStatus();
-        if (error instanceof GitServiceError) throw error;
-        throw this.remoteOperationError('sync', error);
+        options.onProgress?.({ phase });
+        if (options.onProgress !== this.syncProgressListener)
+          this.syncProgressListener?.({ phase });
+      } catch {
+        /* observers cannot affect git */
       }
-    });
+    };
+    try {
+      if (!this.hasPendingAutoCommit()) {
+        const dirty = await git.status();
+        if (dirty.files.length)
+          throw new GitServiceError(
+            tCurrent('git.service.WORKTREE_DIRTY', { count: dirty.files.length }),
+            'WORKTREE_DIRTY',
+          );
+      }
+      const target = await adapter.bind();
+      if (await this.isRebaseOrMergeInProgress(root))
+        throw new TargetError('OPERATION_IN_PROGRESS');
+      await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'));
+      const status = await git.status();
+      if (status.files.length)
+        throw new GitServiceError(
+          tCurrent('git.service.WORKTREE_DIRTY', { count: status.files.length }),
+          'WORKTREE_DIRTY',
+        );
+      emit('fetching');
+      const { head, upstream, ahead, behind } = await adapter.fetch(target);
+      if (ahead && behind) throw new TargetError('DIVERGED');
+      if (behind) {
+        if (action === 'push') throw new TargetError('BEHIND_REMOTE');
+        emit('merging');
+        await adapter.fastForward(target, head, upstream);
+      } else if (ahead && action !== 'pull') {
+        emit('pushing');
+        await adapter.push(target, head, upstream);
+      }
+      const final = await this.statusFor(root);
+      this.notifyStatus(final);
+      emit('done');
+      return {
+        message: tCurrent(
+          action === 'pull'
+            ? 'git.service.pullSuccess'
+            : action === 'push'
+              ? 'git.service.pushSuccess'
+              : 'git.service.syncSuccess',
+        ),
+        status: final,
+      };
+    } catch (error) {
+      emit('error');
+      if (error instanceof TargetError) throw new GitServiceError(error.message, error.code);
+      if (error instanceof GitServiceError) throw error;
+      throw this.remoteOperationError(action, error);
+    }
   }
 
   /** Clone only into a validated direct child name under a caller-validated parent. */
@@ -1312,7 +1233,41 @@ export class GitService {
     this.statusListener?.(status);
   }
 
+  private readonly batches = new Map<string, Map<string, string | null>>();
+
+  registerWrites(root: string, writes: ReadonlyArray<{ path: string; sha256: string | null }>) {
+    const batch = this.batches.get(root) ?? new Map<string, string | null>();
+    for (const write of writes) {
+      if (isVaultSyncGuardedPath(write.path)) continue;
+      if (
+        path.isAbsolute(write.path) ||
+        write.path
+          .split('/')
+          .some((part) => !part || part === '..' || part === '.' || part.toLowerCase() === '.git')
+      )
+        throw new GitServiceError('INVALID_PATH', 'INVALID_PATH');
+      batch.set(write.path, write.sha256);
+    }
+    this.batches.set(root, batch);
+  }
+
+  private async verifyBatch(root: string, batch: Map<string, string | null>) {
+    for (const [file, expected] of batch) {
+      const safe = await safeVaultPath(path.join(root, file));
+      const bytes = await fsp.readFile(safe).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      const actual = bytes === null ? null : createHash('sha256').update(bytes).digest('hex');
+      if (actual !== expected) throw new GitServiceError('WRITE_DRIFT', 'WRITE_DRIFT');
+    }
+  }
   private async commit(root: string, message: string): Promise<void> {
+    const automatic = message.startsWith(AUTO_PREFIX);
+    const pending = this.batches.get(root);
+    const batch = new Map(pending);
+    if (automatic && !batch.size) return;
+    await this.verifyBatch(root, batch);
     const git = this.git(root);
     await this.ensureIdentity(git);
     const hasHead = Boolean(
@@ -1358,12 +1313,16 @@ export class GitService {
     // Only accept paths that currently resolve to a regular file on disk.
     const allowed: string[] = [];
     for (const file of leaves) {
-      if (stagedBefore.has(file) || isVaultSyncGuardedPath(file)) continue;
+      if ((automatic && !batch.has(file)) || stagedBefore.has(file) || isVaultSyncGuardedPath(file))
+        continue;
       const stat = await fsp.lstat(path.join(root, file)).catch(() => null);
       if (stat?.isFile()) allowed.push(file);
     }
     const removed = [...new Set(deletions)].filter(
-      (file) => !conflictsWithStaged(file) && !isVaultSyncGuardedPath(file),
+      (file) =>
+        (!automatic || batch.has(file)) &&
+        !conflictsWithStaged(file) &&
+        !isVaultSyncGuardedPath(file),
     );
     const guardedInHead = hasHead
       ? (await git.raw(['ls-tree', '-r', '-z', '--name-only', 'HEAD']))
@@ -1381,7 +1340,7 @@ export class GitService {
 
     // Clean the real index first, including force-added guarded files. Do not reset:
     // migration deletions stay staged and all files remain on disk.
-    await this.untrackGuardedArtifacts(git);
+    if (!automatic) await this.untrackGuardedArtifacts(git);
 
     // Commit through an isolated index seeded from HEAD. This guarantees unrelated
     // user-staged content cannot leak into NexNote manual/automatic commits.
@@ -1414,12 +1373,21 @@ export class GitService {
       const committed = (await isolated.raw(['diff', '--cached', '--name-only', '-z']))
         .split('\0')
         .filter(Boolean);
-      if (committed.length === 0) return;
+      if (automatic && committed.some((file) => !batch.has(file)))
+        throw new GitServiceError('UNREGISTERED_WRITE', 'UNREGISTERED_WRITE');
+      await this.verifyBatch(root, batch);
+      const consume = () => {
+        for (const [file, expected] of batch)
+          if (pending?.get(file) === expected) pending.delete(file);
+      };
+      if (committed.length === 0) {
+        consume();
+        return;
+      }
       await isolated.commit(message);
-      // Align only paths owned by this commit in the real index. User-staged paths
-      // were excluded above and remain byte-for-byte staged.
-      await this.stageLiteralPaths(git, ['rm', '--cached', '-f', '--ignore-unmatch'], removed);
-      await this.stageLiteralPaths(git, ['add'], allowed);
+      // Copy only committed entries from HEAD, never re-stage a newer edit from disk.
+      await this.stageLiteralPaths(git, ['reset', '-q', 'HEAD'], committed);
+      consume();
       this.lastCommitAt = Date.now();
       this.commitListener?.(root, committed);
     } finally {
@@ -1623,28 +1591,6 @@ export class GitService {
    * Config/layout are deliberately not touched because the gitignore allowlist
    * makes them portable vault state.
    */
-  /**
-   * DEV-088: recover a duplicated `.gitignore` (two or more ADR-0016 template blocks)
-   * written by a pre-DEV-083 build before the dedup algorithm landed, or left over from
-   * a manual conflict resolution. Idempotent: delegates entirely to writeDefaultGitignore,
-   * which is byte-safe and only rewrites when the file does not already match the
-   * canonical single-block layout.
-   *
-   * @returns `true` when `.gitignore` was rewritten (the dirty state was recovered);
-   *          `false` when no duplication was found and the file was left untouched.
-   */
-  private async recoverDuplicatedGitignore(root: string): Promise<boolean> {
-    const safe = await safeVaultPath(root);
-    const filename = path.join(safe, '.gitignore');
-    const existing = await fsp.readFile(filename, 'utf8').catch(() => null);
-    if (existing === null) return false;
-    const template = GitService.GITIGNORE_LINES.join('\n');
-    const occurrences = existing.split(template).length - 1;
-    if (occurrences < 2) return false;
-    await this.writeDefaultGitignore(root);
-    return true;
-  }
-
   private async untrackGuardedArtifacts(git: SimpleGit): Promise<void> {
     const tracked = await git.raw(['ls-files', '-z']);
     const guarded = [

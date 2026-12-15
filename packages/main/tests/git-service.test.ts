@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { VaultCoordinator } from '../src/sync/coordinator';
 import { execFileSync } from 'node:child_process';
 import { promises as fsp, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -67,6 +68,18 @@ const runIfGit = (): boolean => !SKIP && systemGitAvailable();
 
 let root: string;
 let service: GitService;
+async function registerEdit(abs: string) {
+  const bytes = await fsp.readFile(abs).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  });
+  service.registerWrites(root, [
+    {
+      path: path.relative(root, abs).split(path.sep).join('/'),
+      sha256: bytes === null ? null : createHash('sha256').update(bytes).digest('hex'),
+    },
+  ]);
+}
 
 let coordinator: VaultCoordinator;
 
@@ -286,7 +299,11 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
       // 移除模板改动，让下一次提交仅剩迁移删除，不能靠 allowed.length 短路。
       await fsp.rm(path.join(root, '.gitignore'));
       if (mode === 'manual') await service.commitManual('after migration');
-      else await service.commitAuto('after migration');
+      else {
+        await service.commitAuto('after migration');
+        expect(await git.revparse('HEAD')).toBe(before);
+        await service.commitManual('explicit migration');
+      }
       expect(await git.revparse('HEAD')).not.toBe(before);
       expect(await fsp.readFile(path.join(root, '.DS_Store'), 'utf8')).toBe('metadata');
 
@@ -809,6 +826,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     const file = path.join(root, 'debounce.md');
     await fsp.writeFile(file, 'v1');
     const started = Date.now();
+    await registerEdit(file);
     service.scheduleAutoCommit('debounce');
     // 500ms floor must fire; on shared runners the commit lands later, so poll until it does.
     const deadline = Date.now() + 10_000;
@@ -829,6 +847,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     const file = path.join(root, 'notes', 'page.md');
     await fsp.mkdir(path.dirname(file), { recursive: true });
     await fsp.writeFile(file, 'v1');
+    await registerEdit(file);
     service.scheduleAutoCommit('保存 notes/page.md', 50);
     // CI 共享 runner 的 FS 抖动会让 init/auto 提交落地晚于固定 sleep；按截止时间轮询而非猜时序。
     const waitForCommits = async (count: number, deadlineMs: number) => {
@@ -951,6 +970,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     expect(events[0]!.repository).toBe(true);
 
     await fsp.writeFile(path.join(root, 'events.md'), 'v1');
+    await registerEdit(path.join(root, 'events.md'));
     await service.commitAuto('自动保存');
     expect(events.length).toBe(2);
 
@@ -982,8 +1002,10 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
   it('timeline(path) 只返回涉及指定文件的提交（--follow）', async () => {
     await service.initialize(root);
     await fsp.writeFile(path.join(root, 'A.md'), 'A1');
+    await registerEdit(path.join(root, 'A.md'));
     await service.commitAuto('保存 A.md');
     await fsp.writeFile(path.join(root, 'B.md'), 'B1');
+    await registerEdit(path.join(root, 'B.md'));
     await service.commitAuto('保存 B.md');
     const onlyA = await service.timeline('A.md');
     expect(onlyA.length).toBe(1);
@@ -994,8 +1016,10 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     await service.initialize(root);
     const file = path.join(root, 'doc.md');
     await fsp.writeFile(file, 'line1\n');
+    await registerEdit(file);
     await service.commitAuto('版本 1');
     await fsp.writeFile(file, 'line1\nline2 new\n');
+    await registerEdit(file);
     await service.commitAuto('版本 2');
     // An unrelated staged edit must not be included in the restore commit.
     await fsp.writeFile(path.join(root, 'unrelated.md'), 'keep staged\n');
@@ -1027,6 +1051,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
       const events: Array<{ remote: string | null; ahead: number; behind: number }> = [];
       service.onStatusChanged((status) => events.push(status));
       await fsp.writeFile(path.join(root, 'shared.md'), 'hello from local\n');
+      await registerEdit(path.join(root, 'shared.md'));
       await service.commitAuto('本地初稿');
       const add = await service.addRemote('origin', remoteRoot);
       expect(add.status.remote).toBe('origin');
@@ -1084,7 +1109,7 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
     });
   });
 
-  it('pull 在冲突时抛 MERGE_CONFLICT', async () => {
+  it('pull 遇到分叉先阻塞，显式 merge 才产生冲突', async () => {
     const remoteRoot = mkdtempSync(path.join(tmpdir(), 'nexnote-remote-conflict-'));
     try {
       execFileSync(gitBinary(), ['init', '--bare', '--initial-branch=master', remoteRoot], {
@@ -1092,12 +1117,14 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
       });
       await service.initialize(root);
       await fsp.writeFile(path.join(root, 'c.md'), 'A\nB\nC\n');
+      await registerEdit(path.join(root, 'c.md'));
       await service.commitAuto('base');
       await service.addRemote('origin', remoteRoot);
       execFileSync(gitBinary(), ['push', '-u', 'origin', 'HEAD'], { cwd: root, stdio: 'ignore' });
 
       // 分叉：本地修改并提交
       await fsp.writeFile(path.join(root, 'c.md'), 'A\nlocal-edited\nC\n');
+      await registerEdit(path.join(root, 'c.md'));
       await service.commitAuto('local edit');
 
       // 在远端裸仓的镜像上添加提交
@@ -1116,7 +1143,9 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
         removeTempTree(shadow);
       }
 
-      await expect(service.pull()).rejects.toMatchObject({ code: 'MERGE_CONFLICT' });
+      await expect(service.pull()).rejects.toMatchObject({ code: 'DIVERGED' });
+      expect((await service.status()).conflict).toBe(false);
+      await expect(simpleGit(root).raw(['merge', '--no-edit', '@{u}'])).rejects.toThrow();
       const beforeAuto = (await service.timeline()).length;
       await service.commitAuto('不得提交未解决冲突');
       const afterAuto = await service.timeline();
@@ -1137,8 +1166,10 @@ describe.runIf(runIfGit())('GitService（系统 Git，临时仓库）', () => {
   it('previewRestore 对不存在文件返回 null current，对目标内容返回', async () => {
     await service.initialize(root);
     await fsp.writeFile(path.join(root, 'doc.md'), 'origin\n');
+    await registerEdit(path.join(root, 'doc.md'));
     await service.commitAuto('seed');
     await fsp.rm(path.join(root, 'doc.md'));
+    await registerEdit(path.join(root, 'doc.md'));
     await service.commitAuto('remove');
     const log = await service.timeline();
     const before = log[1]!.hash;
@@ -1236,13 +1267,13 @@ describe.runIf(runIfGit())('DEV-088 sync() dirty 工作树守卫与 .gitignore �
     });
   });
 
-  it('sync() 遇到 dirty .gitignore 含两份 ADR-0016 模板块时自动收敛为单块', async () => {
+  it('显式护栏处理重复块后 sync 保留模板', async () => {
     await service.initialize(root);
     // 模拟手动解冲突遗留：模板块重复出现两次
     const template = `${GitService.GITIGNORE_LINES.join('\n')}\n`;
     await fsp.writeFile(path.join(root, '.gitignore'), template + '\n' + template);
 
-    // sync() 会走到 "无远程" 错误（守卫通过后），但 .gitignore 必须先被收敛。
+    await service.ensureSyncGuard(root);
     await expect(service.sync({ strategy: 'rebase' })).rejects.toMatchObject({
       code: 'NO_REMOTE',
     });
@@ -1400,6 +1431,7 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
   it('abortInProgressRebaseOrMerge 在没有进行中操作时抛 NO_OPERATION', async () => {
     await service.initialize(root);
     await fsp.writeFile(path.join(root, 'doc.md'), 'hi\n');
+    await registerEdit(path.join(root, 'doc.md'));
     await service.commitAuto('seed');
     await expect(service.abortInProgressRebaseOrMerge()).rejects.toMatchObject({
       code: 'NO_OPERATION',
@@ -1644,6 +1676,7 @@ describe.runIf(runIfGit())('同步链路：等待中的自动提交不再被丢�
     expect((await service.timeline()).length).toBe(1);
 
     await fsp.writeFile(path.join(root, 'pending.md'), 'v1\n');
+    await registerEdit(path.join(root, 'pending.md'));
     service.scheduleAutoCommit('同步前保存', 60_000);
     expect(service.hasPendingAutoCommit()).toBe(true);
     await service.flushPendingAutoCommit('同步前保存');
@@ -1658,6 +1691,7 @@ describe.runIf(runIfGit())('同步链路：等待中的自动提交不再被丢�
     const { remoteRoot, cleanup } = await withBareRemote();
     try {
       await fsp.writeFile(path.join(root, 'pending.md'), 'v1\n');
+      await registerEdit(path.join(root, 'pending.md'));
       service.scheduleAutoCommit('同步前保存', 60_000);
       const result = await service.sync({ strategy: 'rebase' });
       expect(result.status.ahead).toBe(0);
@@ -1699,6 +1733,7 @@ describe.runIf(runIfGit())('同步链路：等待中的自动提交不再被丢�
     writeFileSync(path.join(rebaseDir, 'msgnum'), '1\n');
     try {
       await fsp.writeFile(path.join(root, 'queued.md'), 'queued\n');
+      await registerEdit(path.join(root, 'queued.md'));
       await service.commitAuto('保存页面');
       const duringRebase = await service.timeline();
       expect(duringRebase.some((entry) => entry.message.includes('保存页面'))).toBe(false);
