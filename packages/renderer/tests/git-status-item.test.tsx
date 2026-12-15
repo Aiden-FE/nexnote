@@ -156,6 +156,30 @@ describe('DEV-076 GitStatusItem 真实组件行为', () => {
     await flushAsync();
   });
 
+  it('阻塞详情展示上次成功、三类事件和重试状态，关闭后仍可手动打开', async () => {
+    const runtime = {
+      phase: 'blocked',
+      code: 'DIVERGED',
+      retries: 2,
+      lastSuccessAt: Date.now(),
+      incidents: [
+        { kind: 'external-edit', code: 'WRITE_DRIFT', phase: 'awaiting-action' },
+        { kind: 'binary-editor', code: 'BINARY_CONFLICT', phase: 'awaiting-action' },
+        { kind: 'git-integration', code: 'DIVERGED', phase: 'blocked' },
+      ],
+    };
+    const bridge = installBridge({ gitStatus: { ...baseStatus, runtime }, gitDiagnose: diagnosis });
+    renderGitStatusItem();
+    await flushAsync();
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]');
+    expect(button?.textContent).toContain('同步受阻');
+    act(() => button!.click());
+    await flushAsync();
+    const panel = document.querySelector('[data-testid="sync-health"]');
+    for (const part of ['上次成功', 'DIVERGED', 'WRITE_DRIFT', 'BINARY_CONFLICT', '重试'])
+      expect(panel?.textContent).toContain(part);
+    expect(bridge.calls.some((c) => c.channel === 'git:doctor:confirmExplanation')).toBe(false);
+  });
   it('冲突徽标点击后触发 git:doctor:diagnose 并弹出 DoctorDialog', async () => {
     const bridge = installBridge({
       gitStatus: { ...baseStatus, conflict: true },

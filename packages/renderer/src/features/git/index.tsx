@@ -260,6 +260,16 @@ function GitStatusItem() {
         <GitBranch className="size-3.5" />
         {status.branch ?? tr('git.status.notInitialized')}
       </span>
+      {status.runtime && (
+        <button
+          type="button"
+          className="hover:underline"
+          data-testid="status-git-health"
+          onClick={() => void diagnose()}
+        >
+          {tr('git.health.' + status.runtime.phase)}
+        </button>
+      )}
       {status.conflict && (
         <button
           type="button"
@@ -305,6 +315,7 @@ function GitStatusItem() {
       </button>
       {doctor && (
         <DoctorDialog
+          status={status}
           diagnosis={doctor}
           busy={doctorBusy}
           error={error}
@@ -614,6 +625,7 @@ function CommitRow({
   );
 }
 function DoctorDialog({
+  status,
   reviewing,
   diagnosis,
   busy,
@@ -625,6 +637,7 @@ function DoctorDialog({
   diagnosis: GitDoctorDiagnosis;
   busy: boolean;
   error: string | null;
+  status: GitStatus;
   reviewing: boolean;
   onOneClickRepair(): void;
   onRepairAction(action: GitRepairAction): void;
@@ -642,7 +655,16 @@ function DoctorDialog({
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const canRepair = diagnosis.plan.action !== null;
+  const [timeline, setTimeline] = useState<{
+    events: Record<string, unknown>[];
+    before?: number;
+  } | null>(null);
+  const getEvents = (before?: number) =>
+    void invoke('git:doctor:timeline', { before }).then(setTimeline).catch(failed);
+  const health = status.runtime;
+  const editorBlocked = health?.incidents.some((i) => i.kind !== 'git-integration');
+  const canRepair =
+    diagnosis.plan.action !== null && (!editorBlocked || diagnosis.issue.category === 'conflict');
   const isRebaseRepair =
     diagnosis.plan.action === 'preserve-local-and-abort' ||
     diagnosis.plan.action === 'abort-rebase-or-merge';
@@ -657,6 +679,60 @@ function DoctorDialog({
     >
       <p className="font-medium">{tr('git.doctor.heading', { message: issueText })}</p>
       <p className="mt-1 text-xs">{diagnosis.explanation}</p>
+      {health && (
+        <section data-testid="sync-health" className="my-2 grid gap-1 border-y py-2 text-xs">
+          <strong>
+            {tr('git.health.' + health.phase)} {health.code}
+          </strong>
+          <p>
+            {tr('git.health.last')}{' '}
+            {health.lastSuccessAt ? new Date(health.lastSuccessAt).toLocaleString() : '—'}
+          </p>
+          <p>
+            {tr('git.health.retries')} {health.retries} · {tr('git.health.ahead')} {status.ahead}
+          </p>
+          {health.dueAt && (
+            <p>
+              {tr('git.health.next')} {new Date(health.dueAt).toLocaleString()}
+            </p>
+          )}
+          {health.incidents.map((i, n) => (
+            <p key={n}>
+              {tr('git.health.' + i.kind)} · {i.code} · {i.phase}
+            </p>
+          ))}
+          {editorBlocked && <p>{tr('git.health.resolveEditor')}</p>}
+          <button
+            type="button"
+            className="justify-self-start underline"
+            onClick={() => getEvents()}
+          >
+            {tr('git.health.history')}
+          </button>
+          {timeline && (
+            <div className="max-h-44 overflow-auto break-words">
+              {timeline.events.map((e, n) => (
+                <p className="mb-1 text-[11px]" key={n}>
+                  {new Date(Number(e.at)).toLocaleString()} ·{' '}
+                  {[e.stage, e.kind, e.phase, e.action, e.code, e.operationId]
+                    .filter(Boolean)
+                    .map(String)
+                    .join(' · ')}
+                </p>
+              ))}
+              {timeline.before && (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => getEvents(timeline.before)}
+                >
+                  {tr('git.health.more')}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
       <div className="mt-2 flex flex-wrap gap-2 text-xs">
         <button
           type="button"
@@ -715,7 +791,7 @@ function DoctorDialog({
           {diagnosis.status.porcelain?.split('\0').filter(Boolean).join('\n')}
         </pre>
       )}
-      {diagnosis.issue.code === 'DIVERGED' && (
+      {!editorBlocked && diagnosis.issue.code === 'DIVERGED' && (
         <div className="my-2 flex flex-wrap gap-2 text-xs">
           {(['merge', 'rebase'] as const).map((mode) => (
             <button

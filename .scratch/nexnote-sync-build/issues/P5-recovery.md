@@ -56,3 +56,7 @@ Windows x64、Node 22.20.0、Git 2.56.0.windows.2、seed 20261215。Vitest 首�
 - `pnpm exec vitest run packages/main/tests/sync/interruption.test.ts` 先后复现 5 项传输中断和 2 项显式整合中断，全部修复后 7/7。子进程直接退出，覆盖 [fetch](../evidence/P5/exit-fetch-949077a5-556a-4f3b-b200-161a05676cf3.jsonl)、[快进前](../evidence/P5/exit-ff-before-c4139b02-e834-4386-93d0-038e87c39319.jsonl)、[快进后](../evidence/P5/exit-ff-after-7ddfa7ac-8334-4360-8c70-fdc889fb34a3.jsonl)、[配置迁移整合后](../evidence/P5/exit-migrate-after-6dd27e4d-e102-47cb-9c5c-e720e5bc4e56.jsonl)、[漂移拒绝](../evidence/P5/exit-drift-10c6acbb-148c-428f-b528-59f68438fb2a.jsonl)、[merge](../evidence/P5/exit-merge-c33a158f-eea2-47db-a594-fffac771799b.jsonl) 和 [rebase](../evidence/P5/exit-rebase-96a632ac-4940-4b57-abe3-b1de63241062.jsonl)。
 - 审查后增加暂停期间派生保护、模板拒绝额外暂存文件、外部删除另存。定向 3/3，编辑器和二进制 4 文件 33/33。派生开始前移除已结束的 fetch 意图，模板 journal 重启限定为单条 .gitignore 操作。
 - [关闭应用期间人工处理后重开](../evidence/P5/manual-recovery-300-6bc1fcf8-4c14-4451-9ded-3151eb5f2ada.jsonl)和[明确暂停](../evidence/P5/manual-recovery-0-bf3874da-6d3c-44e6-82f0-1aa85b1e4381.jsonl)首轮未通过。修正后 diagnostics 5/5，`pnpm test:sync` 18 文件 83/83，两端类型及 ESLint 通过。仍需完善运行观测、升级事务故障注入及旧版真实占用验证。
+
+### 2026-12-15 运行观测
+
+- 状态栏直达诊断，展示三类事件、调度、等待原因、上次成功时间和重试。按游标翻页查看[脱敏时间线](../evidence/P5/timeline-14db7866-d27f-45cf-bed8-54008d0e11cf.jsonl)，关闭提示只记 dismiss。界面与分页测试各先失败一次。复测 `pnpm exec vitest run packages/renderer/tests/git-status-item.test.tsx packages/renderer/tests/chat-approval.test.tsx packages/main/tests/sync/diagnostics.test.ts packages/main/tests/ipc-registrar.test.ts` 4 文件 57/57，类型与 ESLint 通过。界面验证基于 happy-dom，未替代成品冒烟。

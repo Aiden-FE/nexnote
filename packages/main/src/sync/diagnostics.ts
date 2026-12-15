@@ -198,6 +198,18 @@ export class SyncDiagnostics {
         .immediate(),
     );
   }
+  timeline(root: string, before = Number.MAX_SAFE_INTEGER) {
+    if (!Number.isSafeInteger(before) || before <= 0) throw Error('INVALID_CURSOR');
+    return this.withDb(root, (db) => {
+      const rows = db
+        .prepare('SELECT id,body FROM events WHERE id<? ORDER BY id DESC LIMIT 51')
+        .all(before) as { id: number; body: string }[];
+      return {
+        events: rows.slice(0, 50).map((row) => project(JSON.parse(row.body) as Row)),
+        before: rows.length > 50 ? rows[49]!.id : undefined,
+      };
+    });
+  }
   preview(root: string) {
     return this.withDb(root, (db) => {
       const events = db.prepare('SELECT body FROM events ORDER BY id').all() as { body: string }[];

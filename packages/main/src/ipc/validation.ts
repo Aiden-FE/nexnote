@@ -806,6 +806,7 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'git:pull': pull,
   'git:setUseSystemGit': useSystemGit,
   'git:setAutoCommitDebounce': autoCommitDebounce,
+  'git:doctor:timeline': object(['before'], [optionalField('before', 'number')]),
   'git:doctor:repairPrepare': doctorPrepare,
   'git:editorIncident': object(
     ['path', 'kind', 'verified'],

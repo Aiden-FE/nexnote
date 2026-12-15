@@ -29,6 +29,11 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     await services.git.editorIncident(path, kind, verified);
     return ok(undefined);
   });
+  registrar.register('git:doctor:timeline', async ({ before }, services) => {
+    const root = services.vaultSession.getCurrent()?.root;
+    if (!root || !services.diagnostics) throw Error('DIAGNOSTICS_UNAVAILABLE');
+    return ok(services.diagnostics.timeline(root, before));
+  });
   registrar.register('git:doctor:diagnostics', async (_, services) => {
     const root = services.vaultSession.getCurrent()?.root;
     if (!root || !services.diagnostics) throw Error('DIAGNOSTICS_UNAVAILABLE');
@@ -57,6 +62,10 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
   registrar.register('git:doctor:dismiss', async (_payload, services) => {
     requireDoctor(services);
     services.gitDoctor!.dismiss();
+    const root = services.vaultSession.getCurrent()?.root;
+    if (root && services.diagnostics)
+      for (const incident of services.diagnostics.open(root))
+        services.diagnostics.dismiss(root, incident.incidentId);
     return ok(undefined);
   });
 

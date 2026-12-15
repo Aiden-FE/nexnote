@@ -19,6 +19,15 @@ export interface GitCommit {
 }
 
 export interface GitStatus {
+  runtime?: {
+    phase: string;
+    code?: string;
+    operationId?: string;
+    dueAt?: number;
+    retries: number;
+    lastSuccessAt?: number;
+    incidents: { kind: string; phase: string; code: string }[];
+  };
   repository: boolean;
   branch: string | null;
   changed: number;
@@ -69,6 +78,7 @@ export const GIT_CHANNELS = [
   'git:setAutoCommitDebounce',
   'git:doctor:diagnose',
   'git:editorIncident',
+  'git:doctor:timeline',
   'git:doctor:diagnostics',
   'git:doctor:previewExplanation',
   'git:doctor:confirmExplanation',
@@ -116,6 +126,10 @@ export interface GitChannelMap {
   'git:editorIncident': {
     request: { path: string; kind: 'external-edit' | 'binary-editor'; verified?: string };
     response: Result<void>;
+  };
+  'git:doctor:timeline': {
+    request: { before?: number };
+    response: Result<{ events: Record<string, unknown>[]; before?: number }>;
   };
   'git:doctor:diagnostics': { request: void; response: Result<string> };
   'git:doctor:previewExplanation': {

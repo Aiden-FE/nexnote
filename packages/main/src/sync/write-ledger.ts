@@ -6,6 +6,7 @@ import { join } from 'node:path';
 type Version = [string, string | null];
 interface State {
   schedule?: ScheduleState;
+  lastSuccessAt?: number;
   migration?: {
     owner: string;
     operationId: string;

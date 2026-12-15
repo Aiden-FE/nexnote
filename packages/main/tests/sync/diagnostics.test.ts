@@ -137,3 +137,19 @@ it.each([0, 300])(
   },
   30000,
 );
+
+it('paginates a redacted timeline without duplicating events added between pages', async () => {
+  await scenario('timeline', async ({ a }) => {
+    const diag = new SyncDiagnostics(join(dirname(a), 'profile'));
+    for (let n = 0; n < 60; n++)
+      diag.record(a, { stage: 'fetch', at: n, operationId: 'safe-' + n, secret: 'body' });
+    const page = diag.timeline(a);
+    expect(page.events).toHaveLength(50);
+    diag.record(a, { stage: 'new' });
+    const next = diag.timeline(a, page.before);
+    expect(next.events).toHaveLength(10);
+    expect(next.before).toBeUndefined();
+    expect(JSON.stringify([page, next])).not.toContain('body');
+    expect(new Set([...page.events, ...next.events].map((e) => e.operationId)).size).toBe(60);
+  });
+});

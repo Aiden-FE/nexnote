@@ -339,6 +339,7 @@ export class SyncEngine {
           s.schedule = state;
         });
         options.onSchedule?.(this.root, state);
+        this.publishRuntime();
       },
     );
     this.coordinator.beforeSave = async (tx) => {
@@ -390,6 +391,7 @@ export class SyncEngine {
   setRoot(root: string | null): void {
     if (this.root !== root) {
       this.generation++;
+      this.cachedStatus = undefined;
       this.stopAutoSync();
       this.cancelAutoCommit();
     }
@@ -1092,6 +1094,28 @@ export class SyncEngine {
     return modified.length === 0 && untracked.length === 0;
   }
 
+  private cachedStatus?: GitStatus;
+  private runtime(root: string): GitStatus['runtime'] {
+    const { phase, operationId, code, retries, dueAt } = this.scheduler.state;
+    const incidents = (this.diagnostics?.open(root) ?? []).map(({ kind, phase, code }) => ({
+      kind,
+      phase,
+      code,
+    }));
+    return {
+      phase: incidents.length && phase !== 'paused' ? 'blocked' : phase,
+      operationId,
+      code: code ?? incidents[0]?.code,
+      retries,
+      dueAt,
+      lastSuccessAt: this.coordinator.schedules.read(root).lastSuccessAt,
+      incidents,
+    };
+  }
+  private publishRuntime() {
+    if (this.root && this.cachedStatus)
+      this.notifyStatus({ ...this.cachedStatus, runtime: this.runtime(this.root) });
+  }
   async status(): Promise<GitStatus> {
     return this.statusFor(this.requireRoot());
   }
@@ -1193,7 +1217,8 @@ export class SyncEngine {
     const remote = status.current ? await this.branchRemote(git, status.current) : null;
     const conflict =
       this.hasUnresolvedConflict(status) || (await this.hasConflictMarkers(root, status));
-    return {
+    const result: GitStatus = {
+      ...(root === this.root && this.diagnostics ? { runtime: this.runtime(root) } : {}),
       repository: true,
       branch: status.current || null,
       changed: status.files.length,
@@ -1204,6 +1229,8 @@ export class SyncEngine {
       rebaseInProgress: await this.isRebaseOrMergeInProgress(root),
       usingSystemGit: runtime.source === 'system',
     };
+    if (root === this.root) this.cachedStatus = result;
+    return result;
   }
 
   async timeline(file?: string, limit = 100): Promise<GitCommit[]> {
@@ -1369,6 +1396,7 @@ export class SyncEngine {
           actual ?? 'missing',
           { operationId: tx.operationId, vaultGeneration: generation },
         );
+        this.publishRuntime();
         return;
       }
       if (verified !== (actual ?? 'missing'))
@@ -1381,6 +1409,7 @@ export class SyncEngine {
       tx.assertHeld();
       this.registerWrites(root, [{ path: relative, sha256: actual }]);
       for (const i of affected) diagnostics.resolve(root, i.incidentId, actual ?? 'missing');
+      this.publishRuntime();
       if (!diagnostics.open(root).length) {
         this.scheduler.manualSuccess();
         this.scheduler.trigger('retry');
@@ -1662,8 +1691,12 @@ export class SyncEngine {
           delete s.push;
         });
       }
-      const final = await this.statusFor(root);
       await this.verifyGitIncidents(tx, false);
+      if (action === 'sync')
+        this.coordinator.schedules.update(root, (s) => {
+          s.lastSuccessAt = Date.now();
+        });
+      const final = await this.statusFor(root);
       this.notifyStatus(final);
       emit('done');
       return {
