@@ -1,0 +1,194 @@
+// Run against an unpacked or installed test binary in an isolated profile.
+// Install playwright-core@1.56.1 in node_modules/.cache/nexnote-packaged-qa.
+import { createRequire } from 'node:module';
+const { _electron } = createRequire(import.meta.url)(
+  '../node_modules/.cache/nexnote-packaged-qa/node_modules/playwright-core',
+);
+import { mkdtempSync, realpathSync, writeFileSync, readFileSync, appendFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'nexnote-p6-check-')));
+const profile = join(home, 'profile'),
+  root = join(home, 'a'),
+  peer = join(home, 'b'),
+  bare = join(home, 'remote.git');
+const env = {
+  ...process.env,
+  HOME: home,
+  USERPROFILE: home,
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: join(home, 'gitconfig'),
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_ALLOW_PROTOCOL: 'file',
+};
+delete env.ELECTRON_RUN_AS_NODE;
+writeFileSync(
+  env.GIT_CONFIG_GLOBAL,
+  '[user]\n name = Lab\n email = lab@example.invalid\n[core]\n autocrlf = false\n',
+);
+const git = (cwd, ...args) =>
+  execFileSync('git', args, {
+    cwd,
+    env,
+    timeout: 20000,
+    windowsHide: true,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trimEnd();
+const sha = (data) => createHash('sha256').update(data).digest('hex');
+const binary = resolve(process.argv[2]);
+const trace = (stage, data = {}) => {
+  const row = { at: Date.now(), stage, ...data };
+  appendFileSync(
+    process.env.NEXNOTE_CHECK_TRACE ?? join(home, 'events.jsonl'),
+    JSON.stringify(row) + '\n',
+  );
+  console.log(JSON.stringify(row));
+};
+console.log(home);
+trace('source', {
+  installerSha256: process.env.NEXNOTE_CHECK_INSTALLER,
+  binary: sha(readFileSync(binary)),
+  commit: git(process.cwd(), 'rev-parse', 'HEAD'),
+  version: git(home, '--version'),
+});
+git(home, 'init', '--bare', '-b', 'main', bare);
+git(home, 'clone', bare, root);
+writeFileSync(join(root, '.gitignore'), '.nexnote/\n');
+writeFileSync(join(root, 'note.md'), 'seed\n');
+git(root, 'add', '.gitignore', 'note.md');
+git(root, 'commit', '-m', 'first');
+git(root, 'push', '-u', 'origin', 'main');
+git(home, 'clone', bare, peer);
+let app, page, pid;
+const invoke = async (channel, payload) => {
+  const result = await page.evaluate(([c, p]) => window.nexnote.invoke(c, p), [channel, payload]);
+  if (!result.ok) throw Error(channel + ' ' + result.code + ' ' + result.error);
+  return result.data;
+};
+async function start() {
+  app = await _electron.launch({
+    executablePath: binary,
+    args: ['--user-data-dir=' + profile],
+    env,
+    timeout: 25000,
+  });
+  const dir = await app.evaluate(({ app }) => app.getPath('userData'));
+  assert.equal(realpathSync.native(dir), profile);
+  page = await app.firstWindow({ timeout: 20000 });
+  await page.waitForFunction(() => !!window.nexnote);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().forEach((w) => w.minimize()),
+  );
+  pid = await app.evaluate(() => process.pid);
+  trace('launched', { pid });
+}
+const wake = () =>
+  app.evaluate(({ powerMonitor }) => {
+    powerMonitor.emit('resume');
+  });
+const status = () => invoke('git:getStatus');
+async function wait(predicate, timeout = 30000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    if (await predicate()) return;
+    await sleep(timeout > 30000 ? 5000 : 500);
+  }
+  trace('timeout', { state: await status() });
+  throw Error('condition timed out');
+}
+try {
+  await start();
+  await wait(async () => (await invoke('vault:getState')).mode === 'onboarding');
+  await invoke('vault:open', { path: root });
+  trace('initial', { state: await status() });
+  await invoke('fs:writeTextFile', { path: 'note.md', content: 'saved before crash\n' });
+  const closed = new Promise((r) => app.process().once('exit', r));
+  process.kill(pid, 'SIGKILL');
+  await closed;
+  trace('terminated');
+  await start();
+  await wait(async () => (await invoke('vault:getState')).vault?.root === root);
+  await wake();
+  await wait(
+    async () =>
+      (await status()).runtime?.phase === 'scheduled' &&
+      git(bare, 'show', 'main:note.md') === 'saved before crash',
+  );
+  trace('recovered', { state: await status() });
+  await invoke('vault:open', { path: peer });
+  await wake();
+  await wait(() => readFileSync(join(peer, 'note.md'), 'utf8') === 'saved before crash\n');
+  await wait(async () => (await status()).runtime?.phase === 'scheduled');
+  const initial = await status();
+  assert.equal(initial.runtime.incidents.length, 0);
+  assert.equal(initial.usingSystemGit, false);
+  assert.equal(git(peer, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'HEAD'));
+  const delay = initial.runtime.dueAt - Date.now();
+  assert.ok(delay > 270000 && delay <= 300000);
+  trace('switched', { state: initial, delay });
+  const begin = Date.now();
+  const long = process.argv.includes('--soak');
+  const idleRound = (n) => n % 8 !== 0;
+  let i = 0;
+  do {
+    const stable = await status();
+    const before = git(bare, 'rev-parse', 'main');
+    const writer = Math.floor(i / 8) % 2 === 0 ? peer : root;
+    const target = idleRound(i) ? (writer === peer ? root : peer) : writer;
+    const other = target === root ? peer : root;
+    let note = readFileSync(join(target, 'note.md'), 'utf8');
+    const idle = idleRound(i);
+    if (!idle) {
+      note += 'cycle ' + i + '\n';
+      await invoke('fs:writeTextFile', { path: 'note.md', content: note });
+    }
+    const start = Date.now();
+    await wait(async () => {
+      const { runtime } = await status();
+      assert.equal(runtime.incidents.length, 0);
+      assert.notEqual(runtime.phase, 'blocked');
+      if (runtime.phase !== 'scheduled' || runtime.lastSuccessAt <= stable.runtime.lastSuccessAt)
+        return false;
+      return git(bare, 'show', 'main:note.md') === note.trimEnd();
+    }, 365000);
+    const after = git(bare, 'rev-parse', 'main');
+    assert.equal(git(target, 'rev-parse', 'HEAD'), after);
+    assert.equal(git(target, 'status', '--porcelain'), '');
+    assert.equal(git(target, 'rev-list', '--count', before + '..' + after), idle ? '0' : '1');
+    const stats = await app.evaluate(() => ({
+      rss: process.memoryUsage().rss,
+      resources: process.getActiveResourcesInfo().length,
+      uptime: process.uptime(),
+    }));
+    trace(idle ? 'idle' : 'timer-edit', {
+      i,
+      pid,
+      before,
+      after,
+      wait: Date.now() - start,
+      stats,
+      state: await status(),
+      content: sha(note),
+    });
+    if (!idle) {
+      await invoke('vault:open', { path: other });
+      await wake();
+      await wait(
+        async () =>
+          (await status()).runtime?.phase === 'scheduled' &&
+          git(other, 'rev-parse', 'HEAD') === after,
+      );
+      assert.equal(readFileSync(join(other, 'note.md'), 'utf8'), note);
+      trace('alternate', { i, after, source: 'injected-resume' });
+    }
+    i++;
+  } while (long && Date.now() - begin < 86400000);
+  trace('verified', { elapsed: Date.now() - begin, cycles: i });
+} finally {
+  await app?.close().catch(() => {});
+}

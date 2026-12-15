@@ -116,7 +116,9 @@ export function GlobalGraphView() {
           nodesDraggable
           panOnDrag
           zoomOnScroll
-          onlyRenderVisibleElements
+          // Avoid rechecking every edge against the viewport on each zoom
+          // tick when the whole graph already fits in a single view.
+          onlyRenderVisibleElements={nodes.length > 750 || edges.length > 3000}
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1} />
           <Controls showInteractive={false} />

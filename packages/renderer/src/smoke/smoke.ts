@@ -683,10 +683,18 @@ export async function runSmokeIfEnabled(): Promise<void> {
           const textPanelError = await openPanel('text');
           if (textPanelError) return textPanelError;
           document.querySelector<HTMLButtonElement>('[data-testid="color-swatch-E06666"]')?.click();
-          await sleep(2200);
-          const textApplied = (await invoke('fs:readTextFile', { path: '冒烟页面 A.md' }))
-            .toLowerCase()
-            .includes('color: #e06666');
+          const readSaved = async (matches: (value: string) => boolean) => {
+            const deadline = Date.now() + 15000;
+            let value: string;
+            do {
+              await sleep(200);
+              value = await invoke('fs:readTextFile', { path: '冒烟页面 A.md' });
+            } while (!matches(value.toLowerCase()) && Date.now() < deadline);
+            return value;
+          };
+          const hasTextColor = (value: string) => value.includes('color: #e06666');
+          const hasHighlight = (value: string) => value.includes('background-color: #ffd966');
+          const textApplied = hasTextColor((await readSaved(hasTextColor)).toLowerCase());
           const currentRange = findFirstBlockRange();
           const activeEditor = getActiveEditor();
           if (!currentRange || !activeEditor) return 'no-range-background';
@@ -708,10 +716,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
           backgroundTab.click();
           await sleep(150);
           document.querySelector<HTMLButtonElement>('[data-testid="color-swatch-FFD966"]')?.click();
-          await sleep(2200);
-          const backgroundApplied = (await invoke('fs:readTextFile', { path: '冒烟页面 A.md' }))
-            .toLowerCase()
-            .includes('background-color: #ffd966');
+          const backgroundApplied = hasHighlight((await readSaved(hasHighlight)).toLowerCase());
           const clearRange = findFirstBlockRange();
           const clearEditor = getActiveEditor();
           if (!clearRange || !clearEditor) return 'no-range-clear';
@@ -729,8 +734,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
           const clearTab = document.querySelector<HTMLButtonElement>('[data-testid="color-clear"]');
           if (!clearTab) return 'no-clear';
           clearTab.click();
-          await sleep(2200);
-          const markdown = await invoke('fs:readTextFile', { path: '冒烟页面 A.md' });
+          const markdown = await readSaved(value => !hasTextColor(value) && !hasHighlight(value));
           const clearOk =
             !markdown.toLowerCase().includes('color: #e06666') &&
             !markdown.toLowerCase().includes('background-color: #ffd966');

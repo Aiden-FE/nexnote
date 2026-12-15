@@ -80,19 +80,19 @@ jobs:
       matrix:
         include:
           - os: windows-2022
-            args: --win --x64
+            args: --win nsis --x64
             platform: win32
             app: release/win-unpacked/NexNote.exe
           - os: ubuntu-24.04
-            args: --linux --x64
+            args: --linux AppImage --x64
             platform: linux
             app: release/linux-unpacked/nexnote
           - os: macos-15
-            args: --mac --arm64
+            args: --mac dmg --arm64
             platform: darwin
             app: release/mac-arm64/NexNote.app/Contents/MacOS/NexNote
           - os: macos-15-intel
-            args: --mac --x64
+            args: --mac dmg --x64
             platform: darwin
             app: release/mac/NexNote.app/Contents/MacOS/NexNote
     env:
@@ -110,7 +110,7 @@ jobs:
       - run: pnpm build
       - run: node scripts/audit-sync-engine.mjs
       - run: node --test scripts/sync-release-gate.test.mjs
-      - run: node scripts/run-builder.mjs ${{ matrix.args }} --dir --publish never
+      - run: node scripts/run-builder.mjs ${{ matrix.args }} --publish never
       - name: Configure Chromium sandbox on the isolated Linux runner
         if: runner.os == 'Linux'
         run: |
@@ -137,4 +137,21 @@ jobs:
         with:
           name: smoke-${{ matrix.os }}-${{ github.sha }}
           path: ${{ runner.temp }}/sync-smoke/results.json
+          if-no-files-found: error
+      - name: Load isolated Electron test driver
+        if: always() && !cancelled()
+        run: npm install --prefix node_modules/.cache/nexnote-packaged-qa playwright-core@1.56.1 --ignore-scripts --no-fund --no-audit --no-save
+      - name: Verify upgrade, crash recovery, default timer and peer sync
+        if: always() && !cancelled()
+        shell: pwsh
+        run: |
+          if ($IsLinux) { xvfb-run -a -s "-screen 0 1920x1080x24" sh -ec 'openbox & exec node scripts/ci-install-sync.mjs' }
+          else { node scripts/ci-install-sync.mjs }
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: installed-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/upgrade.json
+            ${{ runner.temp }}/installed-sync.jsonl
           if-no-files-found: error

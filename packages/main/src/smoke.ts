@@ -279,7 +279,21 @@ export class SmokeController {
   async capture(name: string): Promise<string | null> {
     const win = this.deps.windows.getMainWindow();
     if (!win) return null;
-    const image = await win.webContents.capturePage();
+    // Xvfb can report a transient Viz surface loss immediately after startup.
+    // Require a real frame, including on retries.
+    const capture = async (attempt: number): Promise<Electron.NativeImage> => {
+      try {
+        const frame = await win.webContents.capturePage();
+        if (frame.isEmpty()) throw Error('UnknownVizError');
+        return frame;
+      } catch (error) {
+        if (attempt >= 3 || !String(error).includes('UnknownVizError')) throw error;
+        win.webContents.invalidate();
+        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        return capture(attempt + 1);
+      }
+    };
+    const image = await capture(0);
     const file = path.join(this.deps.outputDir, `${name}.png`);
     await writeFile(file, image.toPNG());
     this.captures.push(file);
