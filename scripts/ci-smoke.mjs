@@ -31,14 +31,6 @@ const interactionArgs = [
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
   ...(process.env.GITHUB_ACTIONS === 'true' ? ['--disable-gpu'] : []),
-  // Hosted Intel Macs expose a ~30 Hz virtual screen. Measure rendering
-  // throughput there, never on user machines or in the release workflow.
-  ...(process.env.GITHUB_ACTIONS === 'true' &&
-  process.env.GITHUB_REF === 'refs/heads/codex/sync-validation' &&
-  process.platform === 'darwin' &&
-  process.arch === 'x64'
-    ? ['--disable-frame-rate-limit', '--disable-gpu-vsync']
-    : []),
 ];
 console.log('[smoke:ci] Chromium options:', interactionArgs.join(' '));
 const child = spawn(appPath, interactionArgs, {
