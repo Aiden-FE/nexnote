@@ -171,13 +171,14 @@ describe('DEV-076 GitStatusItem 真实组件行为', () => {
     await flushAsync();
     // 点击后必须调用了诊断通道
     expect(bridge.calls.some((c) => c.channel === 'git:doctor:diagnose')).toBe(true);
-    // DoctorDialog 应出现（含「让 Agent 帮助解决」按钮）
+    // DoctorDialog 应出现
     const dialog = document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]');
     expect(dialog, 'DoctorDialog 应弹出').not.toBeNull();
     // 已知稳定 issue.code 按词典成文；未知 code / 测试注入 message 保留服务原文。
     expect(dialog!.textContent).toContain('存在未解决的合并冲突');
     expect(dialog!.textContent).toContain('a.md');
-    expect(dialog!.textContent).toContain('Agent');
+    expect(dialog!.textContent).toContain('预览发给 AI 的内容');
+    expect(dialog!.textContent).not.toContain('Agent');
   });
 
   it('冲突徽标点击但 doctor 不可用时降级为无弹窗', async () => {
@@ -422,7 +423,9 @@ describe('ADR-0023 Git 面板 en-US 残留检查', () => {
       document.querySelector<HTMLButtonElement>('[data-testid="status-git-conflict"]')!.click(),
     );
     await flushAsync();
-    const fallbackDialog = document.querySelector('[role="dialog"][aria-label="Git sync diagnosis"]');
+    const fallbackDialog = document.querySelector(
+      '[role="dialog"][aria-label="Git sync diagnosis"]',
+    );
     expect(fallbackDialog?.textContent).toContain('Stable upstream text');
   });
 });

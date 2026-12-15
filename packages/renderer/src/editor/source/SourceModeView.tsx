@@ -1,3 +1,4 @@
+import { reportConflict, resolveTextConflict, type TextChoice } from '../incident';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, LoaderCircle } from 'lucide-react';
 import { undo as cmUndo, redo as cmRedo } from '@codemirror/commands';
@@ -168,6 +169,7 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
   const [load, setLoad] = useState<LoadState>({ phase: 'loading' });
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const conflictRef = useRef<FileVersion | null>(null);
   const [conflict, setConflict] = useState<FileVersion | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [displayPath, setDisplayPath] = useState(initialPath);
@@ -322,6 +324,7 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
 
   /** 保存当前缓冲（版本检查 → H1 改名 → 逐字节写回）。串行化避免旧保存覆盖新保存。 */
   const runSave = useCallback(async (): Promise<void> => {
+    if (conflictRef.current) throw Error(tr('source.conflict.internalError'));
     const bodySnapshot = textRef.current;
     const text = composeDocument();
     const fromPath = pathRef.current;
@@ -338,6 +341,8 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
+      void reportConflict(fromPath).catch(() => undefined);
+      conflictRef.current = result.diskVersion;
       setConflict(result.diskVersion);
       setSaveState('error');
       setSaveError(tr('source.conflict.autoSavePaused'));
@@ -404,24 +409,38 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
   }, [runSaveTracked]);
 
   /** 重载磁盘内容（外部 change / 冲突选择「读取磁盘并重载」）。 */
-  const reloadFromDisk = useCallback(async (): Promise<void> => {
-    const text = await invoke('fs:readTextFile', { path: pathRef.current });
-    const info = await invoke('fs:stat', { path: pathRef.current });
-    baseVersionRef.current = fileVersionOf(info);
-    baseTextRef.current = text;
-    dirtyRef.current = false;
-    const parts = absorbText(text);
-    const editor = editorRef.current;
-    if (editor) {
-      // 外部内容整体替换：标题身份不可信，先清空临时状态再写入（fail-open）。
-      if (editor.view) clearSourceHeadingFolds(editor.view);
-      editor.setText(parts.body);
-    }
-    textRef.current = parts.body;
-    refreshOutline(parts.body);
-    setPreviewText(composeDocument());
-  }, [absorbText, composeDocument, refreshOutline]);
+  const applyDisk = useCallback(
+    (text: string, info: Awaited<ReturnType<PageFileIo['stat']>>) => {
+      baseVersionRef.current = fileVersionOf(info);
+      baseTextRef.current = text;
+      dirtyRef.current = false;
+      const parts = absorbText(text);
+      const editor = editorRef.current;
+      if (editor) {
+        // 外部内容整体替换：标题身份不可信，先清空临时状态再写入（fail-open）。
+        if (editor.view) clearSourceHeadingFolds(editor.view);
+        editor.setText(parts.body);
+      }
+      textRef.current = parts.body;
+      refreshOutline(parts.body);
+      setPreviewText(composeDocument());
+    },
+    [absorbText, composeDocument, refreshOutline],
+  );
 
+  const reloadFromDisk = useCallback(async () => {
+    const file = pathRef.current;
+    const [text, info] = await Promise.all([ipcIo.read(file), ipcIo.stat(file)]);
+    if (unmountedRef.current || pathRef.current !== file) return;
+    if (dirtyRef.current) {
+      if (text === baseTextRef.current) return;
+      conflictRef.current = fileVersionOf(info);
+      setConflict(conflictRef.current);
+      await reportConflict(file);
+      return;
+    }
+    applyDisk(text, info);
+  }, [applyDisk]);
   /**
    * 应用自身写入（origin:'app'）变化：绝不弹冲突，静默刷新基线。
    * - clean → 静默重载磁盘内容（如 renameWithLinks 联动重写了本页链接）
@@ -748,6 +767,8 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
           clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
         }
+        void reportConflict(pathRef.current).catch(() => undefined);
+        conflictRef.current = result.version;
         setConflict(result.version);
         setSaveState('error');
         setSaveError(tr('source.conflict.autoSavePaused'));
@@ -862,28 +883,39 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
   );
 
   // ── 冲突选择：保留本地（以本地覆盖磁盘）/ 读取磁盘并重载 ──
-  const keepLocal = useCallback((): void => {
-    void (async () => {
-      const info = await invoke('fs:stat', { path: pathRef.current });
-      baseVersionRef.current = fileVersionOf(info);
-      baseTextRef.current = await invoke('fs:readTextFile', { path: pathRef.current });
-      setConflict(null);
-      setSaveState('saving');
-      setSaveError(null);
-      dirtyRef.current = true;
-      await runSaveTracked().catch(() => undefined);
-    })();
-  }, [runSaveTracked]);
-
-  const takeDisk = useCallback((): void => {
-    void reloadFromDisk()
-      .then(() => {
-        setConflict(null);
-        setSaveState('saved');
-        setSaveError(null);
-      })
-      .catch(() => undefined);
-  }, [reloadFromDisk]);
+  const resolving = useRef(false);
+  const chooseConflict = (choice: TextChoice) => {
+    if (resolving.current) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const file = pathRef.current;
+    const local = composeDocument();
+    const incident = conflictRef.current;
+    const current = () =>
+      !unmountedRef.current &&
+      pathRef.current === file &&
+      incident === conflictRef.current &&
+      local === composeDocument();
+    resolving.current = true;
+    void saveChainRef.current
+      .catch(() => undefined)
+      .then(() =>
+        resolveTextConflict(file, local, choice, current, (text, info) => {
+          if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+          applyDisk(text, info);
+          conflictRef.current = null;
+          setConflict(null);
+          setSaveState('saved');
+          setSaveError(null);
+          useTabStore.getState().setTabDirty(tab.id, false);
+        }),
+      )
+      .catch((e) => setSaveError(String(e)))
+      .finally(() => {
+        resolving.current = false;
+      });
+  };
 
   /**
    * DEV-025 面板写回：表格 / YAML 两种编辑都走这里。
@@ -1157,15 +1189,23 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
             type="button"
             data-testid="conflict-keep-local"
             className="shrink-0 rounded border px-2 py-0.5 hover:bg-accent"
-            onClick={keepLocal}
+            onClick={() => chooseConflict('keep')}
           >
             {tr('source.conflict.keepLocal')}
           </button>
           <button
             type="button"
+            className="shrink-0 rounded border px-2 py-0.5 hover:bg-accent"
+            data-testid="conflict-save-copy"
+            onClick={() => chooseConflict('copy')}
+          >
+            {tr('source.conflict.saveCopy')}
+          </button>
+          <button
+            type="button"
             data-testid="conflict-take-disk"
             className="shrink-0 rounded border px-2 py-0.5 hover:bg-accent"
-            onClick={takeDisk}
+            onClick={() => chooseConflict('disk')}
           >
             {tr('source.conflict.takeDisk')}
           </button>

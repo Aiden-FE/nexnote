@@ -110,7 +110,18 @@ export class GitAdapter {
       (await this.raw('rev-parse', target.tracking)) !== upstream
     )
       throw new TargetError('TARGET_DRIFT');
-    await this.raw('merge', '--ff-only', '--no-autostash', upstream);
+    const guarded = await this.raw(
+      'ls-tree',
+      '-r',
+      '-z',
+      '--name-only',
+      upstream,
+      '--',
+      '.nexnote',
+    );
+    if (guarded.split('\0').some((file) => file && !file.startsWith('.nexnote/metadata/')))
+      throw new TargetError('MIGRATION_REMOTE_CONFIG');
+    await this.raw('merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', upstream);
     await this.check(target);
     if ((await this.raw('rev-parse', 'HEAD')) !== upstream)
       throw new TargetError('INTEGRATION_UNVERIFIED');

@@ -1,3 +1,4 @@
+import { reportConflict, resolveTextConflict, type TextChoice } from './incident';
 import { openDocumentTab } from '../lib/open-document';
 import { pickFile, readFileAsBase64, attachmentTargetPath } from './media-import';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -498,6 +499,7 @@ export function EditorView({ tab }: EditorViewProps) {
           baseText: baseTextRef.current,
         });
         if (result.kind === 'conflict') {
+          void reportConflict(fromPath).catch(() => undefined);
           conflictRef.current = result.diskVersion;
           setConflict(result.diskVersion);
           setSaveState('error');
@@ -856,6 +858,7 @@ export function EditorView({ tab }: EditorViewProps) {
         })();
         return;
       }
+      const observedPath = pathRef.current;
       void classifyExternalChange({
         io,
         path: pathRef.current,
@@ -864,8 +867,16 @@ export function EditorView({ tab }: EditorViewProps) {
         dirty: dirtyRef.current,
       }).then((result) => {
         if (result.kind === 'unchanged') return;
+        if (observedPath !== pathRef.current || unmountedRef.current) return;
         if (result.kind === 'reload') {
-          void invoke('fs:readTextFile', { path: pathRef.current }).then((text) => {
+          void invoke('fs:readTextFile', { path: observedPath }).then((text) => {
+            if (observedPath !== pathRef.current || unmountedRef.current) return;
+            if (dirtyRef.current) {
+              void reportConflict(observedPath).catch(() => undefined);
+              conflictRef.current = result.version;
+              setConflict(result.version);
+              return;
+            }
             baseTextRef.current = text;
             baseVersionRef.current = result.version;
             dirtyRef.current = false;
@@ -873,6 +884,7 @@ export function EditorView({ tab }: EditorViewProps) {
           });
           return;
         }
+        void reportConflict(pathRef.current).catch(() => undefined);
         conflictRef.current = result.version;
         setConflict(result.version);
       });
@@ -971,6 +983,41 @@ export function EditorView({ tab }: EditorViewProps) {
     [indexTags, knownTags],
   );
 
+  const resolving = useRef(false);
+  const chooseConflict = (choice: TextChoice) => {
+    const kernel = kernelRef.current;
+    if (!kernel || resolving.current) return;
+    const local = kernel.getMarkdown();
+    const file = pathRef.current;
+    const incident = conflictRef.current;
+    const current = () =>
+      !unmountedRef.current &&
+      kernelRef.current === kernel &&
+      pathRef.current === file &&
+      incident === conflictRef.current &&
+      local === kernel.getMarkdown();
+    resolving.current = true;
+    void kernel
+      .flushPendingSave()
+      .then(() =>
+        resolveTextConflict(file, local, choice, current, (text, info) => {
+          kernel.setMarkdown(text, { preserveSelection: choice === 'keep' });
+          baseTextRef.current = text;
+          baseVersionRef.current = fileVersionOf(info);
+          dirtyRef.current = false;
+          conflictRef.current = null;
+          saveStateRef.current = 'saved';
+          setSaveState('saved');
+          setSaveError(null);
+          useTabStore.getState().setTabDirty(tab.id, false);
+          setConflict(null);
+        }),
+      )
+      .catch((e) => setSaveError(String(e)))
+      .finally(() => {
+        resolving.current = false;
+      });
+  };
   const status = useMemo(() => {
     if (saveState === 'saving')
       return {
@@ -1223,37 +1270,21 @@ export function EditorView({ tab }: EditorViewProps) {
               <button
                 type="button"
                 data-testid="conflict-keep-local"
-                onClick={() => {
-                  void (async () => {
-                    const info = await invoke('fs:stat', { path: pathRef.current });
-                    baseVersionRef.current = fileVersionOf(info);
-                    baseTextRef.current = await invoke('fs:readTextFile', {
-                      path: pathRef.current,
-                    });
-                    conflictRef.current = null;
-                    setConflict(null);
-                    dirtyRef.current = true;
-                    await kernelRef.current?.flushPendingSave();
-                  })();
-                }}
+                onClick={() => chooseConflict('keep')}
               >
                 {uiText('source.conflict.keepLocal')}
               </button>
               <button
                 type="button"
+                data-testid="conflict-save-copy"
+                onClick={() => chooseConflict('copy')}
+              >
+                {uiText('source.conflict.saveCopy')}
+              </button>
+              <button
+                type="button"
                 data-testid="conflict-take-disk"
-                onClick={() =>
-                  void invoke('fs:readTextFile', { path: pathRef.current }).then((text) => {
-                    baseTextRef.current = text;
-                    dirtyRef.current = false;
-                    conflictRef.current = null;
-                    kernelRef.current?.setMarkdown(text);
-                    setConflict(null);
-                    void invoke('fs:stat', { path: pathRef.current }).then((info) => {
-                      baseVersionRef.current = fileVersionOf(info);
-                    });
-                  })
-                }
+                onClick={() => chooseConflict('disk')}
               >
                 {uiText('source.conflict.takeDisk')}
               </button>

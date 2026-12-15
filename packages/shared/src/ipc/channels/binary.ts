@@ -53,6 +53,7 @@ export function isMindmapStructureId(value: unknown): value is MindmapStructureI
 export type BinaryKind = 'xlsx' | 'mindmap';
 
 export interface BinaryReadResult {
+  baseId: string;
   /** 语义模型（JSON 可序列化）：xlsx 为 fortune 工作簿数据，xmind 为 simple-mind-map 数据。 */
   data: unknown;
   sha256: string;
@@ -76,6 +77,7 @@ export const BINARY_CHANNELS = [
   'binary:import',
   'binary:create',
   'binary:read',
+  'binary:release',
   'binary:save',
   'binary:host:flush',
   'binary:host:open',
@@ -118,6 +120,7 @@ export interface BinaryChannelMap {
     response: Result<{ path: string; sha256: string }>;
   };
   /** 读取 vault 内副本为语义模型（供 WebContentsView 编辑器渲染）。 */
+  'binary:release': { request: { baseId: string }; response: Result<void> };
   'binary:read': {
     request: { kind: BinaryKind; path: string };
     response: Result<BinaryReadResult>;
@@ -129,8 +132,10 @@ export interface BinaryChannelMap {
       path: string;
       data: unknown;
       expectedSha256: string;
+      asCopy?: boolean;
+      baseId: string;
     };
-    response: Result<{ sha256: string }>;
+    response: Result<{ sha256: string; copyPath?: string }>;
   };
   /** 切换「二进制文档不随 Git 跟踪」：写入 vault 根 .gitignore（默认跟踪，不设行）。 */
   'binary:gitignore:set': {

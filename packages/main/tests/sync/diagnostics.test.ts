@@ -37,3 +37,35 @@ it('deduplicates incidents and preserves active evidence across rotation and res
     expect(reopened.preview(a)).not.toContain('"start"');
   });
 });
+
+it('E12: resolving one file cannot unlock a second incident, verified choices resume pending sync', async () => {
+  await scenario('incident-unlock', async ({ a, git }) => {
+    const { SyncEngine } = await import('../../src/git/sync-engine');
+    const { VaultCoordinator } = await import('../../src/sync/coordinator');
+    const { readFileSync, writeFileSync } = await import('node:fs');
+    const { digest } = await import('./git-lab');
+    const coordinator = new VaultCoordinator();
+    const diag = new SyncDiagnostics(join(dirname(a), 'profile'));
+    const engine = new SyncEngine({ coordinator, diagnostics: diag, useSystemGit: true });
+    engine.setRoot(a);
+    const disk = readFileSync(join(a, 'doc.md'));
+    writeFileSync(join(a, 'file.xlsx'), Buffer.from([0xff, 0, 1]));
+    await engine.editorIncident('doc.md', 'external-edit');
+    await engine.editorIncident('file.xlsx', 'binary-editor');
+    await expect(engine.sync({ strategy: 'rebase' })).rejects.toThrow('EDITOR_CONFLICT');
+    await engine.editorIncident('doc.md', 'external-edit', digest(disk));
+    expect(diag.open(a)).toHaveLength(1);
+    await expect(engine.sync({ strategy: 'rebase' })).rejects.toThrow('EDITOR_CONFLICT');
+    await expect(
+      engine.editorIncident('file.xlsx', 'binary-editor', digest('stale')),
+    ).rejects.toThrow('WRITE_DRIFT');
+    await engine.editorIncident(
+      'file.xlsx',
+      'binary-editor',
+      digest(readFileSync(join(a, 'file.xlsx'))),
+    );
+    await engine.sync({ strategy: 'rebase' });
+    expect(git(a, 'ls-tree', '--name-only', '@{u}')).toContain('file.xlsx');
+    expect(diag.open(a)).toHaveLength(0);
+  });
+}, 30000);

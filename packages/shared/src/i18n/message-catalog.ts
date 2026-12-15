@@ -614,14 +614,14 @@ export const MESSAGES_ZH_CN = {
   'git.message.restoreCreated': '已恢复文件并创建新的恢复提交',
   'git.chat.syncDoctorLabel': '同步医生诊断',
   'git.doctor.title': 'Git 同步诊断',
+  'source.conflict.saveCopy': '另存编辑副本并重新加载',
   'git.doctor.previewDiagnostics': '预览脱敏诊断',
   'git.doctor.exportDiagnostics': '保存诊断文件',
   'git.doctor.previewAI': '预览发给 AI 的内容',
   'git.doctor.confirmAI': '确认发送本次内容',
   'git.doctor.heading': '同步遇到问题：{message}',
   'git.doctor.conflictFiles': '冲突文件：{files}',
-  'git.doctor.agentRepair': '让 Agent 修复',
-  'git.doctor.agentHelp': '让 Agent 帮助解决',
+  'git.doctor.repair': '执行本地修复',
   'git.doctor.preserveAbort': '保留笔记并中止',
   'git.doctor.preserveAbortRebase': '保留笔记并中止 rebase',
   'git.doctor.discardLocal': '放弃本地改动',
@@ -647,19 +647,16 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.issue.NETWORK_ERROR': '网络不可达或远程超时',
   'git.doctor.issue.PUSH_REJECTED': '推送被拒绝：远程包含本地没有的提交',
   'git.doctor.manual.conflict':
-    '存在未完成的 rebase 或合并冲突：AI 不会覆盖冲突文件。若冲突只涉及应用自有文件（如 .gitignore），默认推荐「让 Agent 修复」——它会规范化该文件并继续完成 rebase 与推送；若涉及你的笔记，则改推荐「保留笔记并中止 rebase」；也可以点击「让 Agent 帮助解决」获取步骤指引；如需手动干预，请前往仓库目录操作。',
-  'git.doctor.manual.dirty':
-    '工作区有未提交变更：可以让 Agent 帮你提交保存，或一键暂存后继续同步。',
+    '请先核对冲突文件。可以保留现场并中止操作，或在仓库中手动解决冲突。',
+  'git.doctor.manual.dirty': '工作区有未提交变更，请核对并保存后再同步。',
   'git.doctor.manual.auth':
     '远程认证失败：请在设置中更新 HTTPS 凭证或 SSH key（应用不会代填密钥）。',
   'git.doctor.manual.network': '网络不可达：请检查网络连接或远程地址后重试，或在设置中配置代理。',
-  'git.doctor.manual.non-fast-forward':
-    '本地与远程历史不一致：可以让 Agent 帮你拉取合并，或选择以本地为准覆盖远程。',
+  'git.doctor.manual.non-fast-forward': '本地与远端历史已分叉，请核对双方提交后选择整合方式。',
   'git.doctor.manual.no-remote': '当前分支未配置远程仓库：请在设置中添加远程地址。',
   'git.doctor.manual.git-missing':
     '应用内捆绑 Git 不可用：请重新安装应用，或在设置中启用「使用系统 Git」。',
-  'git.doctor.manual.unknown':
-    '未能识别该同步问题：可以让 Agent 协助诊断，或在仓库目录查看 git status。',
+  'git.doctor.manual.unknown': '暂时无法识别同步问题，请预览诊断记录或检查 git status。',
   'git.doctor.action.commit': 'git add . && git commit（手动提交，消息由应用生成）',
   'git.doctor.action.pull': 'git pull --no-rebase（拒绝脏工作区）',
   'git.doctor.action.push': 'git push（普通推送，从不 force）',
@@ -968,19 +965,12 @@ export const MESSAGES_ZH_CN = {
   'agent.error.WRITE_REQUIRES_EDIT_MODE': '对话模式禁止写工具，请切换到编辑模式审批',
   'agent.error.FULL_MODE_DENIED_SUMMARY': '完全权限护栏拒绝：仅允许当前上下文文档的文档编辑。',
   'agent.error.FULL_MODE_DENIED': '完全权限护栏拒绝该写操作',
-  'agent.approval.GIT_DOCTOR_REPAIR': 'Git Doctor 修复操作：{action}',
   'agent.error.APPROVAL_DENIED': '工具审批被拒绝',
   'agent.error.INVALID_SEARCH_INPUT': 'search_notes 输入必须是 { query: string }',
   'agent.error.DOCUMENT_SERVICE_UNAVAILABLE': '文档写入服务不可用',
   'agent.error.INVALID_EDIT_INPUT': 'edit_current_selection 输入无效',
   'agent.error.STALE_SELECTION': '选区已变化或不唯一',
   'agent.error.INVALID_APPEND_INPUT': 'append_to_document 输入无效',
-  'agent.error.INVALID_DOCTOR_INPUT': 'git_doctor_repair 输入必须是 { action: GitRepairAction }',
-  'agent.error.DOCTOR_REQUIRES_APPROVAL': 'git_doctor_repair 必须在审批通过后调用',
-  'agent.error.INVALID_DOCTOR_ACTION': 'git_doctor_repair action 无效: {action}',
-  'agent.error.noAutoRepair': '无自动修复',
-  'agent.error.DOCTOR_ACTION_MISMATCH':
-    'Git Doctor 当前推荐的操作是 {recommended}，拒绝执行 {action}',
   'agent.error.TOOL_DUPLICATE': '工具重复注册: {name}',
   'agent.error.TOOL_NOT_FOUND': '工具不存在: {name}',
   'agent.error.TOOL_WRITE_DISABLED': '写工具已禁用: {name}',
@@ -1240,7 +1230,6 @@ export const MESSAGES_ZH_CN = {
   'chat.approval.expired': '已过期——等待主进程撤销',
   'chat.approval.deny': '拒绝',
   'chat.approval.approve': '批准',
-  'chat.approval.tool.git_doctor_repair': '执行 git 修复',
   'chat.approval.tool.edit_current_selection': '替换当前选区',
   'chat.approval.tool.append_to_document': '向当前文档追加内容',
   'chat.approval.tool.fallback': 'Agent 工具 {tool}',
@@ -2364,14 +2353,14 @@ export const MESSAGES_EN_US = {
   'git.message.restoreCreated': 'File restored and a new restore commit created',
   'git.chat.syncDoctorLabel': 'Sync doctor diagnosis',
   'git.doctor.title': 'Git sync diagnosis',
+  'source.conflict.saveCopy': 'Save edits as a copy and reload',
   'git.doctor.previewDiagnostics': 'Preview redacted diagnostics',
   'git.doctor.exportDiagnostics': 'Save diagnostics',
   'git.doctor.previewAI': 'Preview AI request',
   'git.doctor.confirmAI': 'Send this request',
   'git.doctor.heading': 'Sync issue: {message}',
   'git.doctor.conflictFiles': 'Conflict files: {files}',
-  'git.doctor.agentRepair': 'Let Agent repair',
-  'git.doctor.agentHelp': 'Ask Agent for help',
+  'git.doctor.repair': 'Run local repair',
   'git.doctor.preserveAbort': 'Keep notes and abort',
   'git.doctor.preserveAbortRebase': 'Keep notes and abort rebase',
   'git.doctor.discardLocal': 'Discard local changes',
@@ -2400,21 +2389,19 @@ export const MESSAGES_EN_US = {
   'git.doctor.issue.PUSH_REJECTED':
     'The push was rejected: the remote contains commits that are absent locally',
   'git.doctor.manual.conflict':
-    'A rebase or merge conflict is unfinished: AI will not overwrite conflict files. If the conflict affects only app-owned files (such as .gitignore), “Let Agent repair” is recommended by default—it normalizes those files, completes the rebase, and pushes; if your notes are involved, use “Keep notes and abort rebase”. You can also click “Ask Agent for help” for guidance; for manual intervention, work in the repository directory.',
-  'git.doctor.manual.dirty':
-    'The worktree has uncommitted changes: let Agent commit and save them, or stash them in one click before syncing.',
+    'Review the conflicted files. Preserve the current state and abort, or resolve the conflicts in the repository.',
+  'git.doctor.manual.dirty': 'Review and save uncommitted changes before syncing.',
   'git.doctor.manual.auth':
     'Remote authentication failed: update HTTPS credentials or the SSH key in settings (the app will not enter keys for you).',
   'git.doctor.manual.network':
     'The network is unreachable: check your connection or remote URL, retry, or configure a proxy in settings.',
   'git.doctor.manual.non-fast-forward':
-    'Local and remote histories differ: let Agent pull and merge, or choose to overwrite the remote with local history.',
+    'Local and remote histories have diverged. Review both sides before integrating.',
   'git.doctor.manual.no-remote':
     'The current branch has no remote configured: add a remote URL in settings.',
   'git.doctor.manual.git-missing':
     'The bundled Git is unavailable: reinstall the app, or enable “Use system Git” in settings.',
-  'git.doctor.manual.unknown':
-    'This sync issue could not be identified: ask Agent to help diagnose, or check git status in the repository directory.',
+  'git.doctor.manual.unknown': 'Preview diagnostic events or check git status for more details.',
   'git.doctor.action.commit':
     'git add . && git commit (manual commit; the app generates the message)',
   'git.doctor.action.pull': 'git pull --no-rebase (rejects a dirty worktree)',
@@ -2767,20 +2754,12 @@ export const MESSAGES_EN_US = {
   'agent.error.FULL_MODE_DENIED_SUMMARY':
     'Full-permission guardrail denied: only document edits for the current context document are allowed.',
   'agent.error.FULL_MODE_DENIED': 'The full-permission guardrail rejected this write operation',
-  'agent.approval.GIT_DOCTOR_REPAIR': 'Git Doctor repair action: {action}',
   'agent.error.APPROVAL_DENIED': 'The tool approval was denied',
   'agent.error.INVALID_SEARCH_INPUT': 'The search_notes input must be { query: string }',
   'agent.error.DOCUMENT_SERVICE_UNAVAILABLE': 'The document write service is unavailable',
   'agent.error.INVALID_EDIT_INPUT': 'The edit_current_selection input is invalid',
   'agent.error.STALE_SELECTION': 'The selection has changed or is not unique',
   'agent.error.INVALID_APPEND_INPUT': 'The append_to_document input is invalid',
-  'agent.error.INVALID_DOCTOR_INPUT':
-    'The git_doctor_repair input must be { action: GitRepairAction }',
-  'agent.error.DOCTOR_REQUIRES_APPROVAL': 'git_doctor_repair must be called after approval',
-  'agent.error.INVALID_DOCTOR_ACTION': 'Invalid git_doctor_repair action: {action}',
-  'agent.error.noAutoRepair': 'no automatic repair',
-  'agent.error.DOCTOR_ACTION_MISMATCH':
-    'Git Doctor currently recommends {recommended}; rejected {action}',
   'agent.error.TOOL_DUPLICATE': 'Tool registered more than once: {name}',
   'agent.error.TOOL_NOT_FOUND': 'Tool does not exist: {name}',
   'agent.error.TOOL_WRITE_DISABLED': 'Write tool is disabled: {name}',
@@ -3052,7 +3031,6 @@ export const MESSAGES_EN_US = {
   'chat.approval.expired': 'Expired—waiting for the main process to revoke it',
   'chat.approval.deny': 'Deny',
   'chat.approval.approve': 'Approve',
-  'chat.approval.tool.git_doctor_repair': 'Run Git repair',
   'chat.approval.tool.edit_current_selection': 'Replace current selection',
   'chat.approval.tool.append_to_document': 'Append to current document',
   'chat.approval.tool.fallback': 'Agent tool {tool}',

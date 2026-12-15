@@ -252,6 +252,7 @@ export class SyncEngine {
   }
 
   private async commitDerived(tx: Transaction) {
+    this.assertEditorSafety(tx.root);
     const generation = this.generation;
     if (!this.derive || this.root !== tx.root) return;
     const git = this.git(tx.root);
@@ -340,6 +341,41 @@ export class SyncEngine {
         options.onSchedule?.(this.root, state);
       },
     );
+    this.coordinator.beforeSave = async (tx) => {
+      if (
+        !(await fsp.lstat(path.join(tx.root, '.git')).catch((e: NodeJS.ErrnoException) => {
+          if (e.code === 'ENOENT') return null;
+          throw e;
+        }))
+      )
+        return;
+      const git = this.git(tx.root);
+      const gitDir = path.resolve(tx.root, (await git.raw(['rev-parse', '--git-dir'])).trim());
+      const names = await fsp.readdir(gitDir);
+      const markers = names.filter((f) =>
+        [
+          'rebase-apply',
+          'rebase-merge',
+          'MERGE_HEAD',
+          'CHERRY_PICK_HEAD',
+          'REVERT_HEAD',
+          'index.lock',
+        ].includes(f),
+      );
+      const unmerged = await git.raw(['ls-files', '-u', '-z']);
+      if (markers.length || unmerged) {
+        this.diagnostics?.detect(
+          tx.root,
+          'git-integration',
+          'HEAD',
+          unmerged ? 'UNMERGED_INDEX' : 'OPERATION_IN_PROGRESS',
+          JSON.stringify({ markers, unmerged }),
+          { operationId: tx.operationId, vaultGeneration: this.generation },
+        );
+        throw new GitServiceError('OPERATION_IN_PROGRESS', 'OPERATION_IN_PROGRESS');
+      }
+      tx.assertHeld();
+    };
     this.coordinator.onQueued = (op) => {
       if (op.root === this.root && op.kind === 'save' && this.scheduler.state.phase === 'running')
         this.scheduler.trigger('write');
@@ -1062,6 +1098,49 @@ export class SyncEngine {
     return this.mutate(root, 'push', tx, (ctx) => this.transfer(ctx, 'push'));
   }
 
+  private assertEditorSafety(root: string) {
+    if (this.diagnostics?.open(root).some((i) => i.kind !== 'git-integration'))
+      throw new GitServiceError('EDITOR_CONFLICT', 'EDITOR_CONFLICT');
+  }
+
+  async editorIncident(file: string, kind: 'external-edit' | 'binary-editor', verified?: string) {
+    const root = this.requireRoot();
+    const generation = this.generation;
+    const relative = this.requireVaultPath(file);
+    const pathHash = createHash('sha256').update(relative).digest('hex');
+    const diagnostics = this.diagnostics;
+    if (!diagnostics) throw Error('DIAGNOSTICS_UNAVAILABLE');
+    return this.coordinator.run(root, 'editor-conflict', async (tx) => {
+      if (generation !== this.generation || this.root !== root) throw Error('STALE_VAULT');
+      const target = await safeVaultPath(path.join(root, relative));
+      const actual = await fingerprint(target);
+      if (!verified) {
+        diagnostics.detect(
+          root,
+          kind,
+          relative,
+          kind === 'binary-editor' ? 'BINARY_CONFLICT' : 'WRITE_DRIFT',
+          actual ?? 'missing',
+          { operationId: tx.operationId, vaultGeneration: generation },
+        );
+        return;
+      }
+      if (verified !== actual) throw new GitServiceError('WRITE_DRIFT', 'WRITE_DRIFT');
+      const affected = diagnostics
+        .open(root)
+        .filter((i) => i.kind === kind && i.pathHash === pathHash);
+      if (!affected.length) return;
+      if (await this.isRebaseOrMergeInProgress(root)) throw Error('OPERATION_IN_PROGRESS');
+      tx.assertHeld();
+      this.registerWrites(root, [{ path: relative, sha256: actual }]);
+      for (const i of affected) diagnostics.resolve(root, i.incidentId, actual);
+      if (!diagnostics.open(root).length) {
+        this.scheduler.manualSuccess();
+        this.scheduler.trigger('retry');
+      }
+    });
+  }
+
   async resumeMigration(root: string) {
     if (this.coordinator.ledger.read(root).migration)
       await this.coordinator.run(root, 'resume-migration', (tx) =>
@@ -1128,6 +1207,7 @@ export class SyncEngine {
       }
     };
     try {
+      this.assertEditorSafety(root);
       if (this.coordinator.ledger.read(root).derived) await this.applyDerived(tx);
       const legacy = await trackedDeviceFiles(git);
       if (legacy.length) {
@@ -1456,6 +1536,7 @@ export class SyncEngine {
     beforeCommit?: () => Promise<void>,
     migration: string[] = [],
   ): Promise<void> {
+    this.assertEditorSafety(root);
     const automatic = derived !== undefined || message.startsWith(AUTO_PREFIX);
     const registeredOnly = automatic || message.startsWith(MANUAL_PREFIX);
     const batch = new Map(derived ?? this.coordinator.ledger.read(root).pending);

@@ -285,12 +285,6 @@ async function bootstrap(): Promise<void> {
             git.scheduleAutoCommit(tCurrent('git.service.autoSummarySavePage'));
           }, session),
       },
-      // 让 Agent 在审批后调 doctor.prepare/execute 真正执行 git 修复。
-      doctor: {
-        diagnose: () => gitDoctor.diagnose(),
-        prepare: (action) => gitDoctor.prepare(action),
-        execute: (ticket) => gitDoctor.execute(ticket),
-      },
     }),
   );
   const agent = new AgentGateway({

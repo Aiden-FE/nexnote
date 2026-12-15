@@ -24,6 +24,11 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     return ok(await services.git.status());
   });
 
+  registrar.register('git:editorIncident', async ({ path, kind, verified }, services) => {
+    if (!['external-edit', 'binary-editor'].includes(kind)) throw Error('INVALID_INCIDENT');
+    await services.git.editorIncident(path, kind, verified);
+    return ok(undefined);
+  });
   registrar.register('git:doctor:diagnostics', async (_, services) => {
     const root = services.vaultSession.getCurrent()?.root;
     if (!root || !services.diagnostics) throw Error('DIAGNOSTICS_UNAVAILABLE');

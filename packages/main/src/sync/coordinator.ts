@@ -37,6 +37,7 @@ export class VaultCoordinator {
   private readonly timeoutMs: number;
   readonly ledger: WriteLedger;
   readonly schedules: WriteLedger;
+  beforeSave?: (tx: Transaction) => Promise<void>;
   onQueued?: (operation: Operation) => void;
   constructor(
     options: { stateDir?: string; observe?: (event: Event) => void; timeoutMs?: number } = {},
@@ -181,6 +182,7 @@ export class VaultCoordinator {
           throw new LeaseError('WRITE_RECOVERY_REQUIRED');
         if (op.kind !== 'resume-migration' && this.ledger.read(op.root).migration)
           throw new LeaseError('MIGRATION_RECOVERY_REQUIRED');
+        if (op.kind === 'save') await this.beforeSave?.({ ...owned, assertHeld });
         const value = await work({ ...owned, assertHeld });
         assertHeld();
         success = true;

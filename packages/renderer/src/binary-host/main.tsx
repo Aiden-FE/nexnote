@@ -7,6 +7,7 @@ import {
   markDirty,
   markUserInteraction,
   reloadAfterConflict,
+  saveConflictCopy,
   sessionStatusText,
 } from './session';
 import type { SessionState } from './session';
@@ -62,9 +63,7 @@ function Host(): React.JSX.Element {
           {readonlyNote && (
             <span data-testid="binary-readonly-note" className="mr-3 text-neutral-600">
               {t('binary.readonly.banner', {
-                tags: session.readonly
-                  .map((tag) => t(`binary.readonly.tag.${tag}`))
-                  .join('、'),
+                tags: session.readonly.map((tag) => t(`binary.readonly.tag.${tag}`)).join('、'),
               })}
             </span>
           )}
@@ -72,6 +71,22 @@ function Host(): React.JSX.Element {
             <span className={session.conflict ? 'text-amber-700' : 'text-neutral-500'}>
               {sessionStatusText(session.status)}
             </span>
+          )}
+          {session.conflict && (
+            <button
+              type="button"
+              className="ml-3 rounded border px-2 py-0.5"
+              disabled={reloading}
+              onClick={() => {
+                setReloading(true);
+                setReloadError(null);
+                void saveConflictCopy()
+                  .catch((error) => setReloadError(String(error)))
+                  .finally(() => setReloading(false));
+              }}
+            >
+              {t('source.conflict.saveCopy')}
+            </button>
           )}
           {session.conflict && (
             <button

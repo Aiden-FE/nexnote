@@ -22,9 +22,6 @@ import { invoke, onEvent } from '../../lib/ipc';
 import { t, useI18n } from '../../lib/i18n';
 import { requestAppSave } from '../../editor/app-save';
 import { useVault } from '../../shell/vault-context';
-import { useUiStore } from '../../stores/ui-store';
-import { useChatStore, nextChipId } from '../ai/chat/chat-store';
-import { startNewSession, sendMessage, setPermissionMode } from '../ai/chat/chat-runtime';
 import {
   reduceSyncProgress,
   conflictHoverText,
@@ -216,59 +213,6 @@ function GitStatusItem() {
       void refresh();
     }
   };
-  // DEV-073 + 新增 sync-doctor 入口：把脱敏诊断作为结构化上下文带入 AI 对话，
-  // 并直接告诉 Agent 优先调 git_doctor_repair（医生已认可的 action）。
-  const openAgentHelp = async () => {
-    const ui = useUiStore.getState();
-    ui.setActiveDockPanel('ai-chat');
-    const store = useChatStore.getState();
-    const ensure = store.active ? Promise.resolve() : startNewSession();
-    await ensure;
-    // 切到编辑态：git_doctor_repair 是 write 工具 + requiresApproval，
-    // 编辑态才会走 approvalRequired 流程让用户逐项确认。
-    await setPermissionMode('edit');
-
-    const diag = doctor;
-    // 结构化 chip：Agent 看到的是字段而非 prose 摘要，能更稳地选择 action。
-    const chipText = [
-      'Git 同步诊断结果：',
-      diag ? `类别：${diag.issue.category}（${diag.issue.code}）` : '',
-      diag?.explanation ? `说明：${diag.explanation}` : '',
-      diag?.conflictFiles.length ? `冲突文件：${diag.conflictFiles.join('、')}` : '',
-      diag?.plan.action ? `推荐操作：${diag.plan.action}` : '推荐操作：（无自动修复）',
-      diag?.plan.commandPreview ? `命令预览：${diag.plan.commandPreview}` : '',
-      diag?.plan.manualGuidance ? `用户指引：${diag.plan.manualGuidance}` : '',
-      error ? `最近错误：${error}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-    useChatStore.getState().addChip({
-      id: nextChipId('sync-doctor'),
-      kind: 'sync-doctor',
-      label: t('git.chat.syncDoctorLabel'),
-      text: chipText,
-    });
-
-    // 把医生的 action 写成强结构化指令，避免模型走"先问要不要执行"路径。
-    // 注意：系统 prompt 已经硬约束「必须调 git_doctor_repair」，这里再把
-    // action 名以 JSON-like 形式重复一遍降低误读概率。
-    const actionHint = diag?.plan.action
-      ? `[INSTRUCTION] 必须立即调用 git_doctor_repair 工具，` +
-        `参数 {"action": "${diag.plan.action}"}。` +
-        `不要先问"是否执行"、不要输出步骤说明、不要让用户手动跑命令。` +
-        `调用前一句话告诉用户你要做什么，调用后报告 doctor 返回的 message 或错误码。`
-      : '医生没有给出可自动执行的动作；请基于诊断信息给用户清晰的步骤指引。';
-    const prompt = [
-      '同步医生已诊断此问题（点击触发）。',
-      diag?.plan.action ? `推荐动作：${diag.plan.action}` : '',
-      diag?.issue.message ? `错误摘要：${diag.issue.message}` : '',
-      actionHint,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    await sendMessage(prompt);
-  };
   const dismissDoctor = async () => {
     setDoctor(null);
     setError(null);
@@ -348,7 +292,6 @@ function GitStatusItem() {
           error={error}
           onOneClickRepair={() => void runOneClickRepair()}
           onRepairAction={(action) => void runRepair(action)}
-          onOpenAgentHelp={() => void openAgentHelp()}
           onDismiss={() => void dismissDoctor()}
         />
       )}
@@ -653,7 +596,6 @@ function DoctorDialog({
   error,
   onOneClickRepair,
   onRepairAction,
-  onOpenAgentHelp,
   onDismiss,
 }: {
   diagnosis: GitDoctorDiagnosis;
@@ -661,7 +603,6 @@ function DoctorDialog({
   error: string | null;
   onOneClickRepair(): void;
   onRepairAction(action: GitRepairAction): void;
-  onOpenAgentHelp(): void;
   onDismiss(): void;
 }) {
   const tr = useI18n();
@@ -764,7 +705,7 @@ function DoctorDialog({
               onClick={onOneClickRepair}
               className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
             >
-              {busy ? tr('git.doctor.busy.resolving') : tr('git.doctor.agentRepair')}
+              {busy ? tr('git.doctor.busy.resolving') : tr('git.doctor.repair')}
             </button>
             <button
               type="button"
@@ -774,13 +715,6 @@ function DoctorDialog({
               title={tr('git.doctor.title.continueRepair')}
             >
               {tr('git.doctor.preserveAbort')}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAgentHelp}
-              className="rounded border px-2 py-1 text-xs"
-            >
-              {tr('git.doctor.agentHelp')}
             </button>
           </>
         ) : canRepair && isRebaseRepair ? (
@@ -802,13 +736,6 @@ function DoctorDialog({
             >
               {busy ? tr('git.doctor.busy.aborting') : tr('git.doctor.discardLocal')}
             </button>
-            <button
-              type="button"
-              onClick={onOpenAgentHelp}
-              className="rounded border px-2 py-1 text-xs"
-            >
-              {tr('git.doctor.agentHelp')}
-            </button>
           </>
         ) : canRepair ? (
           <button
@@ -817,17 +744,9 @@ function DoctorDialog({
             onClick={onOneClickRepair}
             className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
           >
-            {busy ? tr('git.doctor.busy.repairing') : tr('git.doctor.agentRepair')}
+            {busy ? tr('git.doctor.busy.repairing') : tr('git.doctor.repair')}
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenAgentHelp}
-            className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground"
-          >
-            {tr('git.doctor.agentHelp')}
-          </button>
-        )}
+        ) : null}
         <button type="button" onClick={onDismiss} className="rounded border px-2 py-1 text-xs">
           {tr('git.doctor.dismiss')}
         </button>

@@ -16,6 +16,7 @@ import {
  */
 
 export interface SessionState {
+  baseId: string;
   kind: 'xlsx' | 'mindmap';
   path: string;
   sha256: string;
@@ -125,7 +126,7 @@ function saveCompleted(): void {
 }
 
 async function persistNow(): Promise<void> {
-  if (!session || saving) return;
+  if (!session || session.conflict || saving) return;
   const payload = dirtyPayload;
   dirtyPayload = null;
   if (!payload) return;
@@ -138,6 +139,7 @@ async function persistNow(): Promise<void> {
         path: session.path,
         data: { sheets: payload.sheets },
         expectedSha256: session.sha256,
+        baseId: session.baseId,
       });
       session.sha256 = result.sha256;
       session.status = { kind: 'saved' };
@@ -148,6 +150,7 @@ async function persistNow(): Promise<void> {
         path: session.path,
         data: { model: payload.model, explicitStructure: payload.explicitStructure },
         expectedSha256: session.sha256,
+        baseId: session.baseId,
       });
       session.sha256 = result.sha256;
       session.status = { kind: 'saved' };
@@ -162,6 +165,9 @@ async function persistNow(): Promise<void> {
       if (dirtyPayload) Object.assign(retry, dirtyPayload);
       dirtyPayload = retry;
       flushFailureCode = 'BINARY_CONFLICT';
+      void invoke('git:editorIncident', { path: session.path, kind: 'binary-editor' }).catch(
+        () => undefined,
+      );
       session.conflict = true;
       session.status = { kind: 'externalModified', phase: 'conflict' };
       rejectPendingFlushes(conflictError);
@@ -235,6 +241,7 @@ async function loadDocument(kind: SessionState['kind'], path: string): Promise<S
       kind,
       path,
       sha256: result.sha256,
+      baseId: result.baseId,
       xlsx: { sheets: data.sheets ?? [] },
       readonly: result.readonly ?? [],
       status: null,
@@ -247,6 +254,7 @@ async function loadDocument(kind: SessionState['kind'], path: string): Promise<S
     kind,
     path,
     sha256: result.sha256,
+    baseId: result.baseId,
     mindmap: {
       model: data.model ?? { data: { text: '' }, children: [] },
       structureId,
@@ -276,16 +284,51 @@ export function flushPending(): Promise<void> {
   });
 }
 
+export async function saveConflictCopy() {
+  if (!session?.conflict || !dirtyPayload) throw Error('NO_PENDING_EDIT');
+  const current = session;
+  const payload = dirtyPayload;
+  const result = await invoke('binary:save', {
+    kind: current.kind,
+    path: current.path,
+    data: payload,
+    expectedSha256: current.sha256,
+    baseId: current.baseId,
+    asCopy: true,
+  });
+  if (!result.copyPath || current !== session || payload !== dirtyPayload)
+    throw Error('BINARY_STATE_CHANGED');
+  await reloadAfterConflict();
+  return result.copyPath;
+}
+
+function release(state: SessionState | null) {
+  if (state?.baseId) void invoke('binary:release', { baseId: state.baseId }).catch(() => undefined);
+}
 export async function reloadAfterConflict(): Promise<void> {
   if (!session?.conflict) return;
   const current = session;
   const pending = dirtyPayload;
   const reloaded = await loadDocument(current.kind, current.path);
-  if (session !== current || dirtyPayload !== pending) {
-    throw Object.assign(new Error(tCurrent('binary.status.reloadStateChanged')), {
-      code: 'BINARY_STATE_CHANGED',
-    });
+  try {
+    if (session === current && dirtyPayload === pending)
+      await invoke('git:editorIncident', {
+        path: current.path,
+        kind: 'binary-editor',
+        verified: reloaded.sha256,
+      });
+    if (session !== current || dirtyPayload !== pending) {
+      if (session === current)
+        await invoke('git:editorIncident', { path: current.path, kind: 'binary-editor' });
+      throw Object.assign(new Error(tCurrent('binary.status.reloadStateChanged')), {
+        code: 'BINARY_STATE_CHANGED',
+      });
+    }
+  } catch (error) {
+    release(reloaded);
+    throw error;
   }
+  release(current);
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
   dirtyPayload = null;
@@ -302,6 +345,7 @@ async function handleCommand(command: BinaryEditorCommand): Promise<void> {
     // 切换文档前冲刷上一个文档的 pending 写入。
     await flushPending();
     userActive = false;
+    release(session);
     try {
       session = await loadDocument(command.kind, command.path);
     } catch (e) {
@@ -309,6 +353,7 @@ async function handleCommand(command: BinaryEditorCommand): Promise<void> {
         kind: command.kind,
         path: command.path,
         sha256: '',
+        baseId: '',
         readonly: [],
         status: {
           kind: 'loadFailed',
@@ -326,6 +371,7 @@ async function handleCommand(command: BinaryEditorCommand): Promise<void> {
   }
   if (command.command === 'destroy') {
     await flushPending();
+    release(session);
     session = null;
     emit();
     return;

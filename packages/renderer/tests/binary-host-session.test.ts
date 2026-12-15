@@ -50,6 +50,8 @@ describe('binary host flush save queue (DEV-074)', () => {
     stop();
   });
   it('BINARY_CONFLICT retains dirty edits and rejects close flushes instead of resolving', async () => {
+    const incidents: unknown[] = [];
+    let duringConfirm: (() => void) | undefined;
     const commands: Array<(payload: unknown) => void> = [];
     const savePayloads: unknown[] = [];
     (window as unknown as { nexnote: unknown }).nexnote = {
@@ -63,6 +65,11 @@ describe('binary host flush save queue (DEV-074)', () => {
               readonly: [],
             },
           });
+        }
+        if (channel === 'git:editorIncident') {
+          incidents.push(payload);
+          if ((payload as { verified?: string }).verified) duringConfirm?.();
+          return Promise.resolve({ ok: true });
         }
         if (channel === 'binary:save') {
           savePayloads.push(payload);
@@ -96,7 +103,21 @@ describe('binary host flush save queue (DEV-074)', () => {
     await expect(sessionModule.flushPending()).rejects.toMatchObject({ code: 'BINARY_CONFLICT' });
     expect(savePayloads).toHaveLength(1);
 
+    duringConfirm = () =>
+      sessionModule.markDirty({ sheets: [{ name: 'typed during verification' }] });
+    await expect(sessionModule.reloadAfterConflict()).rejects.toMatchObject({
+      code: 'BINARY_STATE_CHANGED',
+    });
+    expect(incidents.at(-1)).toEqual({ kind: 'binary-editor', path: 'notes/conflict.xlsx' });
+    expect(sessionModule.getSession()?.conflict).toBe(true);
+    await expect(sessionModule.flushPending()).rejects.toMatchObject({ code: 'BINARY_CONFLICT' });
+    duringConfirm = undefined;
+    incidents.splice(0, 2);
     await sessionModule.reloadAfterConflict();
+    expect(incidents).toEqual([
+      { kind: 'binary-editor', path: 'notes/conflict.xlsx' },
+      { kind: 'binary-editor', path: 'notes/conflict.xlsx', verified: 'base' },
+    ]);
     expect(sessionModule.getSession()).toMatchObject({ conflict: false, sha256: 'base' });
     await expect(sessionModule.flushPending()).resolves.toBeUndefined();
     stop();

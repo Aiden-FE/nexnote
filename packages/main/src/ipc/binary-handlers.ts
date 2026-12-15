@@ -53,8 +53,12 @@ async function recordWrite(services: IpcServices, summary: string): Promise<void
 }
 
 export function registerBinaryHandlers(registrar: IpcRegistrar): void {
+  let binary: BinaryService | undefined;
   const service = (services: IpcServices): BinaryService =>
-    new BinaryService(services.fs, () => services.vaultSession.getCurrent()?.root ?? null);
+    (binary ??= new BinaryService(
+      services.fs,
+      () => services.vaultSession.getCurrent()?.root ?? null,
+    ));
 
   registrar.register('binary:import', async ({ kind, data, name, targetDir }, services) => {
     try {
@@ -88,6 +92,10 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
     }
   });
 
+  registrar.register('binary:release', async ({ baseId }, services) => {
+    service(services).release(baseId);
+    return ok(undefined);
+  });
   registrar.register('binary:read', async ({ kind, path }, services) => {
     try {
       return ok(await service(services).read(kind, path));
@@ -110,24 +118,38 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
     }
   });
 
-  registrar.register('binary:save', async ({ kind, path, data, expectedSha256 }, services) => {
-    try {
-      // rebase/merge 暂停期间不在冲突状态上继续写盘：写进去也不会被提交
-      // （commitAuto 会跳过），反而给「中止/继续」制造额外的不一致。渲染层
-      // 收到该错误后保留内存编辑并自动重试，冲突解决后即可正常落盘。
-      if (await services.git.operationInProgress()) {
-        return err(tCurrent('binary.error.SAVE_BLOCKED_REBASE'), 'BINARY_SAVE_BLOCKED');
+  registrar.register(
+    'binary:save',
+    async ({ kind, path, data, expectedSha256, asCopy, baseId }, services) => {
+      try {
+        // rebase/merge 暂停期间不在冲突状态上继续写盘：写进去也不会被提交
+        // （commitAuto 会跳过），反而给「中止/继续」制造额外的不一致。渲染层
+        // 收到该错误后保留内存编辑并自动重试，冲突解决后即可正常落盘。
+        const session = services.fs.capture();
+        if (await services.git.operationInProgress()) {
+          return err(tCurrent('binary.error.SAVE_BLOCKED_REBASE'), 'BINARY_SAVE_BLOCKED');
+        }
+        session.check();
+        const result = await service(services).save(
+          kind,
+          path,
+          data,
+          expectedSha256,
+          asCopy,
+          baseId,
+        );
+        await recordWrite(
+          services,
+          tCurrent('binary.autosummary.save', { kind: kind.toUpperCase(), path }),
+        );
+        return ok(result);
+      } catch (e) {
+        if ((e as Error).message === 'WRITE_DRIFT')
+          return err(tCurrent('binary.error.CONFLICT'), 'BINARY_CONFLICT');
+        return toErrorResult(e);
       }
-      const result = await service(services).save(kind, path, data, expectedSha256);
-      await recordWrite(
-        services,
-        tCurrent('binary.autosummary.save', { kind: kind.toUpperCase(), path }),
-      );
-      return ok(result);
-    } catch (e) {
-      return toErrorResult(e);
-    }
-  });
+    },
+  );
 
   registrar.register('binary:host:open', async ({ kind, path }, services) => {
     await services.binaryEditors.open(kind, path);

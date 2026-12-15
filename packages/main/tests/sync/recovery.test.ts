@@ -48,3 +48,26 @@ it.each(['merge', 'rebase'])(
   },
   30000,
 );
+
+it('E4: refuses new application writes while a merge has unmerged stages', async () => {
+  await scenario('conflict-freeze', async ({ a, b, git }) => {
+    const { VaultCoordinator } = await import('../../src/sync/coordinator');
+    const { VaultFsService } = await import('../../src/fs/fs-service');
+    const queue = new VaultCoordinator();
+    const engine = new SyncEngine({ coordinator: queue, useSystemGit: true });
+    engine.setRoot(a);
+    const fs = new VaultFsService(() => a, undefined, engine, queue);
+    for (const root of [a, b]) {
+      writeFileSync(join(root, 'doc.md'), root === a ? 'local' : 'remote');
+      git(root, 'commit', '-am', 'edit');
+    }
+    git(b, 'push');
+    git(a, 'fetch');
+    expect(() => git(a, 'merge', '@{u}')).toThrow();
+    const before = readFileSync(join(a, 'doc.md'));
+    const stages = git(a, 'ls-files', '-u');
+    await expect(fs.writeTextFile('doc.md', 'stale')).rejects.toThrow('OPERATION_IN_PROGRESS');
+    expect(readFileSync(join(a, 'doc.md'))).toEqual(before);
+    expect(git(a, 'ls-files', '-u')).toBe(stages);
+  });
+});

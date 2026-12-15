@@ -1,4 +1,4 @@
-import { writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SyncEngine } from '../../src/git/sync-engine';
@@ -105,3 +105,23 @@ it.each(['detached', 'unset', 'drift', 'deleted'])(
     });
   },
 );
+
+it('protects ignored device bytes when a peer starts tracking config again', async () => {
+  await scenario('config-reintroduced', async ({ a, b, git, snapshot }) => {
+    for (const root of [a, b]) {
+      mkdirSync(join(root, '.nexnote'), { recursive: true });
+      writeFileSync(join(root, '.nexnote/config.json'), root === a ? 'mine' : 'peer');
+    }
+    git(b, 'add', '-f', '.nexnote/config.json');
+    git(b, 'commit', '-m', 'legacy client');
+    git(b, 'push');
+    const before = snapshot('before');
+    await expect(service(a).sync({ strategy: 'rebase' })).rejects.toThrow(
+      /MIGRATION_REMOTE_CONFIG/,
+    );
+    const after = snapshot('blocked');
+    expect(after.config).toBe(before.config);
+    expect(after.head).toBe(before.head);
+    expect(git(a, 'ls-files', '--', '.nexnote/config.json')).toBe('');
+  });
+});

@@ -166,9 +166,7 @@ function HistoryMenu() {
         </div>
         {summaries.length === 0 && (
           <p className="px-2 py-2 text-muted-foreground">
-            {query.trim()
-              ? tr('chat.history.emptyWithQuery')
-              : tr('chat.history.empty')}
+            {query.trim() ? tr('chat.history.emptyWithQuery') : tr('chat.history.empty')}
           </p>
         )}
         {summaries.map((s) => (
@@ -264,8 +262,7 @@ export function ChatDock() {
 
   const hasTurns = (active?.turns.length ?? 0) > 0;
   const placeholder = useMemo(
-    () =>
-      tr(active ? 'chat.input.placeholder.active' : 'chat.input.placeholder.new'),
+    () => tr(active ? 'chat.input.placeholder.active' : 'chat.input.placeholder.new'),
     [active, tr],
   );
 
@@ -437,7 +434,6 @@ export function ChatDock() {
 
 /**
  * Agent 工具请求审批时的底部固定 banner。
- * - git_doctor_repair：明示将执行的 action；批准后由主进程 doctor.prepare+execute 安全执行。
  * - edit_current_selection / append_to_document：通用「文档编辑」说明。
  * 5 分钟 TTL 由主进程 ApprovalStore 维护；超时未点 → APPROVAL_EXPIRED。
  */
@@ -471,9 +467,7 @@ function PendingApprovalBanner() {
       <div className="flex items-start gap-2">
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="font-medium">
-            {tr('chat.approval.heading', { tool: toolLabel })}
-          </p>
+          <p className="font-medium">{tr('chat.approval.heading', { tool: toolLabel })}</p>
           {pending.summary && <p>{pending.summary}</p>}
           <p className="text-[10px] opacity-80">
             {remainSec > 0
@@ -506,13 +500,11 @@ function PendingApprovalBanner() {
 }
 
 const TOOL_LABEL: Record<string, string> = {
-  git_doctor_repair: 'chat.approval.tool.git_doctor_repair',
   edit_current_selection: 'chat.approval.tool.edit_current_selection',
   append_to_document: 'chat.approval.tool.append_to_document',
 };
 
 /**
- * 审批通过后、模型再次出字之前的执行中指示。git_doctor_repair 可能要跑数十秒
  * （rebase 多个 commit + push），没有它用户只看到一个空气泡，像卡死。
  */
 function RunningToolBanner() {

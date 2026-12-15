@@ -234,13 +234,16 @@ export async function runSmokeIfEnabled(): Promise<void> {
         ],
       },
     ];
+    const opened = await invoke('binary:read', { kind: 'xlsx', path: createdXlsx.path });
     const savedXlsx = await invoke('binary:save', {
       kind: 'xlsx',
       path: createdXlsx.path,
       data: { sheets: runtimeSheets },
       expectedSha256: createdXlsx.sha256,
+      baseId: opened.baseId,
     });
     check('binary:save 接受编辑器运行态载荷', savedXlsx.sha256 !== createdXlsx.sha256);
+    await invoke('binary:release', { baseId: opened.baseId });
     const readBack = await invoke('binary:read', { kind: 'xlsx', path: createdXlsx.path });
     const sheetModel = ((readBack.data as { sheets?: unknown[] }).sheets?.[0] ?? {}) as {
       name?: string;
@@ -260,7 +263,9 @@ export async function runSmokeIfEnabled(): Promise<void> {
       path: createdXlsx.path,
       data: { sheets: runtimeSheets },
       expectedSha256: savedXlsx.sha256,
+      baseId: readBack.baseId,
     });
+    await invoke('binary:release', { baseId: readBack.baseId });
     check(
       '内容未变的重复保存不重写文件（不制造无意义 Git diff）',
       resavedXlsx.sha256 === savedXlsx.sha256,
