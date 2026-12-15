@@ -73,6 +73,18 @@ export class VaultCoordinator {
     return this.enqueue(vault, kind, (op) => this.transaction(op, work));
   }
 
+  // The writer in front of sync can publish a commit intent after sync was
+  // requested. Inspect it only at the FIFO head, and keep one OS lease from
+  // journal verification through transfer. Never enqueue nested recovery.
+  runSync<T>(
+    root: string,
+    kind: 'sync' | 'auto-sync',
+    recover: (tx: Transaction) => Promise<void>,
+    transfer: (tx: Transaction) => Promise<T>,
+  ): Promise<T> {
+    return this.enqueue(root, kind, (op) => this.transaction(op, transfer, recover));
+  }
+
   // A session can request recovery while a healthy operation is still writing
   // its intent. Only decide whether replay is needed at the head of the FIFO.
   async resume(
@@ -190,11 +202,18 @@ export class VaultCoordinator {
     }
   }
 
-  private async transaction<T>(op: Operation, work: (tx: Transaction) => Promise<T>) {
+  private async transaction<T>(
+    op: Operation,
+    work: (tx: Transaction) => Promise<T>,
+    recoverCommit?: (tx: Transaction) => Promise<void>,
+  ) {
     let lease;
+    const commit =
+      op.kind === 'resume-commit' || recoverCommit ? this.ledger.read(op.root).commit : undefined;
+    const expectedCommitOwner = commit?.owner;
     try {
-      const commit = op.kind === 'resume-commit' ? this.ledger.read(op.root).commit : undefined;
-      if (op.kind === 'resume-commit' && !commit?.owner) throw new LeaseError('UNVERIFIED_COMMIT');
+      if ((op.kind === 'resume-commit' || commit) && !commit?.owner)
+        throw new LeaseError('UNVERIFIED_COMMIT');
       const upgrade = op.kind === 'resume-upgrade' ? this.ledger.read(op.root).upgrade : undefined;
       if (op.kind === 'resume-upgrade' && !upgrade?.owner)
         throw new LeaseError('INVALID_MIGRATION');
@@ -286,7 +305,7 @@ export class VaultCoordinator {
           existsSync(join(op.root, '.nexnote/sync-runtime/write.json'))
         )
           throw new LeaseError('WRITE_RECOVERY_REQUIRED');
-        if (op.kind !== 'resume-commit' && this.ledger.read(op.root).commit)
+        if (!recoverCommit && op.kind !== 'resume-commit' && this.ledger.read(op.root).commit)
           throw new LeaseError('COMMIT_RECOVERY_REQUIRED');
         if (op.kind !== 'resume-migration' && this.ledger.read(op.root).migration)
           throw new LeaseError('MIGRATION_RECOVERY_REQUIRED');
@@ -297,6 +316,15 @@ export class VaultCoordinator {
           throw new LeaseError('UPGRADE_RECOVERY_REQUIRED');
         if (op.kind !== 'resume-transfer' && this.ledger.read(op.root).transfer)
           throw new LeaseError('TRANSFER_RECOVERY_REQUIRED');
+        const pendingCommit = recoverCommit && this.ledger.read(op.root).commit;
+        if (recoverCommit && pendingCommit) {
+          if (!expectedCommitOwner || pendingCommit.owner !== expectedCommitOwner)
+            throw new LeaseError('UNVERIFIED_COMMIT');
+          assertHeld();
+          await recoverCommit({ ...owned, assertHeld });
+          assertHeld();
+          if (this.ledger.read(op.root).commit) throw new LeaseError('COMMIT_RECOVERY_REQUIRED');
+        }
         if (op.kind === 'save') await this.beforeSave?.({ ...owned, assertHeld });
         const value = await work({ ...owned, assertHeld });
         assertHeld();

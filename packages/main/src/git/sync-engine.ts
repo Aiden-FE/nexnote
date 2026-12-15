@@ -1519,48 +1519,51 @@ export class SyncEngine {
   async resumeCommit(root: string) {
     const ledger = this.coordinator.ledger;
     if (!ledger.read(root).commit) return;
-    await this.coordinator.resume(root, 'commit', async (tx) => {
-      const plan = ledger.read(root).commit;
-      if (plan?.version !== 1 || !plan.paths.length || (await this.hasPendingGitOperation(root)))
-        throw new TargetError('UNVERIFIED_COMMIT');
-      plan.owner = tx.ownerToken!;
-      ledger.update(root, (state) => {
-        state.commit = plan;
-      });
-      const git = this.git(root);
-      const branch = (await git.raw(['symbolic-ref', 'HEAD'])).trim();
-      if (branch !== plan.branch) throw new TargetError('TARGET_DRIFT');
-      const head = (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim();
-      const index = await git.raw(['ls-files', '--stage', '-z']);
-      const unchanged = digest(Buffer.from(index)) === plan.index;
-      if (head === plan.head) {
-        if (!unchanged) throw new TargetError('INDEX_DRIFT');
-      } else {
-        const actual = (await git.raw(['log', '-1', '--format=%T %P', 'HEAD'])).trim();
-        if (actual !== [plan.tree, plan.head].join(' ').trim())
-          throw new TargetError('TARGET_DRIFT');
-        if (unchanged) {
-          const temp = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-resume-index-'));
-          try {
-            tx.assertHeld();
-            await this.alignIndex(root, git, index, plan.paths, temp);
-          } finally {
-            await fsp.rm(temp, { recursive: true, force: true });
-          }
+    await this.coordinator.resume(root, 'commit', (tx) => this.recoverCommit(tx));
+  }
+
+  private async recoverCommit(tx: Transaction) {
+    const { root } = tx;
+    const ledger = this.coordinator.ledger;
+    const plan = ledger.read(root).commit;
+    if (plan?.version !== 1 || !plan.paths.length || (await this.hasPendingGitOperation(root)))
+      throw new TargetError('UNVERIFIED_COMMIT');
+    plan.owner = tx.ownerToken!;
+    ledger.update(root, (state) => {
+      state.commit = plan;
+    });
+    const git = this.git(root);
+    const branch = (await git.raw(['symbolic-ref', 'HEAD'])).trim();
+    if (branch !== plan.branch) throw new TargetError('TARGET_DRIFT');
+    const head = (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim();
+    const index = await git.raw(['ls-files', '--stage', '-z']);
+    const unchanged = digest(Buffer.from(index)) === plan.index;
+    if (head === plan.head) {
+      if (!unchanged) throw new TargetError('INDEX_DRIFT');
+    } else {
+      const actual = (await git.raw(['log', '-1', '--format=%T %P', 'HEAD'])).trim();
+      if (actual !== [plan.tree, plan.head].join(' ').trim()) throw new TargetError('TARGET_DRIFT');
+      if (unchanged) {
+        const temp = await fsp.mkdtemp(path.join(tmpdir(), 'nexnote-resume-index-'));
+        try {
+          tx.assertHeld();
+          await this.alignIndex(root, git, index, plan.paths, temp);
+        } finally {
+          await fsp.rm(temp, { recursive: true, force: true });
         }
-        const changed = (
-          await git.raw(['diff', '--cached', '--no-renames', '--name-only', '-z'])
-        ).split('\0');
-        if (plan.paths.some((p) => changed.includes(p))) throw new TargetError('INDEX_DRIFT');
       }
-      tx.assertHeld();
-      ledger.update(root, (state) => {
-        if (head !== plan.head) {
-          const consumed = new Map(plan.consume);
-          state.pending = state.pending.filter(([file, sha]) => consumed.get(file) !== sha);
-        }
-        delete state.commit;
-      });
+      const changed = (
+        await git.raw(['diff', '--cached', '--no-renames', '--name-only', '-z'])
+      ).split('\0');
+      if (plan.paths.some((p) => changed.includes(p))) throw new TargetError('INDEX_DRIFT');
+    }
+    tx.assertHeld();
+    ledger.update(root, (state) => {
+      if (head !== plan.head) {
+        const consumed = new Map(plan.consume);
+        state.pending = state.pending.filter(([file, sha]) => consumed.get(file) !== sha);
+      }
+      delete state.commit;
     });
   }
 
@@ -1692,14 +1695,10 @@ export class SyncEngine {
 
   async sync(options: SyncOptions): Promise<SyncResult> {
     const root = this.requireRoot();
-    // An external writer can take index.lock between isolated commit and
-    // alignment. Recover only the recorded HEAD/tree/index before retrying.
-    if (!this.coordinator.queueStats(root).writerActive && this.coordinator.ledger.read(root).commit)
-      await this.resumeCommit(root);
-    if (this.requireRoot() !== root) throw new TargetError('TARGET_DRIFT');
-    const result = await this.coordinator.run(
+    const result = await this.coordinator.runSync(
       root,
       options.automatic ? 'auto-sync' : 'sync',
+      (tx) => this.recoverCommit(tx),
       (ctx) => {
         options.onStarted?.(ctx.operationId);
         return this.transfer(ctx, 'sync', options);
