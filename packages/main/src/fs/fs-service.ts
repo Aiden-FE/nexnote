@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { WriteGate, fingerprint, digest } from '../sync/write-gate';
+import { VaultCoordinator } from '../sync/coordinator';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import type { DirEntry, FileInfo } from '@nexnote/shared';
@@ -34,25 +35,35 @@ async function realpathOrNull(target: string): Promise<string | null> {
  * - 未打开 vault 时全部拒绝
  */
 export class VaultFsService {
+  readonly writes: WriteGate;
   constructor(
     private readonly getVaultRoot: () => string | null,
-    /** 应用写入登记：所有写盘落盘点登记，供 watch-service 判定事件 origin（防自写误判冲突）。 */
     private readonly appWrites: AppWriteTracker = new AppWriteTracker(),
-    private readonly registry?: {
+    registry?: {
       registerWrites(root: string, writes: { path: string; sha256: string | null }[]): void;
     },
-  ) {}
-
-  private register(root: string, abs: string, bytes: Buffer | string | null) {
-    this.appWrites.record(abs);
-    this.registry?.registerWrites(root, [
-      {
-        path: path.relative(root, abs).split(path.sep).join('/'),
-        sha256: bytes === null ? null : createHash('sha256').update(bytes).digest('hex'),
+    readonly coordinator = new VaultCoordinator(),
+  ) {
+    this.writes = new WriteGate(coordinator, {
+      onApplied: (root, entries, operationId) => {
+        for (const entry of entries)
+          this.appWrites.record(path.join(root, entry.path), entry.expected, operationId);
+        registry?.registerWrites(
+          root,
+          entries.map((e) => ({ path: e.path, sha256: e.expected })),
+        );
       },
-    ]);
+    });
   }
 
+  async writeBytes(relPath: string, bytes: Buffer, base?: string | null, createParents = true) {
+    const { root, abs } = await this.resolve(relPath);
+    if (!createParents) await fsp.access(path.dirname(abs));
+    const initial = base === undefined ? await fingerprint(abs) : base;
+    await this.writes.write(root, [
+      { path: path.relative(root, abs).split(path.sep).join('/'), base: initial, bytes },
+    ]);
+  }
   /** 该绝对路径是否在 TTL 内由应用自身写入（watcher 事件 origin 判定）。 */
   isRecentAppWrite(absPath: string): boolean {
     return this.appWrites.isRecent(absPath);
@@ -134,13 +145,8 @@ export class VaultFsService {
     content: string,
     createParentDirs = true,
   ): Promise<FileInfo> {
-    const { root, abs } = await this.resolve(relPath);
-    const dir = path.dirname(abs);
-    if (createParentDirs) await fsp.mkdir(dir, { recursive: true });
-    const tmp = `${abs}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    await fsp.writeFile(tmp, content, 'utf8');
-    await fsp.rename(tmp, abs);
-    this.register(root, abs, content);
+    const { abs } = await this.resolve(relPath);
+    await this.writeBytes(relPath, Buffer.from(content), undefined, createParentDirs);
     const st = await fsp.stat(abs);
     return toFileInfo(relPath, st);
   }
@@ -155,18 +161,17 @@ export class VaultFsService {
     content: string,
     createParentDirs = true,
   ): Promise<FileInfo> {
-    const { root, abs } = await this.resolve(relPath);
-    const dir = path.dirname(abs);
-    if (createParentDirs) await fsp.mkdir(dir, { recursive: true });
-    try {
-      await fsp.appendFile(abs, content, 'utf8');
-    } catch (e) {
-      throw new FsError(
-        tCurrent('fs.error.APPEND_FAILED', { path: relPath, message: (e as Error).message }),
-        'APPEND_FAILED',
-      );
-    }
-    this.register(root, abs, await fsp.readFile(abs));
+    const { abs } = await this.resolve(relPath);
+    const old = await fsp.readFile(abs).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    });
+    await this.writeBytes(
+      relPath,
+      Buffer.concat([old ?? Buffer.alloc(0), Buffer.from(content)]),
+      digest(old),
+      createParentDirs,
+    );
     const st = await fsp.stat(abs);
     return toFileInfo(relPath, st);
   }
@@ -176,26 +181,9 @@ export class VaultFsService {
     content: string,
     createParentDirs = true,
   ): Promise<{ file: FileInfo | null; created: boolean }> {
-    const { root, abs } = await this.resolve(relPath);
-    const dir = path.dirname(abs);
-    if (createParentDirs) await fsp.mkdir(dir, { recursive: true });
-    let handle;
-    try {
-      handle = await fsp.open(abs, 'wx', 0o666);
-    } catch (e) {
-      const code = (e as { code?: string }).code;
-      if (code === 'EEXIST') return { file: await this.stat(relPath), created: false };
-      throw new FsError(
-        tCurrent('fs.error.CREATE_FAILED', { path: relPath, message: (e as Error).message }),
-        'CREATE_FAILED',
-      );
-    }
-    try {
-      await handle.writeFile(content, 'utf8');
-    } finally {
-      await handle.close();
-    }
-    this.register(root, abs, content);
+    const file = await this.stat(relPath);
+    if (file) return { file, created: false };
+    await this.writeBytes(relPath, Buffer.from(content), null, createParentDirs);
     return { file: await this.stat(relPath), created: true };
   }
 
@@ -215,49 +203,15 @@ export class VaultFsService {
     const ext = path.extname(relPath);
     const stemBase = path.basename(relPath, ext);
 
-    const tryWrite = async (target: string): Promise<string> => {
-      const { root, abs } = await this.resolve(target);
-      await fsp.mkdir(path.dirname(abs), { recursive: opts.createParentDirs !== false });
-      try {
-        const handle = await fsp.open(abs, 'wx', 0o666);
-        try {
-          await handle.writeFile(data);
-        } finally {
-          await handle.close();
-        }
-        this.register(root, abs, data);
-        return target;
-      } catch (e) {
-        if ((e as { code?: string }).code === 'EEXIST') return '';
-        throw new FsError(
-          tCurrent('fs.error.IMPORT_FAILED', { path: target, message: (e as Error).message }),
-          'IMPORT_FAILED',
-        );
-      }
+    const tryWrite = async (target: string) => {
+      if (await this.exists(target)) return '';
+      await this.writeBytes(target, data, null, opts.createParentDirs !== false);
+      return target;
     };
-
     if (opts.overwrite) {
-      const { root, abs } = await this.resolve(relPath);
-      await fsp.mkdir(path.dirname(abs), { recursive: opts.createParentDirs !== false });
-      const tmp = `${abs}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      await fsp.writeFile(tmp, data);
-      try {
-        await fsp.rename(tmp, abs);
-      } catch (e) {
-        try {
-          await fsp.rm(tmp, { force: true });
-        } catch {
-          /* 清理临时文件失败可忽略 */
-        }
-        throw new FsError(
-          tCurrent('fs.error.IMPORT_FAILED', { path: relPath, message: (e as Error).message }),
-          'IMPORT_FAILED',
-        );
-      }
-      this.register(root, abs, data);
+      await this.writeBytes(relPath, data, undefined, opts.createParentDirs !== false);
       return relPath;
     }
-
     // creates = first : overwrite denied
     let target = relPath;
     if (await this.exists(target)) {
@@ -300,6 +254,7 @@ export class VaultFsService {
       );
     }
     return dirents
+      .filter((d) => relPath.trim() !== '' || !EXCLUDED_DIRS.has(d.name))
       .map((d) => ({
         name: d.name,
         path: relPath.trim().length === 0 ? d.name : `${relPath}/${d.name}`,

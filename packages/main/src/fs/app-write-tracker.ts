@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 /**
  * 应用写入登记（origin 追踪的根源修复，DEV-020 冲突误判）：
  *
@@ -14,7 +16,10 @@ export const APP_WRITE_MAX_ENTRIES = 500;
 
 export class AppWriteTracker {
   /** 插入序 = 登记时间序（record 时先删后插刷新顺序），供逐出最旧条目。 */
-  private readonly recent = new Map<string, number>();
+  private readonly recent = new Map<
+    string,
+    { at: number; expected?: string | null; operationId?: string }
+  >();
 
   constructor(
     private readonly ttlMs: number = APP_WRITE_TTL_MS,
@@ -23,12 +28,12 @@ export class AppWriteTracker {
   ) {}
 
   /** 登记一次应用写入落盘（绝对路径）。 */
-  record(absPath: string): void {
+  record(absPath: string, expected?: string | null, operationId?: string): void {
     const now = this.now();
     this.pruneExpired(now);
     // 先删后插：重复登记刷新插入序（最新写入排在最后）
     this.recent.delete(absPath);
-    this.recent.set(absPath, now);
+    this.recent.set(absPath, { at: now, expected, operationId });
     while (this.recent.size > this.maxEntries) {
       const oldest = this.recent.keys().next().value;
       if (oldest === undefined) break;
@@ -40,16 +45,25 @@ export class AppWriteTracker {
   isRecent(absPath: string): boolean {
     const recordedAt = this.recent.get(absPath);
     if (recordedAt === undefined) return false;
-    if (this.now() - recordedAt > this.ttlMs) {
+    if (this.now() - recordedAt.at > this.ttlMs) {
       this.recent.delete(absPath);
       return false;
     }
-    return true;
+    if (recordedAt.expected === undefined) return true;
+    try {
+      if (createHash('sha256').update(readFileSync(absPath)).digest('hex') === recordedAt.expected)
+        return true;
+    } catch (error) {
+      if (recordedAt.expected === null && (error as NodeJS.ErrnoException).code === 'ENOENT')
+        return true;
+    }
+    this.recent.delete(absPath);
+    return false;
   }
 
   private pruneExpired(now: number): void {
     for (const [entryPath, recordedAt] of this.recent) {
-      if (now - recordedAt > this.ttlMs) this.recent.delete(entryPath);
+      if (now - recordedAt.at > this.ttlMs) this.recent.delete(entryPath);
     }
   }
 }

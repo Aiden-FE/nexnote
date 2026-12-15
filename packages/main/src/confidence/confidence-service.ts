@@ -1,3 +1,4 @@
+import { digest, type Change } from '../sync/write-gate';
 import type { ConfidenceFactor, ConfidenceResult, GraphSnapshot } from '@nexnote/shared';
 import { promises as fsp } from 'node:fs';
 import * as nodePath from 'node:path';
@@ -162,7 +163,11 @@ export function computeConfidenceResults({
         authorScore,
         tCurrent('confidence.factor.author_count.detail', { count: authorCount }),
       ),
-      factor('age', ageScore, tCurrent('confidence.factor.age.detail', { count: Math.floor(ageDays) })),
+      factor(
+        'age',
+        ageScore,
+        tCurrent('confidence.factor.age.detail', { count: Math.floor(ageDays) }),
+      ),
       factor('link_authority', linkScore, tCurrent('confidence.factor.link_authority.detail')),
       factor('manual_boost', manualScore, tCurrent('confidence.factor.manual_boost.detail')),
     ];
@@ -183,8 +188,10 @@ export class ConfidenceService {
     private readonly git: GitService,
     private readonly onComputed: (paths: string[] | null) => void = () => undefined,
     private readonly onError: (error: unknown) => void = () => undefined,
-    private readonly recordAppWrite?: (absPath: string) => void,
-  ) {}
+    recordAppWrite?: (absPath: string, expected: string | null, operationId: string) => void,
+  ) {
+    git.setDerivation((root) => this.plan(root), recordAppWrite);
+  }
 
   refresh(paths?: string[]): Promise<void> {
     if (paths === undefined) this.pendingFull = true;
@@ -225,28 +232,31 @@ export class ConfidenceService {
         histories,
       });
       this.index.replaceConfidence(results, scope);
-      await this.syncFrontmatter(results, root);
+      if ((await readVaultConfig(root)).features.confidenceFrontmatter)
+        await this.git.refreshDerived(root);
       this.onComputed(scope ?? null);
     } catch (error) {
       this.onError(error);
     }
   }
 
-  private async syncFrontmatter(results: ConfidenceResult[], root: string): Promise<void> {
+  private async plan(root: string): Promise<Change[]> {
     const config = await readVaultConfig(root);
-    if (!config.features.confidenceFrontmatter) return;
-    let changed = false;
+    if (!config.features.confidenceFrontmatter) return [];
+    if (this.index.rootPath !== root) throw Error('STALE_VAULT');
+    const results = computeConfidenceResults({
+      pages: this.index.confidencePages(),
+      graph: this.index.graph(),
+      histories: await this.git.confidenceHistory(),
+    });
+    const changes: Change[] = [];
     for (const result of results) {
-      const absolute = nodePath.join(root, result.path);
-      const current = await fsp.readFile(absolute, 'utf8').catch(() => null);
-      if (current === null) continue;
-      const updated = setFrontmatterNumber(current, 'confidence', result.score);
-      if (updated === null) continue;
-      await fsp.writeFile(absolute, updated, 'utf8');
-      // frontmatter 同步属于应用写入：登记后 watcher 事件带 origin:'app'，不触发冲突误报。
-      this.recordAppWrite?.(absolute);
-      changed = true;
+      const bytes = await fsp.readFile(nodePath.join(root, result.path));
+      const updated = setFrontmatterNumber(bytes.toString('utf8'), 'confidence', result.score);
+      if (updated !== null)
+        changes.push({ path: result.path, base: digest(bytes), bytes: Buffer.from(updated) });
     }
-    if (changed) this.git.scheduleAutoCommit(tCurrent('confidence.autosummary.sync'), 0);
+    if (this.index.rootPath !== root) throw Error('STALE_VAULT');
+    return changes;
   }
 }

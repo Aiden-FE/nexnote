@@ -142,7 +142,7 @@ export class BinaryService {
     const relPath = targetDir ? `${targetDir}/${name}` : name;
     const written = await this.fs.importBinaryFile(relPath, bytes, { createParentDirs: true });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    await new MetadataStore(root).write(written, { format: kind, sourceSha256: sha256 });
+    await new MetadataStore(root,this.fs.writes).write(written, { format: kind, sourceSha256: sha256 });
     return { path: written, sha256 };
   }
 
@@ -174,7 +174,7 @@ export class BinaryService {
     const bytes = await renderEmptyBinary(kind, title);
     const written = await this.fs.importBinaryFile(relPath, bytes, { createParentDirs: true });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    await new MetadataStore(root).write(written, { format: kind, sourceSha256: sha256 });
+    await new MetadataStore(root,this.fs.writes).write(written, { format: kind, sourceSha256: sha256 });
     return { path: written, sha256 };
   }
 
@@ -273,21 +273,9 @@ export class BinaryService {
       // ADR-0015 Decision 4：恢复模型未涵盖的主题资源、外框/关联线等原始 archive entries。
       bytes = await preserveXmindReadonly(current, rebuilt);
     }
-    const { abs } = await this.fs.resolve(relPath);
-    await atomicWrite(abs, bytes);
+    await this.fs.writeBytes(relPath,bytes,expectedSha256);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     return { sha256 };
-  }
-}
-
-/** tmp + rename 的原子写盘（两个 save 路径共用，避免半成品文件被读到）。 */
-async function atomicWrite(abs: string, bytes: Buffer): Promise<void> {
-  const tmp = `${abs}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  try {
-    await fsp.writeFile(tmp, bytes);
-    await fsp.rename(tmp, abs);
-  } finally {
-    await fsp.rm(tmp, { force: true }).catch(() => undefined);
   }
 }
 

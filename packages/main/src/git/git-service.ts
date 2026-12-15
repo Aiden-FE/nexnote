@@ -1,3 +1,4 @@
+import { WriteGate, type Change } from '../sync/write-gate';
 import { GitAdapter, TargetError } from './git-adapter';
 import { VaultCoordinator, type Transaction } from '../sync/coordinator';
 import { createHash } from 'node:crypto';
@@ -65,8 +66,9 @@ export class GitServiceError extends Error {
   constructor(
     message: string,
     readonly code: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'GitServiceError';
   }
 }
@@ -206,6 +208,62 @@ export class GitService {
   }
 
   private readonly coordinator: VaultCoordinator;
+  private derive?: (root: string) => Promise<Change[]>;
+  private recordDerived?: (path: string, hash: string | null, operationId: string) => void;
+
+  setDerivation(
+    plan: (root: string) => Promise<Change[]>,
+    record?: (path: string, hash: string | null, operationId: string) => void,
+  ) {
+    this.derive = plan;
+    this.recordDerived = record;
+  }
+
+  async refreshDerived(root: string) {
+    return this.coordinator.run(root, 'confidence', (tx) => this.applyDerived(tx));
+  }
+
+  private async applyDerived(tx: Transaction) {
+    try {
+      await this.commitDerived(tx);
+    } catch (error) {
+      throw new GitServiceError('DERIVED_WRITE_BLOCKED', 'DERIVED_WRITE_BLOCKED', { cause: error });
+    }
+  }
+
+  private async commitDerived(tx: Transaction) {
+    if (!this.derive || this.root !== tx.root) return;
+    const git = this.git(tx.root);
+    if (!(await this.isRepository(tx.root))) return;
+    const source = (await git.raw(['rev-parse', '--verify', 'HEAD']).catch(() => '')).trim();
+    if (!source) return;
+    const subject = (await git.raw(['log', '-1', '--format=%s'])).trim();
+    if (/^nexnote:derived:confidence [a-f0-9]{40,64}$/.test(subject)) return;
+    const plan = await this.derive(tx.root);
+    if (!plan.length) return;
+    const changed = await git.status();
+    if (
+      changed.conflicted.length ||
+      changed.files.some((f) => plan.some((p) => p.path === f.path)) ||
+      this.root !== tx.root ||
+      (await git.raw(['rev-parse', 'HEAD'])).trim() !== source
+    )
+      throw new GitServiceError('DERIVED_WRITE_BLOCKED', 'DERIVED_WRITE_BLOCKED');
+    const gate = new WriteGate(this.coordinator, {
+      onApplied: (root, entries, id) => {
+        for (const e of entries) this.recordDerived?.(path.join(root, e.path), e.expected, id);
+      },
+    });
+    await gate.apply(tx, plan);
+    tx.assertHeld();
+    const derived = new Map(
+      plan.map((e) => [
+        e.path,
+        e.bytes ? createHash('sha256').update(e.bytes).digest('hex') : null,
+      ]),
+    );
+    await this.commit(tx.root, 'nexnote:derived:confidence ' + source, derived);
+  }
   constructor(options: GitServiceOptions = {}) {
     this.coordinator = options.coordinator ?? new VaultCoordinator();
     this.useSystemGit = options.useSystemGit ?? false;
@@ -397,13 +455,13 @@ export class GitService {
     summary = tCurrent('git.service.autoSummarySavePage'),
   ): Promise<void> {
     if (!this.autoTimer) return;
-    return this.coordinator.run(this.requireRoot(), 'flush', () => this.flushInside(summary));
+    return this.coordinator.run(this.requireRoot(), 'flush', (tx) => this.flushInside(summary, tx));
   }
 
-  private async flushInside(summary: string) {
+  private async flushInside(summary: string, tx: Transaction) {
     if (!this.autoTimer) return;
     this.cancelAutoCommit();
-    await this.commitInside(summary, { skipThrottle: true });
+    await this.commitInside(summary, { skipThrottle: true }, tx);
   }
 
   /** rebase/merge 进行中时，写路径（如二进制保存）不应在冲突状态上继续写盘。 */
@@ -418,12 +476,16 @@ export class GitService {
     options: { skipThrottle?: boolean } = {},
   ): Promise<void> {
     this.cancelAutoCommit();
-    return this.coordinator.run(this.requireRoot(), 'auto-commit', () =>
-      this.commitInside(summary, options),
+    return this.coordinator.run(this.requireRoot(), 'auto-commit', (tx) =>
+      this.commitInside(summary, options, tx),
     );
   }
 
-  private async commitInside(summary: string, options: { skipThrottle?: boolean }) {
+  private async commitInside(
+    summary: string,
+    options: { skipThrottle?: boolean },
+    tx: Transaction,
+  ) {
     const root = this.requireRoot();
     // A paused rebase/merge must never receive another layout commit: doing so
     // is what scrambled the todo list and stacked unstaged changes on top of
@@ -455,6 +517,7 @@ export class GitService {
       return;
     }
     await this.commit(root, `${AUTO_PREFIX} ${cleanSummary(summary)}`);
+    await this.applyDerived(tx);
     await this.notifyCurrentStatus();
   }
 
@@ -486,7 +549,8 @@ export class GitService {
           'REBASE_IN_PROGRESS',
         );
       }
-      await this.commit(root, `${MANUAL_PREFIX} ${text}`);
+      await this.commit(root, MANUAL_PREFIX + ' ' + text);
+      await this.applyDerived(ctx);
       const result = {
         message: tCurrent('git.service.manualCommitCreated'),
         status: await this.statusFor(root),
@@ -929,6 +993,8 @@ export class GitService {
       'log',
       '--all',
       '--numstat',
+      '--invert-grep',
+      '--grep=^nexnote:derived:confidence [a-f0-9]*$',
       '--format=%x1e%H%x1f%aI%x1f%an%x1f%ae',
     ]);
     const histories = new Map<string, GitFileHistory & { authorSet: Set<string> }>();
@@ -1069,7 +1135,7 @@ export class GitService {
       const target = await adapter.bind();
       if (await this.isRebaseOrMergeInProgress(root))
         throw new TargetError('OPERATION_IN_PROGRESS');
-      await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'));
+      await this.flushInside(tCurrent('git.service.autoSummaryBeforeSync'), tx);
       const status = await git.status();
       if (status.files.length)
         throw new GitServiceError(
@@ -1084,8 +1150,12 @@ export class GitService {
         emit('merging');
         await adapter.fastForward(target, head, upstream);
       } else if (ahead && action !== 'pull') {
+        await this.applyDerived(tx);
+        const derivedHead = (await git.raw(['rev-parse', 'HEAD'])).trim();
+        if (derivedHead !== head && (await git.raw(['rev-parse', 'HEAD^'])).trim() !== head)
+          throw new TargetError('TARGET_DRIFT');
         emit('pushing');
-        await adapter.push(target, head, upstream);
+        await adapter.push(target, derivedHead, upstream);
       }
       const final = await this.statusFor(root);
       this.notifyStatus(final);
@@ -1272,10 +1342,14 @@ export class GitService {
       if (actual !== expected) throw new GitServiceError('WRITE_DRIFT', 'WRITE_DRIFT');
     }
   }
-  private async commit(root: string, message: string): Promise<void> {
-    const automatic = message.startsWith(AUTO_PREFIX);
+  private async commit(
+    root: string,
+    message: string,
+    derived?: Map<string, string | null>,
+  ): Promise<void> {
+    const automatic = derived !== undefined || message.startsWith(AUTO_PREFIX);
     const registeredOnly = automatic || message.startsWith(MANUAL_PREFIX);
-    const pending = this.batches.get(root);
+    const pending = derived ?? this.batches.get(root);
     const batch = new Map(pending);
     if (automatic && !batch.size) return;
     await this.verifyBatch(root, batch);
@@ -1447,7 +1521,7 @@ export class GitService {
       }
       consume();
       this.lastCommitAt = Date.now();
-      this.commitListener?.(root, committed);
+      if (!derived) this.commitListener?.(root, committed);
     } finally {
       await fsp.rm(temp, { recursive: true, force: true });
     }

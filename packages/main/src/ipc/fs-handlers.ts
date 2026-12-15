@@ -101,7 +101,7 @@ export function registerFsHandlers(registrar: IpcRegistrar): void {
     const result = await services.fs.rename(from, to);
     const root = services.vaultSession.getCurrent()?.root;
     if (root) {
-      const metadata = new MetadataStore(root);
+      const metadata = new MetadataStore(root,services.fs.writes);
       if (before?.kind === 'directory') await metadata.renameUnder(from, to);
       else if (isDocumentPath(from)) await metadata.rename(from, to);
     }
@@ -130,7 +130,7 @@ export function registerFsHandlers(registrar: IpcRegistrar): void {
     }
     const root = services.vaultSession.getCurrent()?.root;
     if (root) {
-      const metadata = new MetadataStore(root);
+      const metadata = new MetadataStore(root,services.fs.writes);
       if (before?.kind === 'directory') await metadata.removeUnder(path);
       else if (isDocumentPath(path)) await metadata.remove(path);
     }
@@ -141,7 +141,7 @@ export function registerFsHandlers(registrar: IpcRegistrar): void {
     'fs:createNote',
     async ({ parentDir, name, content, format }, services): Promise<Result<FileInfo>> => {
       const root = services.vaultSession.getCurrent()?.root;
-      const sidecar = root ? new MetadataStore(root) : undefined;
+      const sidecar = root ? new MetadataStore(root,services.fs.writes) : undefined;
       // 新建文档正文保持纯 Markdown；产品创建时间由 sidecar metadata 维护。
       // 当用户在属性面板添加 created/updated 字段后，DEV-077 保存链路才负责维护它们。
       const result = await createNote(
@@ -162,7 +162,7 @@ export function registerFsHandlers(registrar: IpcRegistrar): void {
       const root = services.vaultSession.getCurrent()?.root;
       if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
       if (!isDocumentPath(path)) return ok(null);
-      return ok(await new MetadataStore(root).read(path));
+      return ok(await new MetadataStore(root,services.fs.writes).read(path));
     },
   );
   registrar.register(
@@ -177,7 +177,7 @@ export function registerFsHandlers(registrar: IpcRegistrar): void {
       const result = await renameWithLinks(services.fs, from, to);
       const root = services.vaultSession.getCurrent()?.root;
       if (root) {
-        const metadata = new MetadataStore(root);
+        const metadata = new MetadataStore(root,services.fs.writes);
         if (before?.kind === 'directory') await metadata.renameUnder(from, to);
         else if (isDocumentPath(from)) await metadata.rename(from, to);
       }
@@ -198,7 +198,7 @@ export function registerFsHandlers(registrar: IpcRegistrar): void {
 async function enrichTreeFormats(entries: DirEntry[], services: IpcServices): Promise<DirEntry[]> {
   const root = services.vaultSession.getCurrent()?.root;
   if (!root) return entries;
-  const metadata = new MetadataStore(root);
+  const metadata = new MetadataStore(root,services.fs.writes);
   return Promise.all(
     entries.map(async (entry) => {
       if (entry.kind !== 'file' || !isDocumentPath(entry.path) || /\.docx$/i.test(entry.path))

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { realpathSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { acquireLease, LeaseError } from './vault-lease';
 
 export interface Transaction {
@@ -150,6 +151,8 @@ export class VaultCoordinator {
     try {
       this.observe({ ...owned, stage: 'start' });
       try {
+        if (op.kind !== 'recovery' && existsSync(join(op.root, '.nexnote/sync-runtime/write.json')))
+          throw new LeaseError('WRITE_RECOVERY_REQUIRED');
         const value = await work({ ...op, assertHeld });
         assertHeld();
         success = true;

@@ -173,19 +173,20 @@ async function bootstrap(): Promise<void> {
     allowSystemGitFallback: !app.isPackaged,
     defaultDebounceMs: appStore.getAutoCommitDebounceMs(),
   });
-  const fs = new VaultFsService(() => vaultSession.getCurrent()?.root ?? null, appWrites, git);
+  const fs = new VaultFsService(
+    () => vaultSession.getCurrent()?.root ?? null,
+    appWrites,
+    git,
+    vaultSession.coordinator,
+  );
   const confidence = new ConfidenceService(
     index,
     git,
     (paths) => windows?.sendToMainWindow('index:confidenceChanged', { paths }),
     (error) => log('confidence error:', error),
-    (absPath) => appWrites.record(absPath),
+    (absPath, expected, id) => appWrites.record(absPath, expected, id),
   );
   confidenceService = confidence;
-  git.onCommitted((root, files) => {
-    if (root === (vaultSession.getCurrent()?.root ?? null)) void confidence.refresh(files);
-  });
-
   // AI credentials live in the native OS credential manager; safeStorage is migration-only.
   const secrets = await createSecretVault();
   const aiStore = new AiStore(join(app.getPath('userData'), 'nexnote-ai.json'), secrets, {

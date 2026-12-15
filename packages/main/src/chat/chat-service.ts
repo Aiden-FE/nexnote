@@ -142,7 +142,7 @@ export class ChatService {
     const target = `${fileName}.md`;
     const content = `# ${title}\n\n${body}\n`;
     const info = await this.fs.writeTextFile(target, content, true);
-    await new MetadataStore(this.root()).write(target, defaultNoteMetadata('native-block'));
+    await new MetadataStore(this.root(),this.fs.writes).write(target, defaultNoteMetadata('native-block'));
     return info;
   }
 

@@ -152,7 +152,7 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
   registrar.register('binary:mindmapTheme:set', async ({ path, theme }, services) => {
     const root = services.vaultSession.getCurrent()?.root;
     if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
-    const store = new MetadataStore(root);
+    const store = new MetadataStore(root,services.fs.writes);
     const current = (await store.read(path)) ?? {};
     await store.write(path, { ...current, mindmapTheme: theme });
     // sidecar 也要触发自动提交，否则未跟踪的 .nexnote/metadata/*.json 会长期
@@ -165,7 +165,7 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
   registrar.register('binary:mindmapStructure:set', async ({ path, structure }, services) => {
     const root = services.vaultSession.getCurrent()?.root;
     if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
-    const store = new MetadataStore(root);
+    const store = new MetadataStore(root,services.fs.writes);
     const current = (await store.read(path)) ?? {};
     await store.write(path, { ...current, mindmapStructure: structure });
     await recordWrite(services, tCurrent('binary.autosummary.saveMindmap', { path }));

@@ -9,6 +9,7 @@ import {
 } from '@nexnote/shared';
 import { FsError, type VaultFsService } from './fs-service';
 import type { DocumentFormat, DocumentMetadata } from '../document/document-domain';
+import type { Change } from '../sync/write-gate';
 import { tCurrent } from '@nexnote/shared';
 
 /**
@@ -22,6 +23,7 @@ import { tCurrent } from '@nexnote/shared';
 
 /** sidecar 元数据写入器（由 DocumentService/MetadataStore 提供，保持 page-ops 无 IO 依赖）。 */
 export interface SidecarWriter {
+  plan?(path: string, metadata: DocumentMetadata): Promise<Change>;
   write(path: string, metadata: DocumentMetadata): Promise<void>;
 }
 
@@ -84,11 +86,22 @@ export async function createNote(
     throw new FsError(tCurrent('docx.error.TARGET_EXISTS', { path: relPath }), 'TARGET_EXISTS');
   }
   const body = content.length > 0 ? `${content}\n` : `# ${sanitized.value}\n`;
-  const info = await fs.writeTextFile(
-    relPath,
-    frontmatter?.created !== undefined ? `---\ncreated: ${frontmatter.created.toISOString()}\n---\n\n${body}` : body,
-    true,
-  );
+  const text =
+    frontmatter?.created !== undefined
+      ? `---\ncreated: ${frontmatter.created.toISOString()}\n---\n\n${body}`
+      : body;
+  if (sidecar?.plan) {
+    const { root } = await fs.resolve(relPath);
+    const metadata = await sidecar.plan(relPath, defaultNoteMetadata(format));
+    await fs.writes.write(root, [
+      { path: relPath, base: null, bytes: Buffer.from(text) },
+      metadata,
+    ]);
+    const info = await fs.stat(relPath);
+    if (!info) throw new FsError('WRITE_DRIFT', 'WRITE_DRIFT');
+    return info;
+  }
+  const info = await fs.writeTextFile(relPath, text, true);
   if (sidecar) await sidecar.write(relPath, defaultNoteMetadata(format));
   return info;
 }

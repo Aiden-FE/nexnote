@@ -80,7 +80,7 @@ export class DocxService {
     if (!result.created) {
       throw new DocxServiceError(tCurrent('docx.error.DOCX_IMPORT_WRITE', { path: relPath }), 'DOCX_IMPORT_WRITE');
     }
-    await new MetadataStore(root).write(relPath, {
+    await new MetadataStore(root,this.fs.writes).write(relPath, {
       format: 'native-block',
       sourceDocx: path.basename(raw).length > 0 ? path.basename(raw) : '导入文档.docx',
       sourceSha256: sha256,
@@ -117,7 +117,7 @@ export class DocxService {
     const written = await this.fs.importBinaryFile(defaultTarget, bytes, {
       createParentDirs: true,
     });
-    await new MetadataStore(root).write(written, {
+    await new MetadataStore(root,this.fs.writes).write(written, {
       format: 'docx',
       exportedFrom: relPath,
     });
