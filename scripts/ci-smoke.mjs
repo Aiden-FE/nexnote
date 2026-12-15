@@ -30,7 +30,11 @@ const interactionArgs = [
   '--disable-background-timer-throttling',
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
+  // Hosted VMs have no physical GPU. Use Chromium's software compositor
+  // for a repeatable baseline without changing vsync or the FPS threshold.
+  ...(process.env.GITHUB_ACTIONS === 'true' ? ['--disable-gpu'] : []),
 ];
+console.log('[smoke:ci] Chromium options:', interactionArgs.join(' '));
 const child = spawn(appPath, interactionArgs, {
   env: {
     ...process.env,
