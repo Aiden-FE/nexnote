@@ -492,6 +492,13 @@ async function bootstrap(): Promise<void> {
   windows.buildApplicationMenu();
   // DEV-074：二进制编辑器宿主挂到主窗口（WebContentsView 子视图满铺内容区）。
   binaryEditors.attach(mainWindow);
+  // Cancelling close also cancels Electron's pending app.quit(). A regular
+  // macOS window close keeps the app alive. Resume an explicit Quit only
+  // after the last save and the release of the vault lease.
+  let quitRequested = false;
+  app.on('before-quit', () => {
+    quitRequested = true;
+  });
   function protectClose(win: Electron.BrowserWindow) {
     let closing = false;
     win.on('close', (event) => {
@@ -503,8 +510,12 @@ async function bootstrap(): Promise<void> {
           binaryEditors.destroyAll();
           win.destroy();
         })
+        .then(() => {
+          if (process.platform === 'darwin' && quitRequested) app.quit();
+        })
         .catch((error: unknown) => {
           closing = false;
+          quitRequested = false;
           log('Save failed; keeping the window open', error);
           if (!win.isDestroyed())
             void dialog.showMessageBox(win, {

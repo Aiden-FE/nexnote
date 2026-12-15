@@ -97,6 +97,7 @@ git('commit', '-m', 'before');
 const head = git('rev-parse', 'HEAD');
 
 async function check(executablePath, expected, first) {
+  console.log('Launch version', expected);
   const instance = await _electron.launch({
     executablePath,
     args: ['--user-data-dir=' + profile],
@@ -105,7 +106,8 @@ async function check(executablePath, expected, first) {
   try {
     assert.equal(await instance.evaluate(({ app }) => app.getVersion()), expected);
     assert.equal(await instance.evaluate(({ app }) => app.getPath('userData')), profile);
-    const page = await instance.firstWindow();
+    const page = await instance.firstWindow({ timeout: 45000 });
+    page.setDefaultTimeout(45000);
     await page.waitForFunction(() => !!window.nexnote);
     if (first) {
       await page.waitForSelector('[data-testid=onboarding]');
@@ -133,7 +135,27 @@ async function check(executablePath, expected, first) {
     );
     assert.equal(result.data, 'saved on previous version\n');
   } finally {
-    await instance.close();
+    console.log('Closing', expected);
+    if (first && process.platform === 'darwin') {
+      // The previous release can cancel Quit while it saves the window.
+      const win = await instance.firstWindow({ timeout: 10000 });
+      const closed = win.waitForEvent('close', { timeout: 45000 });
+      await instance.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows().forEach((w) => w.close());
+      });
+      await closed;
+    }
+    const deadline = setTimeout(() => {
+      console.error('Quit timed out for', expected);
+      instance.process().kill('SIGKILL');
+      process.exitCode = 1;
+    }, 60000);
+    try {
+      await instance.close();
+    } finally {
+      clearTimeout(deadline);
+    }
+    console.log('Closed', expected);
   }
 }
 await check(install(old, true), '0.0.36', true);

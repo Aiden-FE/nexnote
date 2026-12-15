@@ -65,7 +65,13 @@ function ownerAt(file: string): Owner | undefined {
 // Do not unlink or replace the lock file, even if a former PID looks stale.
 export function acquireLease(
   root: string,
-  options: { expectedOwner?: string; recovery?: boolean; heartbeatMs?: number } = {},
+  options: {
+    beforeSave?: (identity: Pick<Owner, 'ownerToken' | 'pid' | 'processStartedAt'>) => void;
+    abandonedSave?: (previous: Readonly<Owner>) => boolean;
+    expectedOwner?: string;
+    recovery?: boolean;
+    heartbeatMs?: number;
+  } = {},
 ) {
   const dir = runtimeDirectory(root);
   const file = join(dir, 'lease.json');
@@ -92,8 +98,20 @@ export function acquireLease(
       previous.ownerToken !== options.expectedOwner
     )
       throw new LeaseError('INTERRUPTED_OPERATION', previous);
-    if (previous?.state === 'held' && !options.recovery)
-      throw new LeaseError('INTERRUPTED_OPERATION', previous);
+    if (previous?.state === 'held' && !options.recovery) {
+      // The OS lock is already held. Only reclaim a matching, unjournaled
+      // save after positive evidence of process death. A reused PID, EPERM
+      // or a missing profile is never evidence that it is safe to continue.
+      let gone = false;
+      if (previous.pid > 0 && options.abandonedSave?.(previous)) {
+        try {
+          process.kill(previous.pid, 0);
+        } catch (error) {
+          gone = (error as NodeJS.ErrnoException).code === 'ESRCH';
+        }
+      }
+      if (!gone) throw new LeaseError('INTERRUPTED_OPERATION', previous);
+    }
     const ownerToken = randomUUID();
     function publish(state: Owner['state']) {
       const tmp = file + '.' + randomUUID();
@@ -110,6 +128,7 @@ export function acquireLease(
       );
       renameSync(tmp, file);
     }
+    options.beforeSave?.({ ownerToken, pid: process.pid, processStartedAt });
     publish('held');
     let failed = false;
     function assertHeld() {

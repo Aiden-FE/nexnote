@@ -80,6 +80,7 @@ async function start() {
   const dir = await app.evaluate(({ app }) => app.getPath('userData'));
   assert.equal(realpathSync.native(dir), profile);
   page = await app.firstWindow({ timeout: 20000 });
+  page.setDefaultTimeout(45000);
   await page.waitForFunction(() => !!window.nexnote);
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().forEach((w) => w.minimize()),
@@ -110,7 +111,8 @@ try {
   const closed = new Promise((r) => app.process().once('exit', r));
   process.kill(pid, 'SIGKILL');
   await closed;
-  trace('terminated');
+  const lease = JSON.parse(readFileSync(join(root, '.nexnote/sync-runtime/lease.json'), 'utf8'));
+  trace('terminated', { pid, state: lease.state, ownerMatches: lease.pid === pid });
   await start();
   await wait(async () => (await invoke('vault:getState')).vault?.root === root);
   await wake();

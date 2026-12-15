@@ -164,3 +164,24 @@ it('does not replay a live write when exit overlaps journal installation', async
     expect(readFileSync(join(a, 'save.md'), 'utf8')).toBe('safe');
   });
 });
+
+it('can reopen after owner death before a save intent, with a matching profile only', async () => {
+  await scenario('save-gap', async ({ a, snapshot }) => {
+    await desktop(a).session.open(a);
+    const { spawnSync } = await import('node:child_process');
+    const before = snapshot('before');
+    const child = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, 'write-crash.mjs'), a, 'save-gap'],
+      { encoding: 'utf8', timeout: 15000, windowsHide: true },
+    );
+    expect(child.status, child.stderr).toBe(85);
+    const other = new VaultCoordinator({ stateDir: join(dirname(a), 'unrelated') });
+    await expect(other.run(a, 'initialize', async () => {})).rejects.toThrow(
+      'INTERRUPTED_OPERATION',
+    );
+    const { session } = desktop(a);
+    await session.open(a);
+    expect(snapshot('after')).toEqual(before);
+  });
+}, 20000);

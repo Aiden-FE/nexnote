@@ -200,6 +200,35 @@ export class VaultCoordinator {
       const plan = replay ? this.ledger.read(op.root).plan : undefined;
       if (replay && !plan) throw new LeaseError('UNTRUSTED_JOURNAL');
       lease = acquireLease(op.root, {
+        beforeSave:
+          op.kind === 'save'
+            ? (identity) =>
+                this.ledger.update(op.root, (state) => {
+                  state.saveLease = identity;
+                })
+            : undefined,
+        abandonedSave:
+          op.kind === 'initialize'
+            ? (previous) => {
+                const state = this.ledger.read(op.root);
+                const witness = state.saveLease;
+                return (
+                  !!witness &&
+                  witness.ownerToken === previous.ownerToken &&
+                  witness.pid === previous.pid &&
+                  witness.processStartedAt === previous.processStartedAt &&
+                  !(
+                    state.plan ||
+                    state.commit ||
+                    state.transfer ||
+                    state.upgrade ||
+                    state.migration ||
+                    state.push
+                  ) &&
+                  !existsSync(join(op.root, '.nexnote/sync-runtime/write.json'))
+                );
+              }
+            : undefined,
         recovery:
           op.kind === 'recovery' ||
           replay ||

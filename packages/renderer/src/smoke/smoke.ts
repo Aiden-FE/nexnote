@@ -2571,7 +2571,18 @@ export async function runSmokeIfEnabled(): Promise<void> {
 
     const graphSurface = document.querySelector<HTMLElement>('.react-flow__renderer');
     if (graphSurface) {
-      await sleep(400); // 500 节点初次布局后进入稳定交互阶段
+      check('图谱 2000 条边完成初始布局', await waitFor(
+        () => document.querySelectorAll('.react-flow__edge').length >= (graphSeed.links ?? 2000),
+        30000,
+      ));
+      await new Promise<void>((resolve) => {
+        let frames = 0;
+        const ready = () => {
+          if (++frames >= 12) resolve();
+          else requestAnimationFrame(ready);
+        };
+        requestAnimationFrame(ready);
+      });
       let frames = 0;
       let sampling = true;
       const countFrame = () => {

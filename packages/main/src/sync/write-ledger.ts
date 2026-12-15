@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 type Version = [string, string | null];
 interface State {
+  saveLease?: { ownerToken: string; pid: number; processStartedAt: number };
   schedule?: ScheduleState;
   lastSuccessAt?: number;
   commit?: {

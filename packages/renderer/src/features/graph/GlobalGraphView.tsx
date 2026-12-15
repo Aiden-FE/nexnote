@@ -99,7 +99,7 @@ export function GlobalGraphView() {
           {tr('graph.isolated')}
         </label>
       </div>
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1 [&_.react-flow__viewport]:will-change-transform">
         <ReactFlow
           nodes={nodes}
           edges={edges}

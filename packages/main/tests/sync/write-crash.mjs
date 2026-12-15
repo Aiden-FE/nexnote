@@ -28,6 +28,13 @@ registerHooks({
 const { VaultCoordinator } = await import('../../src/sync/coordinator.ts');
 const { WriteGate } = await import('../../src/sync/write-gate.ts');
 const root = process.argv[2];
+if (process.argv[3] === 'save-gap') {
+  const queue = new VaultCoordinator({ stateDir: join(dirname(root), 'profile') });
+  await queue.run(root, 'save', async (tx) => {
+    tx.assertHeld();
+    process.exit(85);
+  });
+}
 if (['merge', 'rebase'].includes(process.argv[3])) {
   const { SyncEngine } = await import('../../src/git/sync-engine.ts');
   const { GitAdapter } = await import('../../src/git/git-adapter.ts');
