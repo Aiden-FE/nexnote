@@ -1,0 +1,129 @@
+name: Desktop sync validation
+on:
+  push:
+    branches: [codex/sync-validation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  git:
+    name: ${{ matrix.os }} / ${{ matrix.suite }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 165
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+        suite: [desktop, paired, switch, edit, conflict, doctor, exit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        with: { version: 10 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version: 22.20.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/prepare-native-bindings.mjs --node
+      - name: Run isolated Git experiments
+        env:
+          NEXNOTE_STRESS_ROUNDS: '100'
+          NEXNOTE_CONFLICT_ROUNDS: '50'
+          NEXNOTE_SYNC_SEED: '20261215'
+          NEXNOTE_SYNC_EVIDENCE: ${{ runner.temp }}/sync-events
+        run: pnpm exec vitest run packages/main/tests/sync/${{ matrix.suite }}-stress.test.ts
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: sync-${{ matrix.os }}-${{ matrix.suite }}-${{ github.sha }}
+          path: ${{ runner.temp }}/sync-events/*.jsonl
+          if-no-files-found: error
+  mixed:
+    needs: git
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        with: { version: 10 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version: 22.20.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/prepare-native-bindings.mjs --node
+      - name: Run mixed fault sequences
+        env:
+          NEXNOTE_MIXED_BURSTS: '1000'
+          NEXNOTE_SYNC_SEED: '20261215'
+          NEXNOTE_SYNC_EVIDENCE: ${{ runner.temp }}/sync-events
+        run: pnpm exec vitest run packages/main/tests/sync/mixed-stress.test.ts
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mixed-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/sync-events/*.jsonl
+          if-no-files-found: error
+  smoke:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            args: --win --x64
+            platform: win32
+            app: release/win-unpacked/NexNote.exe
+          - os: ubuntu-24.04
+            args: --linux --x64
+            platform: linux
+            app: release/linux-unpacked/nexnote
+          - os: macos-15
+            args: --mac --arm64
+            platform: darwin
+            app: release/mac-arm64/NexNote.app/Contents/MacOS/NexNote
+          - os: macos-15-intel
+            args: --mac --x64
+            platform: darwin
+            app: release/mac/NexNote.app/Contents/MacOS/NexNote
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        with: { version: 10 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version: 22.20.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm rebuild dugite
+      - run: node scripts/verify-bundled-git.mjs --install-tree .
+      - run: pnpm build
+      - run: node scripts/audit-sync-engine.mjs
+      - run: node --test scripts/sync-release-gate.test.mjs
+      - run: node scripts/run-builder.mjs ${{ matrix.args }} --dir --publish never
+      - name: Exercise packaged app
+        shell: pwsh
+        env:
+          NEXNOTE_APP_PATH: ${{ matrix.app }}
+          NEXNOTE_SMOKE_CANDIDATE_SHA: ${{ github.sha }}
+          NEXNOTE_SMOKE_EXPECTED_PLATFORM: ${{ matrix.platform }}
+          NEXNOTE_SMOKE_EXPECTED_ELECTRON_VERSION: '44.2.0'
+          NEXNOTE_SMOKE_EXPECTED_ABI: '149'
+          NEXNOTE_SMOKE_TIMEOUT_MS: '400000'
+          NEXNOTE_SMOKE_OUTPUT_DIR: ${{ runner.temp }}/sync-smoke
+        run: |
+          $env:NEXNOTE_SMOKE_EXPECTED_VERSION = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($IsLinux) { xvfb-run -a node scripts/ci-smoke.mjs }
+          else { node scripts/ci-smoke.mjs }
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: smoke-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/sync-smoke/results.json
+          if-no-files-found: error
