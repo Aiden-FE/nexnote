@@ -83,6 +83,8 @@ async function bootstrap(): Promise<void> {
   const vaultSession = new VaultSession({
     appStore,
     windows,
+    preflight: (root: string): Promise<{ preserve: boolean }> =>
+      git.preflight(root, app.hasSingleInstanceLock()),
     resumeWrites: async (root: string): Promise<void> => {
       await git.resumeMigration(root);
       await fs.writes.resume(root);

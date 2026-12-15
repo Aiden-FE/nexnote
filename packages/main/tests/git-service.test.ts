@@ -296,11 +296,15 @@ describe.runIf(runIfGit())('SyncEngine（系统 Git，临时仓库）', () => {
       const before = await git.revparse('HEAD');
       await service.ensureSyncGuard(root);
       expect(await git.revparse('HEAD')).toBe(before);
-      // 移除模板改动，让下一次提交仅剩迁移删除，不能靠 allowed.length 短路。
+      // 用户删除新生成的模板时拒绝使用旧指纹。恢复模板后再确认迁移。
+      const template = await fsp.readFile(path.join(root, '.gitignore'));
       await fsp.rm(path.join(root, '.gitignore'));
+      await expect(service.commitManual('drift')).rejects.toThrow('WRITE_DRIFT');
+      expect(await git.revparse('HEAD')).toBe(before);
+      await fsp.writeFile(path.join(root, '.gitignore'), template);
       if (mode === 'manual') await service.commitManual('after migration');
       else {
-        await service.commitAuto('after migration');
+        await expect(service.commitAuto('after migration')).rejects.toThrow('UNREGISTERED_WRITE');
         expect(await git.revparse('HEAD')).toBe(before);
         await service.commitManual('explicit migration');
       }
@@ -1580,47 +1584,17 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     expect(await fsp.readFile(path.join(root, 'note.md'), 'utf8')).toContain('<<<<<<<');
   });
 
-  // DEV-090：用户的真实仓库两侧只有空行差异时，模板本身不能被双写。
-  // 用 my-wiki 真实 snapshot 的 `:2:` 与 `:3:` 内容做 fixture；这里不需要真实 rebase，
-  // 直接把两侧内容注入到 index stage 2/3（rebase 未合并状态下的标准索引结构）。
-  it('resolveSelfOwnedConflictFile 把两侧仅差空行的 .gitignore 收敛到单一模板', async () => {
+  it('不凭单个 stage 0 的模板推断冲突已解决', async () => {
     await service.initialize(root);
-    // 自包含 fixture：两侧仅差空行（原 /tmp/gi-*.txt 外部 fixture 已不可复现）。
-    const ours = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n\n`;
-    const theirs = `${SyncEngine.GITIGNORE_LINES.join('\n')}\n`;
-    const oursBlob = execFileSync(gitBinary(), ['hash-object', '-w', '--stdin'], {
-      cwd: root,
-      input: ours,
-    })
-      .toString()
-      .trim();
-    const theirsBlob = execFileSync(gitBinary(), ['hash-object', '-w', '--stdin'], {
-      cwd: root,
-      input: theirs,
-    })
-      .toString()
-      .trim();
-    // 把双方 blob 注入到 stage 2 / stage 3，模拟真实 rebase 未合并状态
-    execFileSync(
-      gitBinary(),
-      ['update-index', '--add', '--cacheinfo', `100644,${oursBlob},.gitignore`],
-      { cwd: root },
-    );
-    execFileSync(
-      gitBinary(),
-      ['update-index', '--add', '--cacheinfo', `100644,${theirsBlob},.gitignore`],
-      { cwd: root },
-    );
-    const svc = service as unknown as {
-      resolveSelfOwnedConflictFile: (root: string, file: string) => Promise<void>;
-    };
-    await svc.resolveSelfOwnedConflictFile(root, '.gitignore');
-    const resolved = await fsp.readFile(path.join(root, '.gitignore'), 'utf8');
-    expect(resolved).toBe(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`);
+    const bytes = await fsp.readFile(path.join(root, '.gitignore'));
+    expect(await service.canRepairTemplate(root)).toBe(false);
+    await expect(service.resolveConflictAndContinue()).rejects.toMatchObject({
+      code: 'NO_OPERATION',
+    });
+    expect(await fsp.readFile(path.join(root, '.gitignore'))).toEqual(bytes);
   });
 
-  // DEV-090：构造真实 rebase 冲突，验证 resolver 保留两侧真实用户规则。
-  it('resolveSelfOwnedConflictFile 保留两侧都不在模板里的真实用户规则', async () => {
+  it('拒绝自动覆盖两侧真实用户规则和 Git 冲突标记', async () => {
     await service.initialize(root);
     configureTestIdentity(root);
     const branch = execFileSync(gitBinary(), ['branch', '--show-current'], { cwd: root })
@@ -1646,10 +1620,12 @@ describe.runIf(runIfGit())('DEV-082 rebase/merge in-progress 时的自动提交�
     git('commit', '-m', 'local rule');
     expect(() => git('rebase', 'upstream')).toThrow();
     expect((await service.status()).rebaseInProgress).toBe(true);
-    const svc = service as unknown as {
-      resolveSelfOwnedConflictFile: (root: string, file: string) => Promise<void>;
-    };
-    await svc.resolveSelfOwnedConflictFile(root, '.gitignore');
+    const before = await fsp.readFile(path.join(root, '.gitignore'), 'utf8');
+    expect(await service.canRepairTemplate(root)).toBe(false);
+    await expect(service.resolveConflictAndContinue()).rejects.toMatchObject({
+      code: 'CONFLICT_NOT_SELF_RESOLVABLE',
+    });
+    expect(await fsp.readFile(path.join(root, '.gitignore'), 'utf8')).toBe(before);
     const resolved = await fsp.readFile(path.join(root, '.gitignore'), 'utf8');
     expect(resolved).toContain('my-local/');
     expect(resolved).toContain('my-remote/');

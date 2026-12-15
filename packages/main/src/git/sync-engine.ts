@@ -14,7 +14,7 @@ import { WriteGate, type Change, digest, fingerprint } from '../sync/write-gate'
 import { GitAdapter, TargetError } from './git-adapter';
 import { VaultCoordinator, type Transaction } from '../sync/coordinator';
 import { createHash } from 'node:crypto';
-import { constants, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -478,11 +478,71 @@ export class SyncEngine {
     }
   }
 
-  async initialize(root: string): Promise<GitOperationResult> {
+  async preflight(root: string, exclusive: boolean) {
+    if (!exclusive) throw new GitServiceError('LEGACY_PROCESS', 'LEGACY_PROCESS');
     const safe = await safeVaultPath(root);
+    const dotGit = await fsp.lstat(path.join(safe, '.git')).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    });
+    if (!dotGit) return { preserve: false };
+    if (dotGit.isSymbolicLink()) throw new GitServiceError('INVALID_PATH', 'INVALID_PATH');
+    const git = this.git(safe);
+    const dir = await safeVaultPath(
+      path.resolve(safe, (await git.raw(['rev-parse', '--git-dir'])).trim()),
+    );
+    const entries = await fsp.readdir(dir);
+    if (entries.some((name) => name.endsWith('.lock')))
+      throw new GitServiceError('GIT_LOCKED', 'GIT_LOCKED');
+    const residual = entries.filter((name) =>
+      [
+        'rebase-apply',
+        'rebase-merge',
+        'MERGE_HEAD',
+        'CHERRY_PICK_HEAD',
+        'REVERT_HEAD',
+        'sequencer',
+      ].includes(name),
+    );
+    const unmerged = await git.raw(['ls-files', '-u', '-z']);
+    const status = await git.raw([
+      '--no-optional-locks',
+      'status',
+      '--porcelain=v1',
+      '--no-renames',
+      '-z',
+      '--untracked-files=all',
+    ]);
+    const files = status.split('\0').filter(Boolean);
+    const preserve = Boolean(
+      residual.length ||
+      unmerged ||
+      files.some(
+        (line) =>
+          line.slice(3) === '.gitignore' ||
+          line.slice(3) === '.nexnote/config.json' ||
+          line.slice(3) === '.nexnote/layout.json',
+      ),
+    );
+    if (residual.length || unmerged)
+      this.diagnostics?.detect(
+        safe,
+        'git-integration',
+        'HEAD',
+        unmerged ? 'UNMERGED_INDEX' : 'RESIDUAL_OPERATION_STATE',
+        JSON.stringify({ residual, unmerged }),
+        { stage: 'preflight' },
+      );
+    return { preserve };
+  }
+
+  async initialize(root: string, tx?: Transaction): Promise<GitOperationResult> {
+    const safe = await safeVaultPath(root);
+    if (!tx) return this.coordinator.run(safe, 'initialize', (ctx) => this.initialize(safe, ctx));
+    tx.assertHeld();
     const git = this.git(safe);
     if (!(await this.isRepository(safe))) await git.init();
-    await this.ensureSyncGuard(safe);
+    await this.ensureSyncGuard(safe, tx);
     await this.commit(safe, INITIAL_MESSAGE());
     const result = {
       message: tCurrent('git.service.initializeSuccess'),
@@ -742,7 +802,11 @@ export class SyncEngine {
     return action(tx);
   }
 
-  async commitManual(message: string, tx?: Transaction): Promise<GitOperationResult> {
+  async commitManual(
+    message: string,
+    tx?: Transaction,
+    review?: Awaited<ReturnType<SyncEngine['doctorFingerprint']>>,
+  ): Promise<GitOperationResult> {
     const root = this.requireRoot();
     return this.mutate(root, 'commitManual', tx, async (ctx) => {
       ctx.assertHeld();
@@ -755,7 +819,42 @@ export class SyncEngine {
         );
       }
       if (this.coordinator.ledger.read(root).derived) await this.applyDerived(ctx);
-      await this.commit(root, MANUAL_PREFIX + ' ' + text);
+      if (review) {
+        if (!tx || tx.kind !== 'doctor') throw Error('APPROVAL_REQUIRED');
+        const lines = review.porcelain.split('\0').filter(Boolean);
+        const staged = lines
+          .filter((line) => line[0] !== ' ' && line[0] !== '?')
+          .map((line) => line.slice(3));
+        const batch = new Map<string, string | null>();
+        for (const { path, sha256 } of review.files) {
+          if (
+            isVaultSyncGuardedPath(path) ||
+            staged.some(
+              (file) => file === path || file.startsWith(path + '/') || path.startsWith(file + '/'),
+            )
+          )
+            continue;
+          batch.set(path, sha256);
+        }
+        if (!batch.size)
+          throw new GitServiceError('STAGED_REVIEW_REQUIRED', 'STAGED_REVIEW_REQUIRED');
+        const ensureUnchanged = async () => {
+          ctx.assertHeld();
+          const next = await this.doctorFingerprint(root);
+          if (
+            next.headOid !== review.headOid ||
+            next.targetDigest !== review.targetDigest ||
+            next.porcelain !== review.porcelain ||
+            JSON.stringify(next.files) !== JSON.stringify(review.files)
+          )
+            throw new GitServiceError('STATE_DRIFT', 'STATE_DRIFT');
+        };
+        await ensureUnchanged();
+        await this.commit(root, MANUAL_PREFIX + ' ' + text, batch, ensureUnchanged);
+        this.coordinator.ledger.update(root, (state) => {
+          state.pending = state.pending.filter(([file]) => !batch.has(file));
+        });
+      } else await this.commit(root, MANUAL_PREFIX + ' ' + text);
       await this.applyDerived(ctx);
       const result = {
         message: tCurrent('git.service.manualCommitCreated'),
@@ -1355,7 +1454,7 @@ export class SyncEngine {
           );
         } else {
           await protectDeviceFiles(tx, git, legacy);
-          await this.writeDefaultGitignore(root);
+          await this.writeDefaultGitignore(root, tx);
           const hash = await fingerprint(path.join(root, '.gitignore'));
           await this.commit(
             root,
@@ -1661,7 +1760,7 @@ export class SyncEngine {
     const automatic = derived !== undefined || message.startsWith(AUTO_PREFIX);
     const registeredOnly = automatic || message.startsWith(MANUAL_PREFIX);
     const batch = new Map(derived ?? this.coordinator.ledger.read(root).pending);
-    if (automatic && !batch.size) return;
+    if (automatic && !batch.size && !migration.length) return;
     await this.verifyBatch(root, batch);
     const git = this.git(root);
     await this.ensureIdentity(git);
@@ -1752,6 +1851,7 @@ export class SyncEngine {
       await isolated.raw(hasHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty']);
       await this.stageLiteralPaths(isolated, ['rm', '--cached', '-f', '--ignore-unmatch'], removed);
       await this.stageLiteralPaths(isolated, ['add'], allowed);
+      await this.stageLiteralPaths(isolated, ['rm', '--cached', '--ignore-unmatch'], migration);
       await this.stageLiteralPaths(
         isolated,
         ['rm', '--cached', '-f', '--ignore-unmatch'],
@@ -1918,115 +2018,159 @@ export class SyncEngine {
   static readonly SELF_RESOLVABLE_CONFLICT_FILES: readonly string[] =
     SELF_RESOLVABLE_CONFLICT_FILES;
 
-  async writeDefaultGitignore(root: string): Promise<void> {
+  async writeDefaultGitignore(root: string, tx?: Transaction, register = false): Promise<void> {
     const safe = await safeVaultPath(root);
     const filename = path.join(safe, '.gitignore');
-    // O_NOFOLLOW prevents following a vault symlink outside its root.
-    const handle = await fsp
-      .open(filename, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o666)
-      .catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ELOOP') {
-          throw new GitServiceError(tCurrent('git.service.GITIGNORE_SYMLINK'), 'INVALID_PATH');
-        }
-        throw error;
-      });
-    try {
-      const opened = await handle.stat();
-      if (!opened.isFile() || opened.nlink > 1) {
-        throw new GitServiceError(tCurrent('git.service.GITIGNORE_NOT_REGULAR'), 'INVALID_PATH');
-      }
-      const existing = await handle.readFile();
-      const bomBytes = Buffer.from([0xef, 0xbb, 0xbf]);
-      const hasBom = existing.subarray(0, bomBytes.length).equals(bomBytes);
-      const originalUserBytes = hasBom ? existing.subarray(bomBytes.length) : existing;
-      const templateBytes = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
-      const crlfTemplateBytes = Buffer.from(
-        `${SyncEngine.GITIGNORE_LINES.join('\r\n')}\r\n`,
-        'utf8',
+    if (!tx)
+      return this.coordinator.run(safe, 'initialize', (ctx) =>
+        this.writeDefaultGitignore(safe, ctx),
       );
-      // DEV-083/ADR-0016 migration: also strip the legacy ADR-0003 allowlist
-      // block (the `!/.nexnote/config.json` / `!/.nexnote/layout.json` lines) so
-      // older vaults fall back to the new full-`.nexnote/` ignore template.
-      const legacyAllowlistLf = Buffer.from(
-        `${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\n')}\n`,
-        'utf8',
-      );
-      const legacyAllowlistCrlf = Buffer.from(
-        `${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\r\n')}\r\n`,
-        'utf8',
-      );
-      // DEV-100 migration: strip the ADR-0016 full-`.nexnote/` ignore block so the
-      // metadata-sidecar exception template replaces it instead of being overridden
-      // by a leftover user-position `.nexnote/` rule.
-      const legacyFullIgnoreLf = Buffer.from(
-        `${SyncEngine.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\n')}\n`,
-        'utf8',
-      );
-      const legacyFullIgnoreCrlf = Buffer.from(
-        `${SyncEngine.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\r\n')}\r\n`,
-        'utf8',
-      );
-      const legacyAdr0003FullLf = Buffer.from(
-        `${SyncEngine.LEGACY_ADR0003_FULL_IGNORE_LINES.join('\n')}\n`,
-        'utf8',
-      );
-      const legacyAdr0003FullCrlf = Buffer.from(
-        `${SyncEngine.LEGACY_ADR0003_FULL_IGNORE_LINES.join('\r\n')}\r\n`,
-        'utf8',
-      );
-      const legacyAdr0003Lf = Buffer.from(
-        `${SyncEngine.LEGACY_ADR0003_IGNORE_LINES.join('\n')}\n`,
-        'utf8',
-      );
-      const legacyAdr0003Crlf = Buffer.from(
-        `${SyncEngine.LEGACY_ADR0003_IGNORE_LINES.join('\r\n')}\r\n`,
-        'utf8',
-      );
-      const templateBlocks = findTemplateBlocks(originalUserBytes, [
-        templateBytes,
-        crlfTemplateBytes,
-        legacyAllowlistLf,
-        legacyAllowlistCrlf,
-        legacyFullIgnoreLf,
-        legacyFullIgnoreCrlf,
-        legacyAdr0003FullLf,
-        legacyAdr0003FullCrlf,
-        legacyAdr0003Lf,
-        legacyAdr0003Crlf,
-      ]);
-      if (
-        templateBlocks.length === 1 &&
-        templateBlocks[0]!.start === 0 &&
-        templateBlocks[0]!.bytes.equals(templateBytes)
-      ) {
-        return;
-      }
-      // Move every complete canonical block out of the user byte stream before
-      // prepending one LF-canonical block. User bytes are sliced and concatenated,
-      // never decoded/re-encoded, so malformed UTF-8 remains byte-identical.
-      const remainingUserBytes = removeTemplateBlocks(originalUserBytes, templateBlocks);
-      const content = Buffer.concat([
-        hasBom ? bomBytes : Buffer.alloc(0),
-        templateBytes,
-        remainingUserBytes,
-      ]);
-      await handle.write(content, 0, content.length, 0);
-      await handle.truncate(content.length);
-    } finally {
-      await handle.close();
+    if (tx.root !== safe) throw Error('STALE_VAULT');
+    tx.assertHeld();
+    const stat = await fsp.lstat(filename).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    });
+    if (stat && (!stat.isFile() || stat.nlink !== 1))
+      throw new GitServiceError(tCurrent('git.service.GITIGNORE_NOT_REGULAR'), 'INVALID_PATH');
+    const original = stat ? await fsp.readFile(await safeVaultPath(filename)) : null;
+    const existing = original ?? Buffer.alloc(0);
+    const bomBytes = Buffer.from([0xef, 0xbb, 0xbf]);
+    const hasBom = existing.subarray(0, bomBytes.length).equals(bomBytes);
+    const originalUserBytes = hasBom ? existing.subarray(bomBytes.length) : existing;
+    const templateBytes = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\n')}\n`, 'utf8');
+    const crlfTemplateBytes = Buffer.from(`${SyncEngine.GITIGNORE_LINES.join('\r\n')}\r\n`, 'utf8');
+    // DEV-083/ADR-0016 migration: also strip the legacy ADR-0003 allowlist
+    // block (the `!/.nexnote/config.json` / `!/.nexnote/layout.json` lines) so
+    // older vaults fall back to the new full-`.nexnote/` ignore template.
+    const legacyAllowlistLf = Buffer.from(
+      `${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\n')}\n`,
+      'utf8',
+    );
+    const legacyAllowlistCrlf = Buffer.from(
+      `${SyncEngine.LEGACY_GITIGNORE_ALLOWLIST_LINES.join('\r\n')}\r\n`,
+      'utf8',
+    );
+    // DEV-100 migration: strip the ADR-0016 full-`.nexnote/` ignore block so the
+    // metadata-sidecar exception template replaces it instead of being overridden
+    // by a leftover user-position `.nexnote/` rule.
+    const legacyFullIgnoreLf = Buffer.from(
+      `${SyncEngine.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\n')}\n`,
+      'utf8',
+    );
+    const legacyFullIgnoreCrlf = Buffer.from(
+      `${SyncEngine.LEGACY_ADR0016_FULL_IGNORE_LINES.join('\r\n')}\r\n`,
+      'utf8',
+    );
+    const legacyAdr0003FullLf = Buffer.from(
+      `${SyncEngine.LEGACY_ADR0003_FULL_IGNORE_LINES.join('\n')}\n`,
+      'utf8',
+    );
+    const legacyAdr0003FullCrlf = Buffer.from(
+      `${SyncEngine.LEGACY_ADR0003_FULL_IGNORE_LINES.join('\r\n')}\r\n`,
+      'utf8',
+    );
+    const legacyAdr0003Lf = Buffer.from(
+      `${SyncEngine.LEGACY_ADR0003_IGNORE_LINES.join('\n')}\n`,
+      'utf8',
+    );
+    const legacyAdr0003Crlf = Buffer.from(
+      `${SyncEngine.LEGACY_ADR0003_IGNORE_LINES.join('\r\n')}\r\n`,
+      'utf8',
+    );
+    const templateBlocks = findTemplateBlocks(originalUserBytes, [
+      templateBytes,
+      crlfTemplateBytes,
+      legacyAllowlistLf,
+      legacyAllowlistCrlf,
+      legacyFullIgnoreLf,
+      legacyFullIgnoreCrlf,
+      legacyAdr0003FullLf,
+      legacyAdr0003FullCrlf,
+      legacyAdr0003Lf,
+      legacyAdr0003Crlf,
+    ]);
+    if (
+      templateBlocks.length === 1 &&
+      templateBlocks[0]!.start === 0 &&
+      templateBlocks[0]!.bytes.equals(templateBytes)
+    ) {
+      return;
     }
+    // Move every complete canonical block out of the user byte stream before
+    // prepending one LF-canonical block. User bytes are sliced and concatenated,
+    // never decoded/re-encoded, so malformed UTF-8 remains byte-identical.
+    const remainingUserBytes = removeTemplateBlocks(originalUserBytes, templateBlocks);
+    const content = Buffer.concat([
+      hasBom ? bomBytes : Buffer.alloc(0),
+      templateBytes,
+      remainingUserBytes,
+    ]);
+    const gate = new WriteGate(this.coordinator, {
+      onApplied: () => {
+        if (register) this.registerWrites(safe, [{ path: '.gitignore', sha256: digest(content) }]);
+      },
+    });
+    await gate.apply({ ...tx, kind: 'save' }, [
+      { path: '.gitignore', base: digest(original), bytes: content },
+    ]);
   }
 
   /** 停止跟踪已入库的二进制文档，保留磁盘文件；只接受固定的三种扩展名。 */
-  async untrackBinaryDocuments(root: string): Promise<number> {
+  async untrackBinaryDocuments(
+    root: string,
+    tx?: Transaction,
+    updateRules?: () => Promise<string>,
+  ): Promise<number> {
+    if (!tx)
+      return this.coordinator.run(root, 'save', (ctx) => this.untrackBinaryDocuments(root, ctx));
+    if (tx.root !== root) throw Error('STALE_VAULT');
+    tx.assertHeld();
     const git = this.git(root);
     const tracked = (await git.raw(['ls-files', '-z'])).split('\0').filter(Boolean);
     const binary = tracked.filter((file) => /\.(?:xlsx|xmind)$/i.test(file));
-    await this.stageLiteralPaths(git, ['rm', '--cached', '-f', '--ignore-unmatch'], binary);
+    const staged = (await git.raw(['diff', '--cached', '--name-only', '--no-renames', '-z'])).split(
+      '\0',
+    );
+    if (
+      (updateRules && staged.includes('.gitignore')) ||
+      staged.some((file) => /\.(xlsx|xmind)$/i.test(file))
+    )
+      throw new GitServiceError('MIGRATION_STAGED', 'MIGRATION_STAGED');
+    const batch = new Map<string, string | null>();
+    if (updateRules) batch.set('.gitignore', await updateRules());
+    if (binary.length || batch.size) {
+      await this.commit(
+        root,
+        'nexnote: stop tracking binary documents',
+        batch,
+        async () => {
+          tx.assertHeld();
+          if (
+            (await git.raw(['diff', '--cached', '--name-only', '--no-renames', '-z']))
+              .split('\0')
+              .some((file) => binary.includes(file) || file === '.gitignore')
+          )
+            throw Error('INDEX_DRIFT');
+        },
+        binary,
+      );
+      this.coordinator.ledger.update(root, (state) => {
+        state.pending = state.pending.filter(
+          ([file, expected]) =>
+            !binary.includes(file) && (!batch.has(file) || batch.get(file) !== expected),
+        );
+      });
+    }
     return binary.length;
   }
 
-  async ensureSyncGuard(root: string): Promise<void> {
+  async ensureSyncGuard(root: string, tx?: Transaction): Promise<void> {
+    if (!tx)
+      return this.coordinator.run(await safeVaultPath(root), 'initialize', (ctx) =>
+        this.ensureSyncGuard(root, ctx),
+      );
+    tx.assertHeld();
     const git = this.git(root);
     if ((await this.isRebaseOrMergeInProgress(root)) || (await git.raw(['ls-files', '-u'])).length)
       return;
@@ -2036,7 +2180,10 @@ export class SyncEngine {
     if (staged.some((file) => isVaultSyncGuardedPath(file) || file === '.gitignore'))
       throw new GitServiceError('MIGRATION_STAGED', 'MIGRATION_STAGED');
     if ((await trackedDeviceFiles(git)).length) return;
-    await this.writeDefaultGitignore(root);
+    const clean = !(
+      await git.raw(['--no-optional-locks', 'status', '--porcelain=v1', '--', '.gitignore'])
+    ).length;
+    await this.writeDefaultGitignore(root, tx, clean);
     await this.untrackGuardedArtifacts(git);
   }
 

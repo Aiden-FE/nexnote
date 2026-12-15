@@ -1,0 +1,90 @@
+import { expect, it } from 'vitest';
+import { join } from 'node:path';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { SyncEngine } from '../../src/git/sync-engine';
+import { VaultSession } from '../../src/vault/vault-session';
+import { VaultCoordinator } from '../../src/sync/coordinator';
+import { scenario } from './git-lab';
+
+it.each(['index.lock', 'legacy', 'late-lock'])(
+  'refuses %s before modifying config, ignore, or index',
+  async (mode) => {
+    await scenario('takeover-' + mode, async ({ a }) => {
+      const index = readFileSync(join(a, '.git/index'));
+      const ignore = readFileSync(join(a, '.gitignore'));
+      const lock = join(a, '.git/index.lock');
+      if (mode === 'index.lock') writeFileSync(lock, 'held');
+      let probes = 0;
+      const coordinator = new VaultCoordinator();
+      const engine = new SyncEngine({ useSystemGit: true, coordinator });
+      const vault = new VaultSession({
+        coordinator,
+        appStore: {} as never,
+        windows: {} as never,
+        preflight: async (root) => {
+          probes++;
+          if (mode === 'late-lock' && probes === 2) writeFileSync(lock, 'late');
+          return engine.preflight(root, mode !== 'legacy');
+        },
+      });
+      await expect(vault.open(a)).rejects.toThrow(
+        mode === 'legacy' ? 'LEGACY_PROCESS' : 'GIT_LOCKED',
+      );
+      expect(probes).toBe(mode === 'late-lock' ? 2 : 1);
+      expect(readFileSync(join(a, '.gitignore'))).toEqual(ignore);
+      expect(readFileSync(join(a, '.git/index'))).toEqual(index);
+      expect(existsSync(join(a, '.nexnote/config.json'))).toBe(false);
+      if (mode !== 'late-lock') expect(existsSync(join(a, '.nexnote/sync-runtime'))).toBe(false);
+      if (mode !== 'legacy')
+        expect(readFileSync(lock, 'utf8')).toBe(mode === 'index.lock' ? 'held' : 'late');
+    });
+  },
+);
+it('opening a tracked ignore template leaves a verified pending change and repeated sync converges', async () => {
+  await scenario('takeover-repeat', async ({ a, snapshot }) => {
+    const engine = new SyncEngine({ useSystemGit: true });
+    await engine.ensureSyncGuard(a);
+    engine.setRoot(a);
+    expect(engine.hasPendingAutoCommit()).toBe(true);
+    await engine.sync({ strategy: 'merge' });
+    const synced = snapshot('after');
+    expect(synced.status).toBe('');
+    await engine.ensureSyncGuard(a);
+    await engine.sync({ strategy: 'merge' });
+    expect(snapshot('reopened')).toEqual(synced);
+  });
+}, 30000);
+it('does not discard a unique staged spreadsheet when untracking', async () => {
+  await scenario('untrack-staged', async ({ a, git }) => {
+    const file = join(a, 'expense.xlsx');
+    writeFileSync(file, 'index only');
+    git(a, 'add', 'expense.xlsx');
+    writeFileSync(file, 'other');
+    const engine = new SyncEngine({ useSystemGit: true });
+    await expect(engine.untrackBinaryDocuments(a)).rejects.toThrow('MIGRATION_STAGED');
+    expect(git(a, 'show', ':expense.xlsx')).toBe('index only');
+    expect(readFileSync(file, 'utf8')).toBe('other');
+  });
+});
+
+it('confirms only reviewed worktree files, preserving an unrelated unique staged blob', async () => {
+  await scenario('review-changes', async ({ a, git }) => {
+    const { GitSyncDoctor } = await import('../../src/git/git-sync-doctor');
+    const engine = new SyncEngine({ useSystemGit: true });
+    engine.setRoot(a);
+    const doctor = new GitSyncDoctor({ git: engine, getRoot: () => a });
+    writeFileSync(join(a, 'doc.md'), 'staged');
+    git(a, 'add', 'doc.md');
+    writeFileSync(join(a, 'doc.md'), 'worktree');
+    writeFileSync(join(a, '新笔记.md'), 'reviewed');
+    const first = await doctor.prepare('commit');
+    writeFileSync(join(a, '新笔记.md'), 'drift');
+    await expect(doctor.execute(first.ticket)).rejects.toMatchObject({ code: 'STATE_DRIFT' });
+    const second = await doctor.prepare('commit');
+    await doctor.execute(second.ticket);
+    expect(git(a, 'show', 'HEAD:新笔记.md')).toBe('drift');
+    expect(git(a, 'show', ':doc.md')).toBe('staged');
+    expect(readFileSync(join(a, 'doc.md'), 'utf8')).toBe('worktree');
+    await expect(doctor.execute(second.ticket)).rejects.toMatchObject({ code: 'INVALID_TICKET' });
+  });
+}, 30000);

@@ -538,9 +538,9 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
       resolveGuard = resolve;
     });
     const realEnsure = services.git.ensureSyncGuard.bind(services.git);
-    vi.spyOn(services.git, 'ensureSyncGuard').mockImplementation(async (root: string) => {
+    vi.spyOn(services.git, 'ensureSyncGuard').mockImplementation(async (root, tx) => {
       await guardGate;
-      return realEnsure(root);
+      return realEnsure(root, tx);
     });
     services.appStore.setLastVault(vault);
     registerAllIpcHandlers(ipc, services);
@@ -896,7 +896,10 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
       })) as { ok: boolean; data: { status: typeof status } };
       expect(cloned.ok).toBe(true);
       expect(cloned.data.status).toEqual(status);
-      expect(ensureSyncGuard).toHaveBeenCalledWith(path.join(parentDir, 'repo'));
+      expect(ensureSyncGuard).toHaveBeenCalledWith(
+        path.join(parentDir, 'repo'),
+        expect.objectContaining({ kind: 'initialize', root: path.join(parentDir, 'repo') }),
+      );
 
       const secondPreflight = (await ipc.invoke('vault:clonePreflight', {
         url,
@@ -999,6 +1002,10 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     expect(enabled).toMatchObject({ ok: true, data: { untracked: true, removedFromIndex: 1 } });
     expect((await git.raw(['ls-files', '-z'])).split('\0')).not.toContain('tracked.xlsx');
     expect(await readFile(path.join(root, 'tracked.xlsx'), 'utf8')).toBe('original');
+    expect((await git.raw(['diff', '--cached', '--name-only'])).trim()).toBe('');
+    expect((await git.raw(['ls-tree', '--name-only', 'HEAD'])).split('\n')).not.toContain(
+      'tracked.xlsx',
+    );
     const ignore = await readFile(path.join(root, '.gitignore'), 'utf8');
     expect(ignore).toContain('# user\r\nsecret.txt\r\n');
     expect(ignore).toContain('*.xlsx\r\n*.xmind\r\n');

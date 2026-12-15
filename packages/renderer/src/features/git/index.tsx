@@ -98,6 +98,9 @@ function GitStatusItem() {
   const [phaseMessage, setPhaseMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [doctor, setDoctor] = useState<GitDoctorDiagnosis | null>(null);
+  const [review, setReview] = useState<{ ticket: string; diagnosis: GitDoctorDiagnosis } | null>(
+    null,
+  );
   const [doctorBusy, setDoctorBusy] = useState(false);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -192,12 +195,22 @@ function GitStatusItem() {
     await runRepair(doctor.plan.action);
   };
   // DEV-083：显式指定 action 的修复（用于弹窗里的两个分流按钮）。
-  const runRepair = async (action: GitRepairAction) => {
+  const runRepair = async (action: GitRepairAction, reviewTicket?: string) => {
     setDoctorBusy(true);
     setError(null);
     try {
-      const prepared = await invoke('git:doctor:repairPrepare', { action });
-      await invoke('git:doctor:repairExecute', { ticket: prepared.ticket });
+      let ticket = reviewTicket;
+      if (!ticket) {
+        const prepared = await invoke('git:doctor:repairPrepare', { action });
+        if (action === 'commit') {
+          setDoctor(prepared.diagnosis);
+          setReview(prepared);
+          return;
+        }
+        ticket = prepared.ticket;
+      }
+      setReview(null);
+      await invoke('git:doctor:repairExecute', { ticket });
       setDoctor(null);
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
@@ -218,6 +231,7 @@ function GitStatusItem() {
     }
   };
   const dismissDoctor = async () => {
+    setReview(null);
     setDoctor(null);
     setError(null);
     // 关闭弹窗时显式收尾 spinner（error 状态也会被同步清掉）
@@ -294,7 +308,12 @@ function GitStatusItem() {
           diagnosis={doctor}
           busy={doctorBusy}
           error={error}
-          onOneClickRepair={() => void runOneClickRepair()}
+          reviewing={review?.diagnosis === doctor}
+          onOneClickRepair={() =>
+            review?.diagnosis === doctor
+              ? void runRepair('commit', review.ticket)
+              : void runOneClickRepair()
+          }
           onRepairAction={(action) => void runRepair(action)}
           onDismiss={() => void dismissDoctor()}
         />
@@ -595,6 +614,7 @@ function CommitRow({
   );
 }
 function DoctorDialog({
+  reviewing,
   diagnosis,
   busy,
   error,
@@ -605,6 +625,7 @@ function DoctorDialog({
   diagnosis: GitDoctorDiagnosis;
   busy: boolean;
   error: string | null;
+  reviewing: boolean;
   onOneClickRepair(): void;
   onRepairAction(action: GitRepairAction): void;
   onDismiss(): void;
@@ -689,6 +710,11 @@ function DoctorDialog({
         )}
         {response && <p role="status">{response}</p>}
       </div>
+      {reviewing && (
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">
+          {diagnosis.status.porcelain?.split('\0').filter(Boolean).join('\n')}
+        </pre>
+      )}
       {diagnosis.issue.code === 'DIVERGED' && (
         <div className="my-2 flex flex-wrap gap-2 text-xs">
           {(['merge', 'rebase'] as const).map((mode) => (
@@ -765,7 +791,13 @@ function DoctorDialog({
             onClick={onOneClickRepair}
             className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
           >
-            {busy ? tr('git.doctor.busy.repairing') : tr('git.doctor.repair')}
+            {busy
+              ? tr('git.doctor.busy.repairing')
+              : reviewing
+                ? tr('git.doctor.action.commit')
+                : diagnosis.plan.action === 'commit'
+                  ? tr('git.doctor.review')
+                  : tr('git.doctor.repair')}
           </button>
         ) : null}
         <button type="button" onClick={onDismiss} className="rounded border px-2 py-1 text-xs">

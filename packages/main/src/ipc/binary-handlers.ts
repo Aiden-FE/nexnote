@@ -231,21 +231,26 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
     if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
     const gitignorePath = path.join(root, '.gitignore');
     try {
-      await services.fs.mutate(async (tx) => {
-        const bytes = await fsp.readFile(gitignorePath).catch((e: NodeJS.ErrnoException) => {
-          if (e.code === 'ENOENT') return null;
-          throw e;
-        });
-        const current = bytes?.toString('utf8') ?? '';
-        const content = updateBinaryIgnoreBlock(current, untrack);
-        if (content !== current)
-          await services.fs.writes.apply(tx, [
-            { path: '.gitignore', base: digest(bytes), bytes: Buffer.from(content) },
-          ]);
-      });
-      const removedFromIndex = untrack ? await services.git.untrackBinaryDocuments(root) : 0;
-      if (removedFromIndex > 0)
+      const removedFromIndex = await services.fs.mutate(async (tx) => {
+        const updateRules = async () => {
+          const bytes = await fsp.readFile(gitignorePath).catch((e: NodeJS.ErrnoException) => {
+            if (e.code === 'ENOENT') return null;
+            throw e;
+          });
+          const current = bytes?.toString('utf8') ?? '';
+          if (bytes && !Buffer.from(current).equals(bytes)) throw Error('INVALID_IGNORE_ENCODING');
+          const content = updateBinaryIgnoreBlock(current, untrack);
+          if (content !== current)
+            await services.fs.writes.apply(tx, [
+              { path: '.gitignore', base: digest(bytes), bytes: Buffer.from(content) },
+            ]);
+          return digest(Buffer.from(content))!;
+        };
+        if (untrack) return services.git.untrackBinaryDocuments(root, tx, updateRules);
+        await updateRules();
         services.git.scheduleAutoCommit(tCurrent('binary.autosummary.untrack'));
+        return 0;
+      });
       return ok({ untracked: untrack, removedFromIndex });
     } catch (e) {
       return toErrorResult(e);

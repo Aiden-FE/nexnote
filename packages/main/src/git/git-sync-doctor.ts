@@ -656,7 +656,11 @@ export class GitSyncDoctor {
           );
           message = tCurrent('git.doctor.integrated');
         } else if (entry.action === 'commit') {
-          await this.deps.git.commitManual(tCurrent('git.service.doctorPreSyncMessage'), tx);
+          await this.deps.git.commitManual(
+            tCurrent('git.service.doctorPreSyncMessage'),
+            tx,
+            fingerprint,
+          );
           message = tCurrent('git.doctor.result.commit');
         } else if (entry.action === 'pull') {
           await this.deps.git.pull({}, tx);

@@ -102,7 +102,11 @@ export class VaultCoordinator {
     lane.idle.clear();
   }
 
-  async drain<T>(vault: string, change: () => Promise<T>, timeoutMs = 30000): Promise<T> {
+  async drain<T>(
+    vault: string,
+    change: (tx: Transaction) => Promise<T>,
+    timeoutMs = 30000,
+  ): Promise<T> {
     const root = realpathSync.native(vault);
     const lane = this.lane(root);
     if (lane.draining) throw new LeaseError('VAULT_SWITCHING');

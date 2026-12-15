@@ -69,13 +69,13 @@ export function registerVaultHandlers(registrar: IpcRegistrar): void {
       let current = services.vaultSession.getCurrent();
       if (!current && !restoreAttempted) {
         restoreAttempted = true;
-        restoreInFlight ??= services.vaultSession.restoreLast(async (candidate) => {
+        restoreInFlight ??= services.vaultSession.restoreLast(async (candidate, tx) => {
           if (!(await services.git.isRepository(candidate.root))) {
             throw new Error('RESTORED_VAULT_NOT_REPOSITORY');
           }
           // Guard is inside VaultSession.open's pre-commit transaction: current/last/
           // broadcast remain unchanged while this awaits, including reentrant getState.
-          await services.git.ensureSyncGuard(candidate.root);
+          await services.git.ensureSyncGuard(candidate.root, tx);
         });
       }
       if (!current && restoreInFlight) {
@@ -127,9 +127,9 @@ export function registerVaultHandlers(registrar: IpcRegistrar): void {
       const op = operationId ? services.vaultOperations.start(context.senderId, 'create') : null;
       try {
         const info = await createVault(parentDir, name);
-        const opened = await services.vaultSession.open(info.root, async () => {
-          if (initGit) await services.git.initialize(info.root);
-          else await services.git.writeDefaultGitignore(info.root);
+        const opened = await services.vaultSession.open(info.root, async (_candidate, tx) => {
+          if (initGit) await services.git.initialize(info.root, tx);
+          else await services.git.writeDefaultGitignore(info.root, tx);
         });
         if (initGit) {
           services.windows.sendToMainWindow('git:statusChanged', await services.git.status());
@@ -152,9 +152,9 @@ export function registerVaultHandlers(registrar: IpcRegistrar): void {
           code: 'GIT_INITIALIZATION_REQUIRED',
         };
       }
-      const opened = await services.vaultSession.open(safe, async () => {
-        if (await services.git.isRepository(safe)) await services.git.ensureSyncGuard(safe);
-        else if (initGit) await services.git.initialize(safe);
+      const opened = await services.vaultSession.open(safe, async (_candidate, tx) => {
+        if (await services.git.isRepository(safe)) await services.git.ensureSyncGuard(safe, tx);
+        else if (initGit) await services.git.initialize(safe, tx);
         else throw new Error('GIT_INITIALIZATION_REQUIRED');
       });
       services.windows.sendToMainWindow('git:statusChanged', await services.git.status());
@@ -211,8 +211,8 @@ export function registerVaultHandlers(registrar: IpcRegistrar): void {
         }
 
         const safeTarget = await validateVaultRoot(targetDir);
-        const opened = await services.vaultSession.open(safeTarget, () =>
-          services.git.ensureSyncGuard(safeTarget),
+        const opened = await services.vaultSession.open(safeTarget, (_candidate, tx) =>
+          services.git.ensureSyncGuard(safeTarget, tx),
         );
         // 真实 post-clone status：从 SyncEngine 查询，包含 branch/ahead/behind/remote 等
         const status = await services.git.status();
@@ -297,8 +297,8 @@ export function registerVaultHandlers(registrar: IpcRegistrar): void {
     // This is deliberately a separate, user-confirmed IPC path. vault:open never
     // initializes a folder by itself, preventing accidental .git creation.
     const safe = await validateVaultRoot(path);
-    const opened = await services.vaultSession.open(safe, async () => {
-      await services.git.initialize(safe);
+    const opened = await services.vaultSession.open(safe, async (_candidate, tx) => {
+      await services.git.initialize(safe, tx);
     });
     services.windows.sendToMainWindow('git:statusChanged', await services.git.status());
     return ok(opened);

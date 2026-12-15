@@ -660,7 +660,9 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.manual.git-missing':
     '应用内捆绑 Git 不可用：请重新安装应用，或在设置中启用「使用系统 Git」。',
   'git.doctor.manual.unknown': '暂时无法识别同步问题，请预览诊断记录或检查 git status。',
-  'git.doctor.action.commit': 'git add . && git commit（手动提交，消息由应用生成）',
+  'git.doctor.action.commit': '确认提交未暂存的文档变更，保留暂存区和本机配置',
+  'git.doctor.review': '核对本次变更',
+  'git.doctor.staged': '暂存区已有独立版本，请先在 Git 中核对。',
   'git.doctor.action.pull': 'git pull --no-rebase（拒绝脏工作区）',
   'git.doctor.action.push': 'git push（普通推送，从不 force）',
   'git.doctor.action.abort-rebase-or-merge':
@@ -2409,7 +2411,9 @@ export const MESSAGES_EN_US = {
     'The bundled Git is unavailable: reinstall the app, or enable “Use system Git” in settings.',
   'git.doctor.manual.unknown': 'Preview diagnostic events or check git status for more details.',
   'git.doctor.action.commit':
-    'git add . && git commit (manual commit; the app generates the message)',
+    'Commit unstaged document changes and preserve staged files and device settings',
+  'git.doctor.review': 'Review changes',
+  'git.doctor.staged': 'Review the independently staged version in Git first.',
   'git.doctor.action.pull': 'git pull --no-rebase (rejects a dirty worktree)',
   'git.doctor.action.push': 'git push (ordinary push; never force)',
   'git.doctor.action.abort-rebase-or-merge':
