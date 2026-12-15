@@ -5,6 +5,7 @@ import { useTabStore, openPage } from '../stores/tab-store';
 import { createPage } from '../features/editor/create-page';
 import { SIDEBAR_MAX_WIDTH, useUiStore } from '../stores/ui-store';
 import { useTagStore } from '../stores/tag-store';
+import { useIndexStore } from '../stores/index-store';
 import { usePageTreeStore } from '../stores/page-tree-store';
 import { useThemeStore } from '../theme/theme-store';
 import { dockPanelRegistry } from '../registries';
@@ -2580,6 +2581,24 @@ export async function runSmokeIfEnabled(): Promise<void> {
         () => document.querySelectorAll('.react-flow__edge').length >= (graphSeed.links ?? 2000),
         30000,
       ));
+      // The initial full rebuild can finish before the watcher delivers the
+      // same 500 additions. Check that batch separately from steady zoom FPS.
+      let settledSince = 0;
+      let lastIndex = useIndexStore.getState().status;
+      let lastTree = usePageTreeStore.getState().entries;
+      check('图谱批量写入后页面树和索引均已就绪', await waitFor(() => {
+        const { graphStatus, status } = useIndexStore.getState();
+        const { entries } = usePageTreeStore.getState();
+        if (lastTree !== entries || status !== lastIndex || graphStatus !== 'ready' ||
+          status.phase !== 'ready' || entries.filter((e) => e.path.startsWith('graph/') && e.kind === 'file').length < 500) {
+          settledSince = 0;
+          lastTree = entries;
+          lastIndex = status;
+          return false;
+        }
+        settledSince ||= performance.now();
+        return performance.now() - settledSince >= 500;
+      }, 30000));
       await new Promise<void>((resolve) => {
         let frames = 0;
         const ready = () => {
@@ -2623,7 +2642,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       const fps = sample.frames * 1000 / (performance.now() - startedAt);
       check(
         '500 节点 / 2000 边连续交互 FPS ≥ 30',
-        fps >= 30 && sample.wheels >= 50 && zoomed,
+        fps >= 30 && sample.wheels >= 50 && zoomed && cachedEdges >= 2000,
         `fps=${fps.toFixed(1)} wheels=${sample.wheels} zoomed=${zoomed} cachedEdges=${cachedEdges} maxWheelMs=${longestWheel.toFixed(1)} maxFrameMs=${longestFrame.toFixed(1)}`,
       );
       check(
