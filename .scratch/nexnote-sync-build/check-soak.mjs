@@ -21,7 +21,7 @@ const diff = execFileSync('git', ['diff', '--name-only', build, commit], { encod
 for (const f of diff)
   assert.match(
     f,
-    /^(?:packages\/main\/tests\/|\.github\/workflows\/sync-validation\.yml$|scripts\/ci-(?:smoke|refresh)\.mjs$)/,
+    /^(?:packages\/main\/tests\/|\.github\/workflows\/sync-validation\.yml$|scripts\/(?:ci-smoke|ci-refresh|packaged-sync-check)\.mjs$|\.scratch\/nexnote-sync-build\/(?:check-(?:soak|validation)\.mjs$|verify-archives\.ps1$|issues\/P6-release\.md$|evidence\/P6\/[^/]+\.jsonl?$))/,
   );
 const files = {};
 for (const name of ['NexNote.exe', 'resources/app.asar']) {

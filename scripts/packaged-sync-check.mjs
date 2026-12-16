@@ -94,10 +94,27 @@ async function start() {
   page = await app.firstWindow({ timeout: 20000 });
   page.setDefaultTimeout(45000);
   await page.waitForFunction(() => !!window.nexnote);
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().forEach((w) => w.minimize()),
+  await app.evaluate(
+    ({ BrowserWindow }, background) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!background) {
+          win.minimize();
+          continue;
+        }
+        win.setSkipTaskbar(true);
+        win.hide();
+        if (win.isVisible()) throw Error('test window still visible');
+      }
+    },
+    process.platform === 'win32' && process.argv.includes('--soak'),
   );
   pid = await app.evaluate(() => process.pid);
+  if (process.argv.includes('--soak')) {
+    const child = app.process();
+    child.once('exit', (code, signal) =>
+      console.error(JSON.stringify({ at: Date.now(), pid: child.pid, code, signal })),
+    );
+  }
   trace('launched', { pid });
 }
 const wake = () =>
