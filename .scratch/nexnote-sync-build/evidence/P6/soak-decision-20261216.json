@@ -1,0 +1,99 @@
+{
+  "date": "2026-12-16",
+  "scope": "P6 internal assessment",
+  "decision": "ACCEPTED_BY_USER",
+  "continuous24h": "NOT_COMPLETED",
+  "releaseEvidence": false,
+  "runs": [
+    {
+      "log": "p6-soak-56697de-dec16.jsonl",
+      "sha256": "5c03ea3cc5a4bf824ac4af4b9c3c8ad789a33b1be62059c6dc1d2125cc4871c5",
+      "firstSample": 1797380171549,
+      "lastSample": 1797406040835,
+      "sampleSeconds": 25869.39,
+      "observedSeconds": 25869.29,
+      "counts": {
+        "switched": 1,
+        "source": 1,
+        "terminated": 1,
+        "initial": 1,
+        "timer-edit": 11,
+        "idle": 71,
+        "launched": 2,
+        "sample": 418,
+        "alternate": 11,
+        "reconnected": 3,
+        "recovered": 1,
+        "disconnected": 3
+      },
+      "blockedOrConflict": 0,
+      "completed24h": false
+    },
+    {
+      "log": "p6-soak-56697de-dec16-hidden.jsonl",
+      "sha256": "f0ec5b3953b8e86a8228cddba391bed254f0f465954f933807238fa01757c804",
+      "firstSample": 1797406237784,
+      "lastSample": 1797408600953,
+      "sampleSeconds": 2363.2,
+      "observedSeconds": 2363.17,
+      "counts": {
+        "switched": 1,
+        "source": 1,
+        "terminated": 1,
+        "initial": 1,
+        "timer-edit": 1,
+        "idle": 5,
+        "launched": 2,
+        "sample": 39,
+        "alternate": 1,
+        "reconnected": 1,
+        "recovered": 1,
+        "disconnected": 1
+      },
+      "blockedOrConflict": 0,
+      "completed24h": false
+    },
+    {
+      "log": "p6-soak-crlf-c7cdd2a.jsonl",
+      "sha256": "bc292d81481b5c0d13cd3d55c73a051ad208f9bda2414f5e106277d3c9f63b44",
+      "firstSample": 1797407861536,
+      "lastSample": 1797408238257,
+      "sampleSeconds": 376.73,
+      "observedSeconds": 376.72,
+      "counts": {
+        "disconnected": 1,
+        "initial": 1,
+        "recovered": 1,
+        "switched": 1,
+        "reconnected": 1,
+        "launched": 2,
+        "source": 1,
+        "sample": 7,
+        "terminated": 1
+      },
+      "blockedOrConflict": 0,
+      "completed24h": false
+    },
+    {
+      "log": "p6-soak-bbe5035-bbe5035.jsonl",
+      "sha256": "4468de5c8461740c6fe33aab72bc0b8f654672e79b943b83b34a70bc1500177e",
+      "firstSample": 1797408267305,
+      "lastSample": 1797408575708,
+      "sampleSeconds": 308.42,
+      "observedSeconds": 308.74,
+      "counts": {
+        "disconnected": 1,
+        "initial": 1,
+        "recovered": 1,
+        "switched": 1,
+        "reconnected": 1,
+        "launched": 2,
+        "source": 1,
+        "sample": 6,
+        "terminated": 1
+      },
+      "blockedOrConflict": 0,
+      "completed24h": false
+    }
+  ]
+}
