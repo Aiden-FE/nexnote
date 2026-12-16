@@ -1,7 +1,13 @@
 // While zooming, rasterize the already laid-out Béziers once. The canvas is
 // in graph coordinates, so React Flow transforms it together with the nodes.
 // Restore vector paint and hit testing together when the gesture ends.
-export function cacheEdges(container: HTMLElement, count: number): (() => void) | undefined {
+import type { graphElements } from './model';
+
+export function cacheEdges(
+  container: HTMLElement,
+  count: number,
+  nodes?: ReturnType<typeof graphElements>['nodes'],
+): (() => void) | undefined {
   if (count < 500) return;
   const layer = container.querySelector<HTMLElement>('.react-flow__edges');
   if (!layer) return;
@@ -41,6 +47,15 @@ export function cacheEdges(container: HTMLElement, count: number): (() => void) 
       opacity: Number(style.opacity || 1),
     });
   }
+  const host = nodes && container.querySelector<HTMLElement>('.react-flow__nodes');
+  if (host && nodes) {
+    for (const { position, style } of nodes) {
+      left = Math.min(left, position.x - 2);
+      top = Math.min(top, position.y - 2);
+      right = Math.max(right, position.x + Number(style.width) + 2);
+      bottom = Math.max(bottom, position.y + Number(style.height) + 2);
+    }
+  }
   const width = right - left;
   const height = bottom - top;
   const scale = Math.min(window.devicePixelRatio || 1, 2, 4096 / Math.max(width, height));
@@ -63,12 +78,51 @@ export function cacheEdges(container: HTMLElement, count: number): (() => void) 
     ctx.globalAlpha = segment.opacity;
     ctx.stroke(new Path2D(segment.d));
   }
+  // Keep all nodes and labels in the same temporary bitmap. Re-rasterizing
+  // hundreds of rounded DOM elements during every zoom frame is expensive.
+  if (host && nodes) {
+    const card = colors.getPropertyValue('--card').trim();
+    const border = colors.getPropertyValue('--border').trim();
+    const ink = colors.getPropertyValue('--foreground').trim();
+    if (!card || !border || !ink) return;
+    ctx.font = '500 9px ' + colors.fontFamily;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const { position, style, data } of nodes) {
+      const radius = Number(style.width) / 2;
+      const x = position.x + radius;
+      const y = position.y + radius;
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, radius - 1, 0, Math.PI * 2);
+      ctx.fillStyle = data.selected ? primary : card;
+      ctx.fill();
+      ctx.strokeStyle = data.highlighted || data.selected ? primary : border;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.globalAlpha = data.dimmed ? 0.35 : 1;
+      const title = Array.from(data.title);
+      const n = Math.max(3, Math.floor((2 * radius - 8) / 9));
+      const first = title.slice(0, n).join('');
+      ctx.fillText(first, x, title.length > n ? y - 5 : y, 2 * radius - 8);
+      if (title.length > n) {
+        const rest =
+          title.length > n * 2 ? title.slice(n, n * 2 - 1).join('') + '…' : title.slice(n).join('');
+        ctx.fillText(rest, x, y + 5, 2 * radius - 8);
+      }
+    }
+    canvas.dataset.graphNodes = String(nodes.length);
+  }
   canvas.setAttribute('aria-hidden', 'true');
   canvas.dataset.graphEdges = String(segments.length);
   layer.before(canvas);
   const previous = layer.style.display;
+  const nodeDisplay = host?.style.display;
+  if (host) host.style.display = 'none';
   layer.style.display = 'none';
   return () => {
+    if (host) host.style.display = nodeDisplay ?? '';
     layer.style.display = previous;
     canvas.remove();
   };

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { realpath, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -25,7 +25,7 @@ import { defaultVaultConfig, defaultVaultLayout, defaultVaultSettings } from '@n
 let tmp: string;
 
 beforeEach(async () => {
-  tmp = await mkdtemp(path.join(tmpdir(), 'nexnote-vault-test-'));
+  tmp = await realpath(await mkdtemp(path.join(tmpdir(), 'nexnote-vault-test-')));
 });
 
 afterEach(async () => {

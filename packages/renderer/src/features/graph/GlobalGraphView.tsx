@@ -143,7 +143,7 @@ export function GlobalGraphView() {
           }
           onMoveStart={(event) => {
             if (event?.type === 'wheel' && container.current && !restore.current) {
-              restore.current = cacheEdges(container.current, edges.length);
+              restore.current = cacheEdges(container.current, edges.length, controlled ? nodes : undefined);
               if (controlled && restore.current)
                 preview.current = container.current.querySelector('.react-flow__viewport');
             }
