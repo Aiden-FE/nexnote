@@ -112,8 +112,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022, macos-15, macos-15-intel]
+        os: [ubuntu-24.04, windows-2022]
         shard: [1, 2, 3, 4]
+        include:
+          - os: macos-26
+            shard: 1
+            total: 1
+          - os: macos-15-intel
+            shard: 1
+            total: 1
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -130,7 +137,7 @@ jobs:
           git config --global user.email "ci@nexnote.invalid"
           git config --global core.autocrlf false
           node scripts/prepare-native-bindings.mjs --node
-          env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm exec vitest run --shard=${{ matrix.shard }}/4 --maxWorkers=2 --testTimeout=60000
+          env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm exec vitest run --shard=${{ matrix.shard }}/${{ matrix.total || 4 }} --maxWorkers=2 --testTimeout=60000
       - if: matrix.shard == 1
         run: pnpm lint && pnpm typecheck
 
@@ -140,7 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             target: --mac --arm64
             artifact: macos-arm64
           - os: macos-15-intel
@@ -195,7 +202,11 @@ jobs:
       - name: Stage Electron native bindings for packaging
         shell: bash
         run: |
-          node scripts/prepare-native-bindings.mjs --electron
+          for try in 1 2 3; do
+            node scripts/prepare-native-bindings.mjs --electron && break
+            if [ "$try" = 3 ]; then exit 1; fi
+            sleep "$((try * 5))"
+          done
           # The packaged app loads the default better-sqlite3 path; tests leave a Node-ABI
           # binding there. Copy the freshly validated Electron-ABI cache binding over it.
           node --input-type=module -e "
@@ -318,7 +329,7 @@ jobs:
 
   smoke:
     needs: [prepare, build]
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

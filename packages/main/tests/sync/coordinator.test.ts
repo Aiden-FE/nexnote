@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { scenario } from './git-lab';
 import { acquireLease } from '../../src/sync/vault-lease';
 import { VaultCoordinator } from '../../src/sync/coordinator';
+import { sep } from 'node:path';
 
 function barrier() {
   let release!: () => void;
@@ -37,6 +38,7 @@ it('E2: serializes snapshots, work and outcome under one lease, merging queued a
       }),
     );
     try {
+      expect(queue.queueStats(a + sep + '.')).toMatchObject({ queueDepth: 4, writerActive: true });
       expect(queue.queueStats(a)).toMatchObject({ queueDepth: 4, writerActive: true });
       await new Promise((done) => setTimeout(done, 15));
       expect(queue.queueStats(a).oldestWaitMs).toBeGreaterThan(0);

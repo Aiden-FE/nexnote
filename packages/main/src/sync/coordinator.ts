@@ -1,6 +1,7 @@
 import { WriteLedger } from './write-ledger';
 import { randomUUID } from 'node:crypto';
 import { realpathSync, existsSync } from 'node:fs';
+import { vaultIdentity } from './vault-identity';
 import { join } from 'node:path';
 import { acquireLease, LeaseError } from './vault-lease';
 
@@ -60,6 +61,7 @@ export class VaultCoordinator {
   }
 
   queueStats(root: string) {
+    root = vaultIdentity(root);
     const lane = this.lanes.get(process.platform === 'win32' ? root.toLowerCase() : root);
     const oldest = lane?.pending[0];
     return {

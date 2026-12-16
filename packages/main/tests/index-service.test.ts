@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { realpath, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -9,8 +9,22 @@ import { MetadataStore } from '../src/document/metadata-store';
 
 let tmp: string;
 
+it('accepts same-root aliases without losing a batch to a stale root', async () => {
+  const svc = new LinkIndexService();
+  try {
+    svc.setRoot(tmp);
+    await writeFile(path.join(tmp, 'alias.md'), '# alias');
+    svc.scheduleUpdate('alias.md', tmp + path.sep + '.');
+    svc.scheduleUpdate('other.md', path.join(tmp, 'other'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(svc.pageSummary('alias.md')).not.toBeNull();
+  } finally {
+    svc.close();
+  }
+});
+
 beforeEach(async () => {
-  tmp = await mkdtemp(path.join(tmpdir(), 'nexnote-index-test-'));
+  tmp = await realpath(await mkdtemp(path.join(tmpdir(), 'nexnote-index-test-')));
 });
 
 afterEach(async () => {

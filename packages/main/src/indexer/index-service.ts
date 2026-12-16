@@ -393,7 +393,8 @@ export class LinkIndexService {
    * 实际执行时若 root 已切换则丢弃，防止旧 vault 事件以新 root 重新索引。
    */
   scheduleUpdate(relPath: string, sourceRoot: string | null = this.root): void {
-    if (!sourceRoot) return;
+    if (!sourceRoot || !this.root || vaultIdentity(sourceRoot) !== this.root) return;
+    sourceRoot = this.root;
     const safePath = vaultRelativePath(sourceRoot, relPath);
     if (!safePath || !isDocumentPath(safePath) || this.rebuildScheduled) return;
     this.pendingPaths.add(safePath);
@@ -412,7 +413,8 @@ export class LinkIndexService {
   }
   /** Coalesce directory churn into one rebuild rather than resolving links per descendant. */
   scheduleRebuild(sourceRoot: string | null = this.root): void {
-    if (!sourceRoot) return;
+    if (!sourceRoot || !this.root || vaultIdentity(sourceRoot) !== this.root) return;
+    sourceRoot = this.root;
     this.rebuildScheduled = true;
     this.pendingPaths.clear();
     const updateTimer = this.timers.get('__updates__');
@@ -437,7 +439,7 @@ export class LinkIndexService {
     this.updateFiles([relPath], sourceRoot);
   }
   private updateFiles(relPaths: string[], sourceRoot: string | null): void {
-    if (!this.root || this.root !== sourceRoot) return; // switch/close drops stale batches
+    if (!sourceRoot || !this.root || this.root !== vaultIdentity(sourceRoot)) return;
     const root = this.requireRoot();
     const paths = [
       ...new Set(

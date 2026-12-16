@@ -131,6 +131,13 @@ jobs:
       - name: Load isolated Electron test driver
         if: always() && !cancelled()
         run: npm install --prefix node_modules/.cache/nexnote-packaged-qa playwright-core@1.56.1 --ignore-scripts --no-fund --no-audit --no-save
+      - name: Provide a 60 Hz virtual display for native Intel rendering
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          clang -fobjc-arc -framework Cocoa -framework CoreGraphics scripts/ci-display.m -o "$RUNNER_TEMP/display"
+          "$RUNNER_TEMP/display" "$RUNNER_TEMP/display.ready" &
+          for i in {1..12}; do test -f "$RUNNER_TEMP/display.ready" && break; sleep 1; done
+          test -f "$RUNNER_TEMP/display.ready" || echo "::warning::Virtual display unavailable, using host display"
       - name: Record idle display cadence on macOS
         if: runner.os == 'macOS'
         run: |

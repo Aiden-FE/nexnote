@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, symlink, link, writeFile } from 'node:fs/promises';
+import { realpath, mkdtemp, mkdir, readFile, rm, symlink, link, writeFile } from 'node:fs/promises';
 import { simpleGit } from 'simple-git';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -65,7 +65,7 @@ beforeEach(async () => {
   // integration suite isolated from a developer shell's GIT_EDITOR setting.
   vi.stubEnv('GIT_EDITOR', undefined);
   __resetVaultStateRestore();
-  tmp = await mkdtemp(path.join(tmpdir(), 'nexnote-ipc-test-'));
+  tmp = await realpath(await mkdtemp(path.join(tmpdir(), 'nexnote-ipc-test-')));
 });
 
 afterEach(async () => {
@@ -859,7 +859,7 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     const { services } = makeServices();
     registerAllIpcHandlers(ipc, services);
     const url = 'https://example.invalid/owner/repo.git';
-    const parentDir = await mkdtemp(path.join(tmpdir(), 'nexnote-clone-token-'));
+    const parentDir = await realpath(await mkdtemp(path.join(tmpdir(), 'nexnote-clone-token-')));
     const status = {
       repository: true,
       branch: 'trunk',
@@ -932,7 +932,7 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     const ipc = new FakeIpcMain();
     const { services } = makeServices();
     registerAllIpcHandlers(ipc, services);
-    const parent = await mkdtemp(path.join(tmpdir(), 'nexnote-clone-parent-'));
+    const parent = await realpath(await mkdtemp(path.join(tmpdir(), 'nexnote-clone-parent-')));
     try {
       const host = 'https://example.invalid/repo.git';
       const badNames = [
