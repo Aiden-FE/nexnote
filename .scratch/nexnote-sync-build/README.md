@@ -1,6 +1,6 @@
 # NexNote 桌面同步重构实施追踪
 
-创建于 2026-12-15。已完成研发阶段验收 6/7。P6 由 Codex 于 2026-12-15 认领。
+创建于 2026-12-15。2026-12-16 已完成桌面同步研发验收 7/7。长测时长经用户豁免，实际未满 24 小时。Intel Mac 图谱性能未达标，整体 CI 37/38，未合并、打标签或公开发布。
 
 [架构决策地图](../nexnote-sync/map.md)已关闭。以下票据跟踪代码和验证进度。P0–P6 按依赖推进，同一版本整体交付。保留 Git 数据与上游，自动同步默认开启，禁止双内核、影子运行和旧内核回退。
 
@@ -12,7 +12,7 @@
 | P3 | [应用写盘与派生写入事务](issues/P3-writes.md) | P2 | verified | [Codex 2026-12-15](issues/P3-writes.md#测试证据) |
 | P4 | [自动同步状态机与请求调度](issues/P4-scheduler.md) | P3 | verified | [Codex 2026-12-15](issues/P4-scheduler.md#测试证据) |
 | P5 | [冲突、自愈、诊断与旧库迁移](issues/P5-recovery.md) | P4 | verified | [阶段记录](issues/P5-recovery.md#测试证据) |
-| P6 | [旧路径清除、成品验收与发布](issues/P6-release.md) | P5 | in_progress | [阶段记录](issues/P6-release.md#测试证据) |
+| P6 | [旧路径清除、成品验收与发布](issues/P6-release.md) | P5 | verified | [同步验收与发布限制](issues/P6-release.md#测试证据) |
 
 ## 更新规则
 
