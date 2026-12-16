@@ -81,7 +81,7 @@ jobs:
           if-no-files-found: error
   smoke:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    timeout-minutes: ${{ matrix.arch == 'x64' && 110 || 55 }}
     strategy:
       fail-fast: false
       matrix:
@@ -165,7 +165,7 @@ jobs:
           NEXNOTE_SMOKE_EXPECTED_PLATFORM: ${{ matrix.platform }}
           NEXNOTE_SMOKE_EXPECTED_ELECTRON_VERSION: '44.2.0'
           NEXNOTE_SMOKE_EXPECTED_ABI: '149'
-          NEXNOTE_SMOKE_TIMEOUT_MS: '400000'
+          NEXNOTE_SMOKE_TIMEOUT_MS: ${{ matrix.arch == 'x64' && '1500000' || '400000' }}
           NEXNOTE_SMOKE_OUTPUT_DIR: ${{ runner.temp }}/sync-smoke
         run: |
           $env:NEXNOTE_SMOKE_EXPECTED_VERSION = (Get-Content package.json -Raw | ConvertFrom-Json).version

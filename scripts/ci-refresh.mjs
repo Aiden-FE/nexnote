@@ -21,12 +21,12 @@ const app = await _electron.launch({
     ...process.argv.slice(3),
   ],
   env,
-  timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 120000 : 30000,
+  timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 360000 : 30000,
 });
 try {
   console.log('[install] Electron connected, waiting for window');
   const page = await app.firstWindow({
-    timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 120000 : 30000,
+    timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 360000 : 30000,
   });
   await page.waitForFunction(() => !!window.nexnote);
   const display = await app.evaluate(({ screen, app }) => {
