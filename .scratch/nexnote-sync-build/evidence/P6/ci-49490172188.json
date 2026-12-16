@@ -1,0 +1,586 @@
+{
+  "run": {
+    "conclusion": "failure",
+    "created_at": "2026-12-15T07:41:03Z",
+    "head_branch": "codex/sync-validation",
+    "head_sha": "5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+    "html_url": "https://github.com/Aiden-FE/nexnote/actions/runs/49490172188",
+    "run_attempt": 1,
+    "status": "completed",
+    "updated_at": "2026-12-15T08:37:10Z"
+  },
+  "artifacts": [
+    {
+      "digest": "sha256:8e3342a04b0661b50a62203603d5d317871abe9714fc9a52740ee2d378569c9a",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16859800358,
+      "name": "mixed-windows-2022-20261215-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 81795
+    },
+    {
+      "digest": "sha256:2c1b577d06fc5bf9764708d72f5b103ff8f1bbbb88d8a48193a45b16f84370eb",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16859241394,
+      "name": "mixed-windows-2022-20261218-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 80290
+    },
+    {
+      "digest": "sha256:a8960bd013f75b97124629593b199c9defa1a6f054bae699b7649837f54e752c",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16859155430,
+      "name": "mixed-windows-2022-20261221-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 81569
+    },
+    {
+      "digest": "sha256:a425f2a08fbfcdd6960c38a4f4a0d3e3bde80b5891f2fc4eb2a97640c0fce60e",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16859091373,
+      "name": "mixed-windows-2022-20261216-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 80073
+    },
+    {
+      "digest": "sha256:824d41ff08f92367f19427e21c5a2b9c410f3b3dd315c205a3ff4a3c327714d1",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16858996515,
+      "name": "mixed-windows-2022-20261217-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 82055
+    },
+    {
+      "digest": "sha256:d4d6d06cc9abc518d8010138cc40160fc75cc9d4f7bb1bb796d19e0320e86c4d",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16858866104,
+      "name": "mixed-windows-2022-20261224-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 79700
+    },
+    {
+      "digest": "sha256:2dd4608b7abc9978f925080defce58628c90eb5f6febb68bbbbe920c60eed3a9",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16858706079,
+      "name": "mixed-windows-2022-20261220-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 80299
+    },
+    {
+      "digest": "sha256:a5c5ccfeea4f42e3c7ee41bff916ba12ae74b5c9ff47ef1a49247dc3e55cff86",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16858601795,
+      "name": "mixed-windows-2022-20261219-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 82640
+    },
+    {
+      "digest": "sha256:86eb26412c9e54f78cce6a81888fd8e9a5fc705a6b3790d6a2b3bf9e9d309a25",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16858317203,
+      "name": "mixed-windows-2022-20261222-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 79959
+    },
+    {
+      "digest": "sha256:129fee8b8c43fa9b00158a2141b0db8f200727cf2f385f3cabfeca01c331dc38",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16858045420,
+      "name": "mixed-ubuntu-24.04-20261221-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 79156
+    },
+    {
+      "digest": "sha256:df7de257f3afbd60277aff891d49c145c6e07c211458631462c2ff246104e30d",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16857866020,
+      "name": "mixed-ubuntu-24.04-20261223-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 79439
+    },
+    {
+      "digest": "sha256:dfb450f88de781fd245d3ea42338f72fa981f36ea0009ece4908e93c578cd577",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16857844927,
+      "name": "mixed-windows-2022-20261223-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 82258
+    },
+    {
+      "digest": "sha256:aa70eba48c19d307ca4104f4922435dfa802d305fcf21b49f648061dd6265362",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16857622629,
+      "name": "mixed-ubuntu-24.04-20261224-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 76402
+    },
+    {
+      "digest": "sha256:ae2d32cbaaac4eda3564a8499556f379066ae12aa530e141969f2ae2dc0f86f7",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16857571323,
+      "name": "mixed-ubuntu-24.04-20261222-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 77829
+    },
+    {
+      "digest": "sha256:a8eeac04bdfb748e4e0482d8f66b0cc3d6d8de29f16a8dcc9e4f90add7cada64",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16857072803,
+      "name": "mixed-ubuntu-24.04-20261220-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 77533
+    },
+    {
+      "digest": "sha256:747a925b0d4e45885bb73b63f81d65e9f0991c494f83d48b396678b61cf226bf",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16857037460,
+      "name": "mixed-ubuntu-24.04-20261218-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 77294
+    },
+    {
+      "digest": "sha256:ca4c79868355b465decc3995cadd48597b23f5063e3692dffc63255cefacb57b",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856797906,
+      "name": "mixed-ubuntu-24.04-20261217-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 78971
+    },
+    {
+      "digest": "sha256:8d7ed21c8d44def39b076b15679c4ac09155783b287e6340729876fd1db37572",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856773094,
+      "name": "mixed-ubuntu-24.04-20261215-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 79557
+    },
+    {
+      "digest": "sha256:44eacb005491db2a8ad2b82efb2bee5b257d842fc2e7fabdae31ae8640aede1a",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856723023,
+      "name": "mixed-ubuntu-24.04-20261216-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 77082
+    },
+    {
+      "digest": "sha256:9ca76298346796a71c7a9c760f615068c80cb2b1468cbf873a240d0a18e77ad5",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856612257,
+      "name": "sync-windows-2022-conflict-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 59003
+    },
+    {
+      "digest": "sha256:ee5c287b51f4d196341241263595335263fcb038352a37f37f22586cccd343c9",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856477330,
+      "name": "sync-windows-2022-switch-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 51730
+    },
+    {
+      "digest": "sha256:7adc7fe5091179726eba696c1f2856aad6dc0687605a3f52625869fc68ba1e5a",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856475495,
+      "name": "sync-ubuntu-24.04-conflict-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 58436
+    },
+    {
+      "digest": "sha256:9f97478fc79f6e1e6f1446d2a6ee1db224171c4384d166869093f0ab21996f1f",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856455642,
+      "name": "smoke-macos-15-intel-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 11660
+    },
+    {
+      "digest": "sha256:9456b4d93004694274101f66860f668a05eeddaed90791516816e98d139bde64",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856440905,
+      "name": "sync-windows-2022-desktop-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 33650
+    },
+    {
+      "digest": "sha256:6c914684480e59304a02666f1a40196c2b97c2693cb1c719400600395902e0a6",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856395097,
+      "name": "sync-ubuntu-24.04-edit-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 93110
+    },
+    {
+      "digest": "sha256:7f1ee988e40da0a67f746e36242cac253e27e3371c77f0ad20827fc60d305c3c",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856380523,
+      "name": "sync-ubuntu-24.04-exit-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 39329
+    },
+    {
+      "digest": "sha256:2f76ed8c8ab9dc55e6c216eae9f841fd56904949a210ba80b9fc135cbe1c5029",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856375229,
+      "name": "sync-ubuntu-24.04-doctor-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 32258
+    },
+    {
+      "digest": "sha256:a64b72c81b30152cb453b7329c960f9cfba5a86663c5c8d93c2379a5df04dc2d",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856139354,
+      "name": "sync-windows-2022-exit-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 39587
+    },
+    {
+      "digest": "sha256:e43b6725b147da8ba0a743728cb3523e5b9fd9435f05efd659bc37d715656032",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16856044740,
+      "name": "mixed-ubuntu-24.04-20261219-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 80253
+    },
+    {
+      "digest": "sha256:1237050d62cb701dba91392346f853e73fba201ff103a1afa81c61852b5dc363",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16855911031,
+      "name": "smoke-windows-2022-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 11659
+    },
+    {
+      "digest": "sha256:5625e3326cfab3653ebecd2ce1455363d97f5d9e02ffc9e959a3e9c6438c5b52",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16855908917,
+      "name": "sync-windows-2022-edit-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 95262
+    },
+    {
+      "digest": "sha256:b0da995120c793f8ef20416130884c29550bac4c993a0027f36d0bc0c7afbe16",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16855357418,
+      "name": "sync-ubuntu-24.04-desktop-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 32560
+    },
+    {
+      "digest": "sha256:ad1a406c10226b19a593fc5095a20335864bdba9463b8df583f5fb14dca2ffb6",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16855317510,
+      "name": "sync-ubuntu-24.04-switch-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 50448
+    },
+    {
+      "digest": "sha256:aff116214772e10c1a5c7bc06f306fac13ea1e84f7e5fc081af1ca862ed2384d",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16855247849,
+      "name": "sync-ubuntu-24.04-paired-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 38121
+    },
+    {
+      "digest": "sha256:0affceb815a1bcb6d5cf903f01e9c2cc8d62348ab91b05d7176dd9cd9c129b10",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16855198685,
+      "name": "smoke-ubuntu-24.04-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 5792
+    },
+    {
+      "digest": "sha256:423ac67730b9c1144c10d5897337fd55b89d8d73e6b0772ec99a53d9764eb25f",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16855109877,
+      "name": "sync-windows-2022-paired-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 38788
+    },
+    {
+      "digest": "sha256:4712211d400339d45db48ed4b175d436f522714bd912fd00d6275e23c774a972",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16854813562,
+      "name": "smoke-macos-15-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 11862
+    },
+    {
+      "digest": "sha256:fd22a1ff997c09fceeb9d66bd6d8cdba07d5dfafc1d9cc9d46831a42482bee97",
+      "expires_at": "2027-03-15T07:41:03Z",
+      "id": 16854728667,
+      "name": "sync-windows-2022-doctor-5035af4fbe5666098ab579fe33f89be9df2f6b6c",
+      "size_in_bytes": 33243
+    }
+  ],
+  "jobs": [
+    {
+      "completed_at": "2026-12-15T07:47:45Z",
+      "conclusion": "failure",
+      "id": 152354638624,
+      "name": "smoke (macos-15-intel, --mac --x64, darwin, release/mac/NexNote.app/Contents/MacOS/NexNote)",
+      "started_at": "2026-12-15T07:41:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:43:48Z",
+      "conclusion": "success",
+      "id": 152354638935,
+      "name": "ubuntu-24.04 / switch",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:45:52Z",
+      "conclusion": "success",
+      "id": 152354638982,
+      "name": "windows-2022 / doctor",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:50:03Z",
+      "conclusion": "failure",
+      "id": 152354638994,
+      "name": "smoke (ubuntu-24.04, --linux --x64, linux, release/linux-unpacked/nexnote)",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:47:20Z",
+      "conclusion": "failure",
+      "id": 152354639017,
+      "name": "smoke (windows-2022, --win --x64, win32, release/win-unpacked/NexNote.exe)",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:44:22Z",
+      "conclusion": "success",
+      "id": 152354639024,
+      "name": "ubuntu-24.04 / edit",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:48:58Z",
+      "conclusion": "success",
+      "id": 152354639052,
+      "name": "windows-2022 / desktop",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:46:23Z",
+      "conclusion": "failure",
+      "id": 152354639075,
+      "name": "smoke (macos-15, --mac --arm64, darwin, release/mac-arm64/NexNote.app/Contents/MacOS/NexNote)",
+      "started_at": "2026-12-15T07:41:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:56:31Z",
+      "conclusion": "success",
+      "id": 152354639095,
+      "name": "windows-2022 / edit",
+      "started_at": "2026-12-15T07:41:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:47:03Z",
+      "conclusion": "success",
+      "id": 152354639108,
+      "name": "ubuntu-24.04 / exit",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:45:33Z",
+      "conclusion": "success",
+      "id": 152354639116,
+      "name": "ubuntu-24.04 / conflict",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:45:06Z",
+      "conclusion": "success",
+      "id": 152354639183,
+      "name": "ubuntu-24.04 / paired",
+      "started_at": "2026-12-15T07:41:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:56:28Z",
+      "conclusion": "success",
+      "id": 152354639244,
+      "name": "windows-2022 / paired",
+      "started_at": "2026-12-15T07:41:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:08:04Z",
+      "conclusion": "success",
+      "id": 152354639251,
+      "name": "windows-2022 / conflict",
+      "started_at": "2026-12-15T07:41:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:42:07Z",
+      "conclusion": "success",
+      "id": 152354639275,
+      "name": "ubuntu-24.04 / doctor",
+      "started_at": "2026-12-15T07:41:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:54:25Z",
+      "conclusion": "success",
+      "id": 152354639292,
+      "name": "windows-2022 / switch",
+      "started_at": "2026-12-15T07:41:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:59:49Z",
+      "conclusion": "success",
+      "id": 152354639309,
+      "name": "windows-2022 / exit",
+      "started_at": "2026-12-15T07:41:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T07:42:56Z",
+      "conclusion": "success",
+      "id": 152354651344,
+      "name": "ubuntu-24.04 / desktop",
+      "started_at": "2026-12-15T07:41:09Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:31:20Z",
+      "conclusion": "success",
+      "id": 152368570796,
+      "name": "mixed (windows-2022, 20261216)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:26:49Z",
+      "conclusion": "success",
+      "id": 152368570812,
+      "name": "mixed (windows-2022, 20261222)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:31:06Z",
+      "conclusion": "success",
+      "id": 152368570820,
+      "name": "mixed (windows-2022, 20261218)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:31:53Z",
+      "conclusion": "success",
+      "id": 152368570852,
+      "name": "mixed (windows-2022, 20261217)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:26:27Z",
+      "conclusion": "success",
+      "id": 152368570854,
+      "name": "mixed (windows-2022, 20261223)",
+      "started_at": "2026-12-15T08:08:06Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:28:26Z",
+      "conclusion": "success",
+      "id": 152368570863,
+      "name": "mixed (windows-2022, 20261221)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:30:19Z",
+      "conclusion": "success",
+      "id": 152368570872,
+      "name": "mixed (windows-2022, 20261220)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:28:24Z",
+      "conclusion": "success",
+      "id": 152368570874,
+      "name": "mixed (windows-2022, 20261224)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:33:10Z",
+      "conclusion": "success",
+      "id": 152368570892,
+      "name": "mixed (windows-2022, 20261219)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:13:46Z",
+      "conclusion": "success",
+      "id": 152368570904,
+      "name": "mixed (ubuntu-24.04, 20261215)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:12:56Z",
+      "conclusion": "success",
+      "id": 152368570925,
+      "name": "mixed (ubuntu-24.04, 20261216)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:13:08Z",
+      "conclusion": "success",
+      "id": 152368570934,
+      "name": "mixed (ubuntu-24.04, 20261217)",
+      "started_at": "2026-12-15T08:08:08Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:12:52Z",
+      "conclusion": "success",
+      "id": 152368570983,
+      "name": "mixed (ubuntu-24.04, 20261218)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:37:09Z",
+      "conclusion": "success",
+      "id": 152368570997,
+      "name": "mixed (windows-2022, 20261215)",
+      "started_at": "2026-12-15T08:12:26Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:13:21Z",
+      "conclusion": "success",
+      "id": 152368571043,
+      "name": "mixed (ubuntu-24.04, 20261222)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:13:12Z",
+      "conclusion": "success",
+      "id": 152368571053,
+      "name": "mixed (ubuntu-24.04, 20261223)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:13:39Z",
+      "conclusion": "success",
+      "id": 152368571084,
+      "name": "mixed (ubuntu-24.04, 20261219)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:13:35Z",
+      "conclusion": "success",
+      "id": 152368571086,
+      "name": "mixed (ubuntu-24.04, 20261221)",
+      "started_at": "2026-12-15T08:08:07Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:17:42Z",
+      "conclusion": "success",
+      "id": 152368571117,
+      "name": "mixed (ubuntu-24.04, 20261220)",
+      "started_at": "2026-12-15T08:12:55Z",
+      "status": "completed"
+    },
+    {
+      "completed_at": "2026-12-15T08:15:08Z",
+      "conclusion": "success",
+      "id": 152368571134,
+      "name": "mixed (ubuntu-24.04, 20261224)",
+      "started_at": "2026-12-15T08:10:31Z",
+      "status": "completed"
+    }
+  ]
+}
