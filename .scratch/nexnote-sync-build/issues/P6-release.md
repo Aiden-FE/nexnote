@@ -133,3 +133,11 @@ Windows 11 x64，Node 22.20，Git 2.56，种子 20261215。执行 `pnpm exec vit
 - 15:26 的长测采样显示同一进程已运行 25817 秒，71 个空闲周期、11 轮交替编辑，3 次 503 后按退避计时器恢复，无待处理事故。此处仅记录交付时进度。Intel Mac 图谱帧率未达标，保留整体 CI 失败。
 - 15:28 左右本次窗口关闭，Playwright 报错 `Target page, context or browser has been closed`。最后一次采样 uptime 25879 秒，队列为空、无冲突、无事故，残留租约为 released。Windows 未发现对应崩溃记录，未确认退出原因。记录 SHA-256 为 `5c03ea3cc5a4bf824ac4af4b9c3c8ad789a33b1be62059c6dc1d2125cc4871c5`，未达到 24 小时，不累计。
 - 15:30 使用 8745692 测试驱动和同一 56697de 成品在空白目录重新运行。初始强杀与持锁恢复按预期完成，开始连续计时。只对隔离长测窗口隐藏任务栏入口、记录退出码。首次隐藏后 ready-to-show 会再次显示，核实该测试目录和 PID 后重新隐藏，后续测试驱动也监听 show 事件。未改动应用代码。
+
+### 2026-12-16 体验反馈与候选更新
+
+- 用户从 GitHub 检出已有库后，块文档的标题、列表、正文出现行尾 ID。只读比对显示索引为 LF，工作树 234 处换行都是 CRLF，148 处行尾锚点，未发现连续双锚点。未写入、迁移或上传用户笔记。另一次自动同步成功后，下一周期远端操作失败，诊断码 REMOTE_OPERATION_FAILED，未发现冲突事故，无法由现有诊断确认失败原因。
+- 复现与回归见 `packages/kernel/tests/block-id-crlf.test.ts`。预处理按 LF 拆行留下 CR，常规锚点与独立锚点均失效。对照 LF 又复现 taskItem schema 丢弃已提取的 ID。c7cdd2a 修复既有待办 ID、剪贴板及 YAML 边界。首轮 3 失败，YAML 反例单测也先失败，修复后内核 324 通过，全量 2126 通过、7 跳过。双轴检查补充围栏内异种、较短、带非空后缀的分隔行，3 条反例先失败，bbe5035 统一解析与复制的围栏判定后内核 327 通过。内核类型检查及变更文件 ESLint 通过。
+- `pnpm build` 后 `node scripts/run-builder.mjs --win --x64 --publish never --config.electronDist=node_modules/electron/dist --config.directories.output=release/p6-bbe5035 --config.win.signAndEditExecutable=false --config.npmRebuild false`。[审计](../evidence/P6/audit-bbe5035.json)仍为单内核。Windows x64 本机修正版 SHA-256 为 `bb67471e8299a9392829e5e53231ee934baf3d524baef5cec827766a355cbf4d`，未签名。独立配置快捷方式「NexNote 块文档修正版」指向 bbe5035，未替换正式安装。Playwright 操作隔离 Git 库的 CRLF 块文档，打开后文件逐字节不变，编辑区不显示锚点，改标题并保存后随标题重命名，标题、父子待办和段落的四个 ID 顺序、值与数量保持不变。
+- [第二十四轮](https://github.com/Aiden-FE/nexnote/actions/runs/49749437843) 验证快照 bee951a7d2fb33bd8aad6aa1495f70daeec86e70，只追加核对过的五个文件，未上传本地记录。c7cdd2a 的短时试跑在更新候选后主动停止，不参与验收。16:04 使用 bbe5035 的同一构建与测试提交开始完整长测，先前 56697de 的独立长测保留作对照，时长不相加。
+- bbe5035 全量 pnpm test 用时 227.08 秒，239 个文件通过、2 个文件跳过，2129 项通过、7 项跳过、0 失败。
