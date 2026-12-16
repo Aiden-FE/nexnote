@@ -52,33 +52,33 @@ const isInlineIdHost = (type: string | undefined): boolean =>
 const isListItemLike = (type: string | undefined): boolean =>
   type === 'listItem' || type === 'taskItem';
 
+/** 在 marked 规范化换行之前识别代码行。围栏只能由同字符、长度足够的空尾行关闭。 */
+function* anchorLines(markdown: string) {
+  let fence = '';
+  for (const line of markdown.split(/\r?\n/)) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const marker = match?.[1] ?? '';
+    const suffix = match?.[2] ?? '';
+    if (fence) {
+      if (marker.startsWith(fence) && /^[ \t]*$/.test(suffix)) fence = '';
+      yield { line, code: true };
+      continue;
+    }
+    if (marker && !(marker.startsWith('`') && suffix.includes('`'))) fence = marker;
+    yield { line, code: !!fence };
+  }
+}
+
 /**
  * 从 Markdown 输出剥除块 ID 锚点（原生复制到剪贴板用）。
  * 跳过围栏代码块：其中的 `^xxx` 是字面代码内容，不能删。
  */
 export function stripBlockAnchors(markdown: string): string {
-  const lines = markdown.split(/\r?\n/);
-  let inFence = false;
   const out: string[] = [];
   let blankRun = 0;
-  for (const line of lines) {
-    if (/^\s{0,3}(```|~~~)/.test(line)) {
-      // 进入/离开围栏：先把围栏外累积的空行压缩到一个再输出围栏标记
-      if (!inFence && blankRun > 0 && out.length > 0 && out[out.length - 1] !== '') {
-        out.push('');
-      }
-      blankRun = 0;
-      inFence = !inFence;
-      out.push(line);
-      continue;
-    }
-    if (inFence) {
-      // 围栏内原样输出，包括连续空行（代码内容必须保真）
-      out.push(line);
-      continue;
-    }
-    const stripped = line.replace(ANCHOR_SUFFIX_RE, '');
-    if (ANCHOR_WHOLE_LINE_RE.test(line) || stripped === '') {
+  for (const { line, code } of anchorLines(markdown)) {
+    const stripped = code ? line : line.replace(ANCHOR_SUFFIX_RE, '');
+    if (!code && (ANCHOR_WHOLE_LINE_RE.test(line) || stripped === '')) {
       blankRun += 1;
       continue;
     }
@@ -98,15 +98,8 @@ export function stripBlockAnchors(markdown: string): string {
  * parse 预处理：把 `^id` 锚点替换为占位符。跳过围栏代码块内部（其中是字面代码）。
  */
 export function replaceAnchorsWithPlaceholders(markdown: string): string {
-  // Git for Windows may check out LF blobs as CRLF. Match before marked normalizes EOL.
-  const lines = markdown.split(/\r?\n/);
-  let inFence = false;
-  const out = lines.map((line) => {
-    if (/^\s{0,3}(```|~~~)/.test(line)) {
-      inFence = !inFence;
-      return line;
-    }
-    if (inFence) return line;
+  const out = Array.from(anchorLines(markdown), ({ line, code }) => {
+    if (code) return line;
 
     const whole = ANCHOR_WHOLE_LINE_RE.exec(line);
     if (whole) {

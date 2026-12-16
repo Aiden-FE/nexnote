@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import { createEditor, splitFrontmatter } from '../src';
-import { stripBlockAnchors } from '../src/markdown/block-id';
+import { replaceAnchorsWithPlaceholders, stripBlockAnchors } from '../src/markdown/block-id';
 
 const lines = [
   '# 标题 ^title1',
@@ -20,6 +20,15 @@ const lines = [
 ];
 
 describe('Git checkout of block documents', () => {
+  it.each(['~~~', '```', '~~~~ trailing'])('keeps %s inside a longer tilde fence', (nested) => {
+    const code = ['~~~~md', nested, 'literal ^code', '~~~~~'];
+    const input = [...code, '', 'outside ^anchor'].join('\r\n');
+    expect(stripBlockAnchors(input)).toBe([...code, '', 'outside'].join('\n'));
+    const prepped = replaceAnchorsWithPlaceholders(input);
+    expect(prepped).toContain(code.join('\n'));
+    expect(prepped).not.toContain('^anchor');
+  });
+
   it('keeps CRLF properties separate from the visible body', () => {
     const body = lines.join('\r\n');
     const yaml = 'tags: [test]\r\nformat: block';
