@@ -12,10 +12,29 @@ assert.equal(manifest.run.head_sha, sha);
 assert.equal(manifest.run.head_branch, 'codex/sync-validation');
 assert.equal(manifest.run.status, 'completed');
 assert.equal(manifest.jobs.length, 38);
-const failedJobs = manifest.jobs.filter((j) => j.conclusion !== 'success');
-if (manifest.run.conclusion !== 'success' || failedJobs.length) process.exitCode = 1;
+const replacement = manifest.armRetry;
+let failedJobs = manifest.jobs.filter((j) => j.conclusion !== 'success');
+if (replacement) {
+  // Only a cancelled, unassigned ARM job may be recovered by a separate
+  // native ARM worker. Never override an actual test failure.
+  assert.equal(failedJobs.length, 1);
+  assert.equal(failedJobs[0].conclusion, 'cancelled');
+  assert.match(failedJobs[0].name, /^smoke \(macos-15, --mac dmg --arm64/);
+  assert.equal(replacement.cancelled.id, failedJobs[0].id);
+  assert(!replacement.cancelled.runner_name && !replacement.cancelled.steps.length);
+  assert.equal(replacement.run.head_branch, manifest.run.head_branch);
+  assert.equal(replacement.run.conclusion, 'success');
+  assert.equal(replacement.jobs.length, 1);
+  assert.equal(replacement.jobs[0].conclusion, 'success');
+  assert.match(replacement.jobs[0].name, /^smoke \(macos-26, --mac dmg --arm64/);
+  assert.match(replacement.run.head_sha, /^[a-f0-9]{40}$/);
+  assert.equal(execFileSync('git', ['diff', '--name-only', sha, replacement.run.head_sha],
+    {encoding:'utf8'}).trim(), '.github/workflows/sync-validation.yml');
+  failedJobs = [];
+} else if (manifest.run.conclusion !== 'success' || failedJobs.length) process.exitCode = 1;
 assert.equal(new Set(manifest.artifacts.map((a) => a.name)).size, 42);
-assert(manifest.artifacts.every((a) => a.name.endsWith('-' + sha)));
+assert(manifest.artifacts.every((a) => a.name.endsWith('-' +
+  (replacement && a.name.includes('-macos-26-') ? replacement.run.head_sha : sha))));
 const bindings = JSON.parse(
   execFileSync(
     'pwsh',
@@ -49,6 +68,7 @@ const stable = (row) => {
 };
 const result = { commit: sha, purpose: 'internal-validation', matrix: {}, smoke: {} };
 result.run = manifest.run;
+if (replacement) result.armRetry = replacement;
 result.failedJobs = failedJobs;
 result.manifestSha256 = hash(readFileSync(manifestPath));
 result.files = bindings;
@@ -260,11 +280,12 @@ for (const os of ['ubuntu-24.04', 'windows-2022']) {
 
 for (const [os, platform] of Object.entries({
   'windows-2022': 'win32-x64',
-  'macos-15': 'darwin-arm64',
+  [replacement ? 'macos-26' : 'macos-15']: 'darwin-arm64',
   'macos-15-intel': 'darwin-x64',
   'ubuntu-24.04': 'linux-x64',
 })) {
-  const folder = 'installed-' + os + '-' + sha + '/';
+  const candidate = os === 'macos-26' ? replacement.run.head_sha : sha;
+  const folder = 'installed-' + os + '-' + candidate + '/';
   const report = JSON.parse(read(folder + 'upgrade.json'));
   const raw = read(folder + 'installed-sync.jsonl');
   const events = lines(raw);
@@ -282,13 +303,13 @@ for (const [os, platform] of Object.entries({
     alternate,
     verified,
   ] = events;
-  assert.equal(report.commit, sha);
+  assert.equal(report.commit, candidate);
   assert.equal(report.platform, platform);
   assert.equal(report.upgrade, true);
   assert.equal(report.before, report.after);
   for (const k of ['previous', 'original', 'before', 'installerSha256'])
     assert.match(report[k], digest);
-  assert.equal(source.commit, sha);
+  assert.equal(source.commit, candidate);
   assert.equal(source.installerSha256, report.installerSha256);
   assert.equal(source.platform + '-' + source.arch, platform);
   assert.deepEqual(
@@ -317,9 +338,9 @@ for (const [os, platform] of Object.entries({
   assert.equal(edit.after, alternate.after);
   assert.equal(alternate.source, 'injected-resume');
   assert(verified.cycles > 0);
-  const smoke = read('smoke-' + os + '-' + sha + '/results.json');
+  const smoke = read('smoke-' + os + '-' + candidate + '/results.json');
   const ui = JSON.parse(smoke);
-  assert.equal(ui.candidateSha, sha);
+  assert.equal(ui.candidateSha, candidate);
   assert.equal(ui.appVersion, report.installedVersion);
   assert.equal(ui.platform, source.platform);
   const failures = ui.checks.filter((c) => c.passed !== true).map((c) => c.name);
