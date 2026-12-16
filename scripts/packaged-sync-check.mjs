@@ -102,6 +102,8 @@ async function start() {
           continue;
         }
         win.setSkipTaskbar(true);
+        // ready-to-show may fire after the preload has exposed the IPC bridge.
+        win.on('show', () => win.hide());
         win.hide();
         if (win.isVisible()) throw Error('test window still visible');
       }
