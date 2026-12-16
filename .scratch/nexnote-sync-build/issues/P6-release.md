@@ -154,3 +154,14 @@ Windows 11 x64，Node 22.20，Git 2.56，种子 20261215。执行 `pnpm exec vit
 - Windows x64 和 Ubuntu x64 各通过 E0–E12、10 组各 100 轮混合事件。基础矩阵耗时最长的 Windows 冲突作业 26 分 34 秒，其中真实 Git 实验 25 分 22 秒。依照 ADR-0032 通过基础矩阵才执行混合压力，Windows 最慢分组 25 分 15 秒，Ubuntu 最慢分组 5 分 45 秒。当前工作流等待两平台全部基础作业，merge 与 rebase 也在同一作业内各执行 50 次。可在保留先后次序和证据校验的前提下分开两种冲突策略并行执行。
 - Windows、Linux、macOS ARM 和 Intel 的升级、持锁强杀、重启、切库、注入 resume 与自动同步均通过。HTTP 503 后分别在 307751、301530、303941、305527 毫秒恢复。Windows、Linux 和 macOS ARM 产品检查各 271/271，Intel Mac 270/271，图谱 500 节点及 2000 条边交互 13.9 FPS，门槛 30。总计 37/38 作业成功。此项性能问题独立于同步研发范围，仍阻止公开发布。
 - 自查确认无自动同步默认关闭、旧内核回退或替换正式安装行为。开发验收含时长豁免与模拟唤醒，保留实际用户库曾出现一次无法归因的 REMOTE_OPERATION_FAILED 反馈。未合并、打标签或发布。
+
+## 正式交付
+
+2026-12-16 18:40:53（北京时间）公开发布 [v0.0.39](https://github.com/Aiden-FE/nexnote/releases/tag/v0.0.39)，标签对应 3112743a5361b3bcfdd0ad27b9e6ded3b8eb3388。v0.0.38 标签保留、未发布。未合并验证分支，未更改远端 master，未改动用户知识库及已安装的应用。
+
+- 03392db 修复 Windows 短路径及 macOS 临时目录别名导致的队列查询和索引事件问题。缩放期间在 Canvas 绘制完整图谱，结束后恢复矢量渲染。本地 pnpm test 2130 通过、7 跳过，类型及 lint 通过。
+- [候选矩阵](https://github.com/Aiden-FE/nexnote/actions/runs/49763422541) 的 ARM 作业因容量不足取消，已在[独立 ARM 作业](https://github.com/Aiden-FE/nexnote/actions/runs/49766539278)补测。应用、依赖及测试与发布标签一致。见 [CI 摘要](../evidence/P6/ci-49763422541.json) 和 [验证记录](../evidence/P6/matrix-49763422541.json)。Windows 和 Linux 各通过 E0–E12、1000 轮混合事件。四平台界面各 271/271。图谱 500 节点和 2000 条边测得 Intel Mac 38.2、Apple Silicon 59.5、Windows 62.0、Linux 59.0 FPS，没有使用例外。
+- [正式工作流](https://github.com/Aiden-FE/nexnote/actions/runs/49770559217) 18:03:18 至 18:40:58，37 分 40 秒，超出 5–20 分钟目标。首轮遇到 Electron 下载 HTTP 504、ARM 容量不足和 watcher 用例等待超时。只重跑未通过的作业后 18 项成功。18:33:12 进入审批。常规流程按需长测，本版未执行 24 小时长测。
+- 四平台用 v0.0.37 及本次正式包验证升级、持锁强杀、重启、切库、网络失败及注入联网与唤醒事件后的自动同步。默认 300 秒，候选版另测自然退避。正式 ARM 包界面 271/271，图谱 58.5 FPS。用户接受自动化验证范围后执行 release-qa 审批。[不可变报告](https://github.com/Aiden-FE/nexnote/blob/3b96b3f7f6434f5f3528cb65a52a125edf1eb3ee/docs/release/qa/v0.0.39.json) SHA-256 为 141fc3cafe94f032acc6d81d25557b856297ebc12cf3be35c785d78513bc6d09。
+- 核对 latest 稳定版、17 个资产 SHA-256、SHA256SUMS 和 3 个更新清单。发布前核验清单 SHA-512，发布后核对清单原始摘要、版本、引用与大小。Windows 安装程序 SHA-256 为 1d42bcb977bce0d200de63eec099cc508041c5fd19253064029643efb35f7f13。直接下载在本机超时，匿名 GitHub API 范围请求返回 206 和 MZ 文件头。未在本机重新下载完整安装包。
+- 未人工验证实际设备安装卸载、信任弹窗、文件关联、密钥环界面和应用内完整网络升级。Windows 未签名，macOS Ad hoc 未公证，Linux 无 GPG 签名。此前真实库一次 REMOTE_OPERATION_FAILED 原因仍不确定。
