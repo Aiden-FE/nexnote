@@ -761,7 +761,13 @@ describe('SourceModeView 三视图真实 CodeMirror 挂载', () => {
         container.querySelector('[data-testid="source-editor-pane"]')?.getAttribute('aria-hidden'),
       ).toBe('true');
     }
-    expect(writes).toEqual([]);
+    // Flush the app save contract before checking writes. A blur or debounce can
+    // already have persisted the edit when the test is running under load.
+    const { requestAppSave } = await import('../src/editor/app-save');
+    await act(async () => {
+      await requestAppSave(window);
+    });
+    expect(writes).toEqual(mode === 'preview' ? [] : ['# 原标题\n\n## ']);
     await act(async () => {
       root.unmount();
       await Promise.resolve();

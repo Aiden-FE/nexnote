@@ -96,7 +96,7 @@
   },
   {
     "file": "agent/gateway.ts",
-    "text": "'你是 NexNote 内置知识库对话助手。基于提供的上下文回答，不要编造来源。\\n' +",
+    "text": "system: '你是 NexNote 内置知识库对话助手。基于提供的上下文回答，不要编造来源。',",
     "reason": "AI system prompt / 用户消息模板：模型指令，不是 UI 文案"
   },
   {
@@ -291,7 +291,7 @@
   },
   {
     "file": "docx/docx-service.ts",
-    "text": "sourceDocx: path.basename(raw).length > 0 ? path.basename(raw) : '导入文档.docx',",
+    "text": "sourceDocx: path.basename(raw) || '导入文档.docx',",
     "reason": "数据值 / 默认文件名 / 导出内容标记：属于内容数据，不随界面语言切换"
   },
   {
@@ -300,12 +300,12 @@
     "reason": "数据值 / 默认文件名 / 导出内容标记：属于内容数据，不随界面语言切换"
   },
   {
-    "file": "git/git-service.ts",
+    "file": "git/sync-engine.ts",
     "text": "'[git] bundled Git payload 未就位（postinstall 下载失败或离线安装），当前回退 PATH 系统 Git；' +",
     "reason": "开发日志：开发者诊断输出，不上屏"
   },
   {
-    "file": "git/git-service.ts",
+    "file": "git/sync-engine.ts",
     "text": "'发布/打包前请先执行 pnpm rebuild dugite 恢复捆绑 Git',",
     "reason": "开发日志：开发者诊断输出，不上屏"
   },
@@ -316,7 +316,7 @@
   },
   {
     "file": "git/git-sync-doctor.ts",
-    "text": "`你是笔记应用的同步助手。用一两句简体中文向用户解释下面这个 Git 同步问题的影响，` +",
+    "text": "'请用简体中文解释此 Git 同步状态及安全下一步。只输出简短说明，不输出命令或索要凭据。\\n' +",
     "reason": "AI system prompt / 用户消息模板：模型指令，不是 UI 文案"
   },
   {

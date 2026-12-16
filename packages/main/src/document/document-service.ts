@@ -1,3 +1,5 @@
+import { VaultFsService } from '../fs/fs-service';
+import { fingerprint, type Change } from '../sync/write-gate';
 import { createHash } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
@@ -16,8 +18,11 @@ import { tCurrent } from '@nexnote/shared';
 export class DocumentService {
   private readonly metadata: MetadataStore;
 
-  constructor(private readonly root: string) {
-    this.metadata = new MetadataStore(root);
+  constructor(
+    private readonly root: string,
+    private readonly fs = new VaultFsService(() => root),
+  ) {
+    this.metadata = new MetadataStore(root, fs.writes);
   }
 
   resolve(documentPath: string): DocumentRef {
@@ -46,19 +51,19 @@ export class DocumentService {
     // docx/xlsx/mindmap 的写盘走专用二进制通道（binary:*），本方法是 UTF-8 文本通道，
     // 即使仓库内副本可原地覆写（DEV-074）也不在这里直写。
     if (ref.format !== 'markdown' || !DOCUMENT_CAPABILITIES[ref.format].write) {
-      throw new Error(tCurrent('document.error.FORMAT_NOT_DIRECT_WRITABLE', { format: ref.format }));
+      throw new Error(
+        tCurrent('document.error.FORMAT_NOT_DIRECT_WRITABLE', { format: ref.format }),
+      );
     }
     const absolute = this.absolute(ref.path);
-    await fsp.mkdir(path.dirname(absolute), { recursive: true });
-    const temp = `${absolute}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    try {
-      await fsp.writeFile(temp, text, 'utf8');
-      await fsp.rename(temp, absolute);
-    } finally {
-      await fsp.rm(temp, { force: true }).catch(() => undefined);
-    }
-    if (metadata) await this.metadata.write(ref.path, metadata);
-    return this.read(ref.path);
+    return this.fs.mutate(async (tx) => {
+      const plan: Change[] = [
+        { path: ref.path, bytes: Buffer.from(text), base: await fingerprint(absolute) },
+      ];
+      if (metadata) plan.push(await this.metadata.plan(ref.path, metadata));
+      await this.fs.writes.apply(tx, plan);
+      return this.read(ref.path);
+    });
   }
 
   async writeMetadata(documentPath: string, metadata: DocumentMetadata): Promise<void> {
@@ -69,8 +74,7 @@ export class DocumentService {
   async rename(fromPath: string, toPath: string): Promise<DocumentRef> {
     const from = this.resolve(fromPath);
     const to = this.resolve(toPath);
-    await fsp.rename(this.absolute(from.path), this.absolute(to.path));
-    await this.metadata.rename(from.path, to.path);
+    await this.fs.rename(from.path, to.path);
     return to;
   }
 

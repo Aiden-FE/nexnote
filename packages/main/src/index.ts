@@ -1,8 +1,11 @@
-import { app, dialog, ipcMain, safeStorage, shell } from 'electron';
+import { app, net, powerMonitor, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from './vault/app-store';
 import { VaultSession } from './vault/vault-session';
+import { VaultCoordinator } from './sync/coordinator';
+import { SyncDiagnostics } from './sync/diagnostics';
+import { createHash } from 'node:crypto';
 import { VaultFsService } from './fs/fs-service';
 import { AppWriteTracker } from './fs/app-write-tracker';
 import { VaultWatchService } from './fs/watch-service';
@@ -22,7 +25,7 @@ import { AiStore } from './ai/ai-store';
 import { AiService } from './ai/ai-service';
 import { RetrievalService } from './retrieval/retrieval-service';
 import { createSecretVault } from './ai/secret-store';
-import { GitService } from './git/git-service';
+import { SyncEngine } from './git/sync-engine';
 import { GitSyncDoctor } from './git/git-sync-doctor';
 import { ConfidenceService } from './confidence/confidence-service';
 import { PluginService } from './plugins/plugin-service';
@@ -76,9 +79,49 @@ async function bootstrap(): Promise<void> {
     devTools: !!process.env.NEXNOTE_DEVTOOLS,
   });
   let initializingRoot: string | null | undefined;
+  const diagnostics = new SyncDiagnostics(join(app.getPath('userData'), 'sync'));
   const vaultSession = new VaultSession({
     appStore,
     windows,
+    preflight: (root: string): Promise<{ preserve: boolean }> =>
+      git.preflight(root, app.hasSingleInstanceLock()),
+    resumeWrites: async (root: string): Promise<void> => {
+      await git.resumeCommit(root);
+      await git.resumeMigration(root);
+      await git.resumeTransfer(root);
+      await fs.writes.resume(root);
+      if (root !== vaultSession.getCurrent()?.root) await git.resumePush(root);
+    },
+    coordinator: new VaultCoordinator({
+      stateDir: join(app.getPath('userData'), 'sync'),
+      observe({ root, ...event }) {
+        diagnostics.record(root, event);
+      },
+    }),
+    freezeInput: () => {
+      const win = windows?.getMainWindow();
+      const enabled = win?.isEnabled();
+      if (enabled) win?.setEnabled(false);
+      return () => {
+        if (enabled && win && !win.isDestroyed()) win.setEnabled(true);
+      };
+    },
+    flushEditors: async () => {
+      const win = windows?.getMainWindow();
+      if (win) {
+        await win.webContents.executeJavaScript(`
+          (async () => {
+            const saves = [];
+            window.dispatchEvent(new CustomEvent('nexnote:save', {
+              detail: { waitUntil: save => saves.push(save) }
+            }));
+            await Promise.all(saves);
+          })()
+        `);
+      }
+      await binaryEditors.flushAll();
+      await git.flushPendingAutoCommit(tCurrent('git.service.autoSummaryBeforeExit'));
+    },
     onChanged: async (vault) => {
       const root = vault?.root ?? null;
       initializingRoot = root;
@@ -86,6 +129,16 @@ async function bootstrap(): Promise<void> {
         git.setRoot(root);
         index.setRoot(root);
         await watch.sync();
+        if (root) {
+          diagnostics.rotate(root);
+          const settings = await readVaultSettings(root);
+          git.setDebounceMs(settings.git.autoCommitIntervalMs);
+          git.configureAutoSync(settings.git.autoSyncIntervalSec, settings.git.syncStrategy, true);
+          // Queue behind initialization without waiting on our own lease.
+          void git
+            .recheckBlocked()
+            .catch(() => diagnostics.record(root, { stage: 'verify-recovery', code: 'BLOCKED' }));
+        }
       } finally {
         initializingRoot = undefined;
       }
@@ -116,9 +169,11 @@ async function bootstrap(): Promise<void> {
         ? value.format
         : undefined;
     },
-    isRecentAppWrite: (absPath) => appWrites.isRecent(absPath),
+    isRecentAppWrite: (absPath) => appWrites.matches(absPath),
     emit: (event) => {
       windows?.sendToMainWindow('fs:changed', event);
+      if (!event.origin && (event.kind === 'add' || event.kind === 'change'))
+        git.scheduler.trigger('external');
       const root = vaultSession.getCurrent()?.root ?? null;
       if (event.kind === 'add' || event.kind === 'change' || event.kind === 'unlink') {
         index.scheduleUpdate(event.path, root);
@@ -129,24 +184,44 @@ async function bootstrap(): Promise<void> {
     },
     onError: (e) => log('watch error:', e),
   });
-  const fs = new VaultFsService(() => vaultSession.getCurrent()?.root ?? null, appWrites);
-  const git = new GitService({
+  const git = new SyncEngine({
+    diagnostics,
+    onSchedule: (root, state) => {
+      diagnostics.record(root, { ...state, stage: 'schedule' });
+    },
+    coordinator: vaultSession.coordinator,
     useSystemGit: appStore.getUseSystemGit(),
     allowSystemGitFallback: !app.isPackaged,
     defaultDebounceMs: appStore.getAutoCommitDebounceMs(),
   });
+  const wake = (reason: 'resume' | 'online') => {
+    if (git.scheduler.state.phase === 'blocked') void git.recheckBlocked().catch(() => undefined);
+    else git.scheduler.trigger(reason);
+  };
+  powerMonitor.on('resume', () => wake('resume'));
+  let online = net.isOnline();
+  const networkTimer = setInterval(() => {
+    const next = net.isOnline();
+    if (next && !online) wake('online');
+    online = next;
+  }, 5000);
+  networkTimer.unref();
+  app.once('will-quit', () => clearInterval(networkTimer));
+  const fs = new VaultFsService(
+    () => vaultSession.getCurrent()?.root ?? null,
+    appWrites,
+    git,
+    vaultSession.coordinator,
+    () => vaultSession.generation,
+  );
   const confidence = new ConfidenceService(
     index,
     git,
     (paths) => windows?.sendToMainWindow('index:confidenceChanged', { paths }),
     (error) => log('confidence error:', error),
-    (absPath) => appWrites.record(absPath),
+    (absPath, expected, id) => appWrites.record(absPath, expected, id),
   );
   confidenceService = confidence;
-  git.onCommitted((root, files) => {
-    if (root === (vaultSession.getCurrent()?.root ?? null)) void confidence.refresh(files);
-  });
-
   // AI credentials live in the native OS credential manager; safeStorage is migration-only.
   const secrets = await createSecretVault();
   const aiStore = new AiStore(join(app.getPath('userData'), 'nexnote-ai.json'), secrets, {
@@ -210,15 +285,17 @@ async function bootstrap(): Promise<void> {
       document: {
         read: (path) => fs.readTextFile(path),
         write: (path, content) => fs.writeTextFile(path, content, true),
-        writeTransaction: async (writes) => {
-          for (const write of writes) await fs.writeTextFile(write.path, write.content, true);
-        },
-      },
-      // 让 Agent 在审批后调 doctor.prepare/execute 真正执行 git 修复。
-      doctor: {
-        diagnose: () => gitDoctor.diagnose(),
-        prepare: (action) => gitDoctor.prepare(action),
-        execute: (ticket) => gitDoctor.execute(ticket),
+        capture: () => fs.capture(),
+        writeTransaction: (writes, session) =>
+          fs.mutate(async (tx) => {
+            const plan = writes.map((w) => ({
+              path: w.path,
+              base: createHash('sha256').update(w.baseText).digest('hex'),
+              bytes: Buffer.from(w.content),
+            }));
+            await fs.writes.apply(tx, plan);
+            git.scheduleAutoCommit(tCurrent('git.service.autoSummarySavePage'));
+          }, session),
       },
     }),
   );
@@ -311,6 +388,7 @@ async function bootstrap(): Promise<void> {
     agent,
     git,
     gitDoctor,
+    diagnostics,
     binaryEditors,
     dialogs: {
       async pickDirectory() {
@@ -414,44 +492,53 @@ async function bootstrap(): Promise<void> {
   windows.buildApplicationMenu();
   // DEV-074：二进制编辑器宿主挂到主窗口（WebContentsView 子视图满铺内容区）。
   binaryEditors.attach(mainWindow);
-  // 关闭主窗口前等待全部二进制编辑器的 pending 写入完成（ADR-0015 Decision 6），
-  // 并把 Git 侧「待提交的自动写入」一并落地——只 flush 编辑器会在关窗瞬间留下
-  // 「磁盘已写、Git 未提交」的脏工作区，下次打开同步就会被 WORKTREE_DIRTY 拦住。
-  mainWindow.on('close', (event) => {
-    if (binaryEditors.size === 0 && !git.hasPendingAutoCommit()) return;
-    event.preventDefault();
-    // 自动提交失败不阻止退出（内容已在磁盘上，工作区 dirty 会走 doctor 引导），
-    // 二进制编辑器写盘失败才拦住关窗，避免丢未保存的编辑。
-    const flushCommit = git
-      .flushPendingAutoCommit(tCurrent('git.service.autoSummaryBeforeExit'))
-      .catch((error: unknown) => {
-        log('pending auto commit flush failed', error);
-      });
-    void Promise.all([binaryEditors.flushAll(), flushCommit])
-      .then(() => {
-        binaryEditors.destroyAll();
-        mainWindow.destroy();
-      })
-      .catch((error: unknown) => {
-        log('binary editor flush failed; keeping the window open', error);
-        void dialog.showMessageBox(mainWindow, {
-          type: 'error',
-          title: tCurrent('app.dialog.binaryFlush.title'),
-          message: tCurrent('app.dialog.binaryFlush.message'),
-          detail: error instanceof Error ? error.message : String(error),
-          buttons: [tCurrent('app.dialog.binaryFlush.button')],
-        });
-      });
+  // Cancelling close also cancels Electron's pending app.quit(). A regular
+  // macOS window close keeps the app alive. Resume an explicit Quit only
+  // after the last save and the release of the vault lease.
+  let quitRequested = false;
+  app.on('before-quit', () => {
+    quitRequested = true;
   });
-
+  function protectClose(win: Electron.BrowserWindow) {
+    let closing = false;
+    win.on('close', (event) => {
+      event.preventDefault();
+      if (closing) return;
+      closing = true;
+      void vaultSession
+        .prepareExit(async () => {
+          binaryEditors.destroyAll();
+          win.destroy();
+        })
+        .then(() => {
+          if (process.platform === 'darwin' && quitRequested) app.quit();
+        })
+        .catch((error: unknown) => {
+          closing = false;
+          quitRequested = false;
+          log('Save failed; keeping the window open', error);
+          if (!win.isDestroyed())
+            void dialog.showMessageBox(win, {
+              type: 'error',
+              title: tCurrent('app.dialog.binaryFlush.title'),
+              message: tCurrent('app.dialog.binaryFlush.message'),
+              detail: error instanceof Error ? error.message : String(error),
+              buttons: [tCurrent('app.dialog.binaryFlush.button')],
+            });
+        });
+    });
+  }
+  protectClose(mainWindow);
   app.on('activate', () => {
     if (!windows?.getMainWindow()) {
       const win = windows?.createMainWindow();
-      if (win) binaryEditors.attach(win);
+      if (win) {
+        binaryEditors.attach(win);
+        protectClose(win);
+      }
     }
   });
 }
-
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { BinaryService } from '../src/binary/binary-service';
 import { MetadataStore } from '../src/document/metadata-store';
-import type { VaultFsService } from '../src/fs/fs-service';
+import { VaultFsService } from '../src/fs/fs-service';
 
 const roots: string[] = [];
 afterEach(async () =>
@@ -26,12 +26,7 @@ async function vaultWithXmind(rootTopic: Record<string, unknown>): Promise<{
   zip.file('content.json', JSON.stringify([{ id: 'sheet1', rootTopic }]));
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   await writeFile(path.join(root, relPath), bytes);
-  const service = new BinaryService(
-    {
-      resolve: async (value: string) => ({ abs: path.join(root, value) }),
-    } as unknown as VaultFsService,
-    () => root,
-  );
+  const service = new BinaryService(new VaultFsService(() => root), () => root);
   const sha256 = (await service.read('mindmap', relPath)).sha256;
   return { root, service, relPath, sha256 };
 }

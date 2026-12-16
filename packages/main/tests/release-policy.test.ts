@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import packageJson from '../../../package.json';
 import { describe, expect, it, vi } from 'vitest';
-import { create, parseImmutableEvidenceUrl, validate } from '../../../scripts/release-evidence.mjs';
+import { create, parseImmutableEvidenceUrl } from '../../../scripts/release-evidence.mjs';
 
 const root = resolve(import.meta.dirname, '../../..');
 const run = (script: string, args: string[], env = {}) =>
@@ -64,7 +64,7 @@ describe('release policy executable gates', () => {
       expect(() => parseImmutableEvidenceUrl(url)).toThrow();
   });
 
-  it('fetches only bounded immutable evidence and binds digest/run attestation', async () => {
+  it('rejects top-level attestations without sync scenario and package evidence', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'release-evidence-'));
     const file = join(dir, 'evidence.json');
     const previous = globalThis.fetch;
@@ -95,15 +95,11 @@ describe('release policy executable gates', () => {
             headers: { 'content-length': String(Buffer.byteLength(body)) },
           }),
       );
-      await create(file);
+      await expect(create(file)).rejects.toThrow(/sync/i);
       expect(globalThis.fetch).toHaveBeenCalledWith(
         expect.any(URL),
         expect.objectContaining({ redirect: 'error' }),
       );
-      validate(JSON.parse(readFileSync(file, 'utf8')));
-      expect(() =>
-        validate({ ...JSON.parse(readFileSync(file, 'utf8')), runId: 'other' }),
-      ).toThrow();
     } finally {
       globalThis.fetch = previous;
       rmSync(dir, { recursive: true, force: true });

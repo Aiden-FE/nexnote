@@ -1,7 +1,8 @@
 import type { VaultInfo } from '@nexnote/shared';
-import { ensureVault, validateVaultRoot } from './vault-manager';
+import { ensureVault, validateVaultRoot, vaultInfoFor } from './vault-manager';
 import type { AppStore } from './app-store';
 import type { WindowManager } from '../window';
+import { VaultCoordinator, type Transaction } from '../sync/coordinator';
 
 /**
  * 当前窗口绑定的 vault 会话（一个窗口 = 一个 vault；多窗口在 DEV-019 后扩展为按窗口隔离）。
@@ -9,15 +10,53 @@ import type { WindowManager } from '../window';
  */
 export class VaultSession {
   private currentVault: VaultInfo | null = null;
+  private transitions: Promise<void> = Promise.resolve();
+  private revision = 0;
+  readonly coordinator: VaultCoordinator;
 
   constructor(
     private readonly deps: {
       appStore: AppStore;
       windows: WindowManager;
+      coordinator?: VaultCoordinator;
+      preflight?: (root: string) => Promise<{ preserve: boolean }>;
+      resumeWrites?: (root: string) => Promise<void>;
+      flushEditors?: () => Promise<void>;
+      freezeInput?: () => () => void;
       /** vault 变化回调（DEV-003 文件监视等外部联动；open 时先完成初始化再提交 session） */
       onChanged?: (vault: VaultInfo | null) => void | Promise<void>;
     },
-  ) {}
+  ) {
+    this.coordinator = deps.coordinator ?? new VaultCoordinator();
+  }
+
+  get generation() {
+    return this.revision;
+  }
+
+  private transition<T>(change: (tx?: Transaction) => Promise<T>): Promise<T> {
+    const next = this.transitions.then(async () => {
+      const previous = this.currentVault;
+      if (!previous) return change();
+      const resume = this.deps.freezeInput?.();
+      try {
+        await this.deps.resumeWrites?.(previous.root);
+        await this.deps.flushEditors?.();
+        return await this.coordinator.drain(previous.root, change);
+      } finally {
+        resume?.();
+      }
+    });
+    this.transitions = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  prepareExit(finish: () => Promise<void> = async () => {}) {
+    return this.transition(finish);
+  }
 
   getCurrent(): VaultInfo | null {
     return this.currentVault;
@@ -25,12 +64,31 @@ export class VaultSession {
 
   async open(
     root: string,
-    beforeCommit?: (candidate: VaultInfo) => Promise<void>,
+    beforeCommit?: (candidate: VaultInfo, tx: Transaction) => Promise<void>,
   ): Promise<VaultInfo> {
-    const info = await ensureVault(root);
+    return this.transition(async (drain) => {
+      const safe = await validateVaultRoot(root);
+      await this.deps.preflight?.(safe);
+      if (safe !== this.currentVault?.root) await this.deps.resumeWrites?.(safe);
+      const bind = (tx: Transaction) => this.bind(safe, tx, beforeCommit);
+      return safe === this.currentVault?.root
+        ? bind(drain!)
+        : this.coordinator.run(safe, 'initialize', bind);
+    });
+  }
+
+  private async bind(
+    root: string,
+    tx: Transaction,
+    beforeCommit?: (candidate: VaultInfo, tx: Transaction) => Promise<void>,
+  ): Promise<VaultInfo> {
+    const state = await this.deps.preflight?.(root);
+    tx.assertHeld();
+    const info = state?.preserve ? vaultInfoFor(root) : await ensureVault(root);
     // Guard/preflight belongs to the same transaction as index/watch binding. Until it
     // resolves, getCurrent/lastVault/broadcast must continue exposing the old session.
-    await beforeCommit?.(info);
+    if (!state?.preserve) await beforeCommit?.(info, tx);
+    tx.assertHeld();
     // 原子性：guard/index/watch/git 等初始化全部成功后才提交 currentVault/持久化/广播。
     const previous = this.currentVault;
     try {
@@ -45,21 +103,26 @@ export class VaultSession {
       throw e;
     }
     this.currentVault = info;
+    this.revision++;
     this.deps.appStore.setLastVault(info.root);
     this.deps.appStore.touchRecent(info.root);
     this.emitChanged();
     return info;
   }
 
-  close(): void {
-    this.currentVault = null;
-    this.deps.appStore.setLastVault(null);
-    this.broadcast();
+  close(): Promise<void> {
+    return this.transition(async () => {
+      await this.deps.onChanged?.(null);
+      this.currentVault = null;
+      this.revision++;
+      this.deps.appStore.setLastVault(null);
+      this.emitChanged();
+    });
   }
 
   /** 启动时恢复上次 vault；目录已不存在则静默跳过并清除记录。 */
   async restoreLast(
-    beforeCommit?: (candidate: VaultInfo) => Promise<void>,
+    beforeCommit?: (candidate: VaultInfo, tx: Transaction) => Promise<void>,
   ): Promise<VaultInfo | null> {
     const last = this.deps.appStore.get().lastVaultPath;
     if (!last) return null;
@@ -75,12 +138,5 @@ export class VaultSession {
 
   private emitChanged(): void {
     this.deps.windows.sendToMainWindow('vault:changed', { vault: this.currentVault });
-  }
-
-  private broadcast(): void {
-    this.emitChanged();
-    void Promise.resolve(this.deps.onChanged?.(this.currentVault)).catch((error) => {
-      console.error('[vault] close cleanup failed:', error);
-    });
   }
 }

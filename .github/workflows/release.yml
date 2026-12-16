@@ -90,13 +90,15 @@ jobs:
           fi
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]] || exit 1
           test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG" || { echo '::error::release ref must be the exact tag, never a branch'; exit 1; }
+          tag_channel=stable
+          if [[ "$RELEASE_TAG" == *-beta.* ]]; then tag_channel=beta; elif [[ "$RELEASE_TAG" == *-alpha.* ]]; then tag_channel=alpha; elif [[ "$RELEASE_TAG" == *-* ]]; then exit 1; fi
+          test "$RELEASE_CHANNEL" = "$tag_channel" || { echo '::error::tag channel mismatch'; exit 1; }
           git fetch --force --tags origin
           git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}" >/dev/null 2>&1 || { echo '::error::release-tag must be an existing immutable tag'; exit 1; }
           commit=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
           test "$commit" = "$GITHUB_SHA" || { echo '::error::release tag moved since dispatch'; exit 1; }
           git checkout --detach "$commit"
           node scripts/check-version.mjs --require-tag "$RELEASE_TAG"
-          test -n "$EVIDENCE_URL" && test -n "$EVIDENCE_SHA256" || { echo '::error::immutable QA evidence variables are required for automatic tag releases'; exit 1; }
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
@@ -105,13 +107,40 @@ jobs:
           echo "evidence_sha256=$EVIDENCE_SHA256" >> "$GITHUB_OUTPUT"
           echo "evidence_attested=$EVIDENCE_ATTESTED" >> "$GITHUB_OUTPUT"
 
+  verify:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15, macos-15-intel]
+        shard: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        with: { version: 10 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version: 22.20.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - shell: bash
+        run: |
+          git config --global user.name "NexNote CI"
+          git config --global user.email "ci@nexnote.invalid"
+          git config --global core.autocrlf false
+          node scripts/prepare-native-bindings.mjs --node
+          env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm exec vitest run --shard=${{ matrix.shard }}/4 --maxWorkers=2 --testTimeout=60000
+      - if: matrix.shard == 1
+        run: pnpm lint && pnpm typecheck
+
   build:
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             target: --mac --arm64
             artifact: macos-arm64
           - os: macos-15-intel
@@ -155,9 +184,13 @@ jobs:
         run: |
           node scripts/check-version.mjs --require-tag "${{ needs.prepare.outputs.tag }}"
           pnpm verify:release-config
-      - name: Run lint, typecheck, tests, and build with a non-interactive Git environment
+      - name: Build while platform checks run independently
         shell: bash
-        run: env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm lint && env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm typecheck && env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm exec vitest run --maxWorkers=1 --testTimeout=60000 && env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm build
+        run: env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm build
+      - name: Audit desktop sync entrypoints and exercise release rejection cases
+        run: |
+          node scripts/audit-sync-engine.mjs
+          node --test scripts/sync-release-gate.test.mjs
 
       - name: Stage Electron native bindings for packaging
         shell: bash
@@ -251,6 +284,21 @@ jobs:
             gpg --verify "$artifact.asc" "$artifact"
           done
 
+      - name: Run upgrade and sync against this exact installer
+        shell: pwsh
+        run: |
+          npm install --prefix node_modules/.cache/nexnote-packaged-qa playwright-core@1.56.1 --ignore-scripts --no-fund --no-audit --no-save
+          if ($LASTEXITCODE) { throw 'Playwright install failed' }
+          if ($IsLinux) { xvfb-run -a node scripts/ci-install-sync.mjs }
+          else { node scripts/ci-install-sync.mjs }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: installed-${{ matrix.artifact }}
+          path: |
+            ${{ runner.temp }}/upgrade.json
+            ${{ runner.temp }}/installed-sync.jsonl
+          if-no-files-found: error
+
       # electron-builder leaves unpacked app staging (mac-arm64/, win-unpacked/, ...) and
       # builder debug files in the output dir. Uploading them would publish whole app trees
       # and trip the preflight duplicate-basename guard (Info.plist, Electron Framework, ...).
@@ -270,7 +318,7 @@ jobs:
 
   smoke:
     needs: [prepare, build]
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -316,7 +364,7 @@ jobs:
 
   # All machine-checkable artifact/evidence gates complete BEFORE protected approval.
   preflight:
-    needs: [prepare, build, smoke]
+    needs: [prepare, build, smoke, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -361,21 +409,10 @@ jobs:
           # Bind the exact preflighted bytes; publish verifies this again immediately before upload.
           (cd release && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           test -s release/SHA256SUMS
-      - name: Fetch, verify, and bind immutable QA evidence
-        env:
-          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
-          QA_EVIDENCE_URL: ${{ needs.prepare.outputs.evidence_url }}
-          QA_EVIDENCE_SHA256: ${{ needs.prepare.outputs.evidence_sha256 }}
-          QA_ALL_REQUIRED_CHECKS_PASSED: ${{ needs.prepare.outputs.evidence_attested }}
-        run: |
-          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs create release-qa-evidence.json
-          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs validate release-qa-evidence.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: release-qa-evidence-${{ github.run_id }}
-          path: release-qa-evidence.json
+          name: release-hashes-${{ github.run_id }}
+          path: release/SHA256SUMS
           if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -383,8 +420,9 @@ jobs:
           path: release/**/*
           if-no-files-found: error
 
-  # Protected Environment approval by required reviewers occurs only after signed build,
-  # smoke, metadata preflight, and completed QA checklist evidence validation succeeded.
+  # Review the exact preflight artifact before approval. Bind the completed QA checklist evidence
+  # through release-qa Environment variables when the candidate has finished its 24h run.
+  # Configure required reviewers on release-qa.
   publish:
     needs: [prepare, preflight]
     runs-on: ubuntu-latest
@@ -403,6 +441,22 @@ jobs:
         with:
           name: release-preflight-${{ github.run_id }}
           path: release
+      - name: Fetch, verify, and bind immutable QA evidence
+        env:
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+          QA_EVIDENCE_URL: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.evidence_url || vars.SYNC_QA_EVIDENCE_URL || needs.prepare.outputs.evidence_url }}
+          QA_EVIDENCE_SHA256: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.evidence_sha256 || vars.SYNC_QA_EVIDENCE_SHA256 || needs.prepare.outputs.evidence_sha256 }}
+          QA_ALL_REQUIRED_CHECKS_PASSED: ${{ needs.prepare.outputs.evidence_attested }}
+        run: |
+          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs create release-qa-evidence.json
+          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs validate release-qa-evidence.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-qa-evidence-${{ github.run_id }}
+          path: release-qa-evidence.json
+          if-no-files-found: error
       - name: Acquire durable publication lease
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -450,6 +504,10 @@ jobs:
           exit 1
       - name: Revalidate lease ownership, remote tag, commit, and artifact digests
         env:
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+          QA_EVIDENCE_URL: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.evidence_url || vars.SYNC_QA_EVIDENCE_URL || needs.prepare.outputs.evidence_url }}
+          QA_EVIDENCE_SHA256: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.evidence_sha256 || vars.SYNC_QA_EVIDENCE_SHA256 || needs.prepare.outputs.evidence_sha256 }}
+          QA_ALL_REQUIRED_CHECKS_PASSED: ${{ needs.prepare.outputs.evidence_attested }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
         run: |
@@ -460,12 +518,14 @@ jobs:
           test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT" || { echo '::error::remote release tag no longer resolves to approved commit'; exit 1; }
           test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT" || { echo '::error::publisher checkout differs from approved commit'; exit 1; }
           (cd release && sha256sum --check SHA256SUMS)
+          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs validate release-qa-evidence.json
       # Same immutable tag resolves to the same GitHub Release, making explicit retries idempotent.
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           files: release/**/*
+          prerelease: ${{ needs.prepare.outputs.channel != 'stable' }}
           generate_release_notes: true
       - name: Verify published Release asset set
         env:

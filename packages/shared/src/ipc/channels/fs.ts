@@ -84,7 +84,13 @@ export type FsChannel = (typeof FS_CHANNELS)[number];
 export interface FsChannelMap {
   'fs:readTextFile': { request: { path: string }; response: Result<string> };
   'fs:writeTextFile': {
-    request: { path: string; content: string; createParentDirs?: boolean };
+    request: {
+      path: string;
+      content: string;
+      createParentDirs?: boolean;
+      expectedSha256?: string;
+      renameFrom?: string;
+    };
     response: Result<FileInfo>;
   };
   /**

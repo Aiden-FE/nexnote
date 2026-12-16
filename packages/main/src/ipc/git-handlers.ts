@@ -7,7 +7,7 @@ import type {
   GitStatus,
 } from '@nexnote/shared';
 import type { IpcRegistrar } from './registrar';
-import { GitServiceError } from '../git/git-service';
+import { GitServiceError } from '../git/sync-engine';
 import { GitSyncDoctorError } from '../git/git-sync-doctor';
 import { readVaultSettings, saveVaultSettings } from '../vault/vault-manager';
 
@@ -24,6 +24,29 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     return ok(await services.git.status());
   });
 
+  registrar.register('git:editorIncident', async ({ path, kind, verified }, services) => {
+    if (!['external-edit', 'binary-editor'].includes(kind)) throw Error('INVALID_INCIDENT');
+    await services.git.editorIncident(path, kind, verified);
+    return ok(undefined);
+  });
+  registrar.register('git:doctor:timeline', async ({ before }, services) => {
+    const root = services.vaultSession.getCurrent()?.root;
+    if (!root || !services.diagnostics) throw Error('DIAGNOSTICS_UNAVAILABLE');
+    return ok(services.diagnostics.timeline(root, before));
+  });
+  registrar.register('git:doctor:diagnostics', async (_, services) => {
+    const root = services.vaultSession.getCurrent()?.root;
+    if (!root || !services.diagnostics) throw Error('DIAGNOSTICS_UNAVAILABLE');
+    return ok(services.diagnostics.preview(root));
+  });
+  registrar.register('git:doctor:previewExplanation', async (_, services) => {
+    requireDoctor(services);
+    return ok(await services.gitDoctor.previewExplanation());
+  });
+  registrar.register('git:doctor:confirmExplanation', async ({ ticket }, services) => {
+    requireDoctor(services);
+    return ok(await services.gitDoctor.confirmExplanation(ticket));
+  });
   registrar.register('git:doctor:diagnose', async (_payload, services) => {
     requireDoctor(services);
     return ok(await services.gitDoctor!.diagnose());
@@ -36,9 +59,14 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     requireDoctor(services);
     return ok(await services.gitDoctor!.execute(ticket));
   });
-  registrar.register('git:doctor:dismiss', async (_payload, services) => {
+  registrar.register('git:doctor:dismiss', async (payload, services) => {
     requireDoctor(services);
     services.gitDoctor!.dismiss();
+    const root = services.vaultSession.getCurrent()?.root;
+    if (root && services.diagnostics)
+      for (const incident of services.diagnostics.open(root))
+        if (payload?.ids?.includes(incident.incidentId))
+          services.diagnostics.dismiss(root, incident.incidentId);
     return ok(undefined);
   });
 
@@ -100,31 +128,21 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     async (_payload, services): Promise<Result<GitOperationResult>> => {
       const vault = services.vaultSession.getCurrent();
       if (!vault) throw new GitServiceError(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
+      const generation = services.vaultSession.generation;
       const vaultSettings = await readVaultSettings(vault.root);
+      if (
+        services.vaultSession.getCurrent()?.root !== vault.root ||
+        generation !== services.vaultSession.generation
+      )
+        throw new GitServiceError('STALE_VAULT', 'STALE_VAULT');
       const strategy = vaultSettings.git.syncStrategy === 'merge' ? 'merge' : 'rebase';
       const result = await services.git.sync({
         strategy,
         onProgress: (event) => services.windows.sendToMainWindow('git:syncProgress', event),
       });
-      // 把自动同步应用到当前 vault 的配置（每次 sync 时刷新——简化 vault 切换时重启计时器的复杂度）。
-      services.git.configureAutoSync(vaultSettings.git.autoSyncIntervalSec, strategy);
       return ok(result);
     },
   );
-
-  registrar.register('git:configureAutoSync', async (_payload, services): Promise<Result<void>> => {
-    const vault = services.vaultSession.getCurrent();
-    if (!vault) {
-      services.git.stopAutoSync();
-      return ok(undefined);
-    }
-    const vaultSettings = await readVaultSettings(vault.root);
-    services.git.configureAutoSync(
-      vaultSettings.git.autoSyncIntervalSec,
-      vaultSettings.git.syncStrategy === 'merge' ? 'merge' : 'rebase',
-    );
-    return ok(undefined);
-  });
 
   registrar.register(
     'git:previewRestore',
@@ -163,10 +181,14 @@ export function registerGitHandlers(registrar: IpcRegistrar): void {
     if (!root) {
       throw new GitServiceError(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
     }
-    // legacy channel 仍可用，但写入 vault config 这一唯一权威，再回灌 GitService。
-    const updated = await saveVaultSettings(root, {
-      git: { autoCommitIntervalMs: milliseconds },
-    });
+    // legacy channel 仍可用，但写入 vault config 这一唯一权威，再回灌 SyncEngine。
+    const updated = await saveVaultSettings(
+      root,
+      {
+        git: { autoCommitIntervalMs: milliseconds },
+      },
+      services.fs,
+    );
     const accepted = services.git.setDebounceMs(updated.git.autoCommitIntervalMs);
     services.windows.sendToMainWindow('settings:changed', {
       global: services.settings.get(),

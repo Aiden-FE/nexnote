@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto';
+import { visibleRead } from '../sync/file-visibility';
+import { WriteGate, fingerprint, digest, type Change } from '../sync/write-gate';
+import { VaultCoordinator } from '../sync/coordinator';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import type { DocumentMetadata } from './document-domain';
@@ -6,7 +8,10 @@ import { metadataPathFor } from './document-domain';
 import { tCurrent } from '@nexnote/shared';
 
 export class MetadataStore {
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly gate = new WriteGate(new VaultCoordinator()),
+  ) {}
 
   private pathFor(documentPath: string): string {
     return metadataPathFor(this.root, documentPath);
@@ -20,7 +25,8 @@ export class MetadataStore {
     let names: string[];
     try {
       names = await fsp.readdir(dir);
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       return [];
     }
     const result: Array<{ documentPath: string; file: string }> = [];
@@ -35,7 +41,8 @@ export class MetadataStore {
 
   async read(documentPath: string): Promise<DocumentMetadata | null> {
     try {
-      const raw = await fsp.readFile(this.pathFor(documentPath), 'utf8');
+      const file = this.pathFor(documentPath);
+      const raw = await visibleRead(file, () => fsp.readFile(file, 'utf8'));
       const value: unknown = JSON.parse(raw);
       if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
       return value as DocumentMetadata;
@@ -45,49 +52,71 @@ export class MetadataStore {
     }
   }
 
-  async write(documentPath: string, metadata: DocumentMetadata): Promise<void> {
+  private relative(file: string) {
+    return path.relative(this.root, file).split(path.sep).join('/');
+  }
+
+  async plan(documentPath: string, metadata: DocumentMetadata): Promise<Change> {
     const target = this.pathFor(documentPath);
-    await fsp.mkdir(path.dirname(target), { recursive: true });
-    const temp = `${target}.tmp-${process.pid}-${createHash('sha256')
-      .update(`${Date.now()}-${Math.random()}`)
-      .digest('hex')
-      .slice(0, 16)}`;
-    try {
-      await fsp.writeFile(temp, `${JSON.stringify(metadata, null, 2)}\n`, 'utf8');
-      await fsp.rename(temp, target);
-    } finally {
-      await fsp.rm(temp, { force: true }).catch(() => undefined);
-    }
+    return {
+      path: this.relative(target),
+      base: await fingerprint(target),
+      bytes: Buffer.from(JSON.stringify(metadata, null, 2) + '\n'),
+    };
   }
 
-  async remove(documentPath: string): Promise<void> {
-    await fsp.rm(this.pathFor(documentPath), { force: true });
+  async write(documentPath: string, metadata: DocumentMetadata) {
+    await this.gate.write(this.root, [await this.plan(documentPath, metadata)]);
   }
 
-  /** 目录重命名/移动：把 fromDir 下所有文档 sidecar 级联迁移到 toDir。 */
-  async renameUnder(fromDir: string, toDir: string): Promise<void> {
-    for (const entry of await this.entriesUnder(fromDir)) {
-      const next = `${toDir}${entry.documentPath.slice(fromDir.length)}`;
-      await fsp.mkdir(path.dirname(this.pathFor(next)), { recursive: true });
-      await fsp.rename(entry.file, this.pathFor(next)).catch(() => undefined);
-    }
+  async remove(documentPath: string) {
+    await this.move([{ file: this.pathFor(documentPath) }]);
   }
 
-  /** 目录删除：清理 dir 下所有文档 sidecar。 */
-  async removeUnder(dir: string): Promise<void> {
-    for (const entry of await this.entriesUnder(dir)) {
-      await fsp.rm(entry.file, { force: true }).catch(() => undefined);
-    }
+  async renameUnder(fromDir: string, toDir: string) {
+    const moves = (await this.entriesUnder(fromDir)).map((entry) => ({
+      file: entry.file,
+      to: this.pathFor(toDir + entry.documentPath.slice(fromDir.length)),
+    }));
+    await this.move(moves);
   }
 
-  async rename(fromPath: string, toPath: string): Promise<void> {
-    const from = this.pathFor(fromPath);
-    const to = this.pathFor(toPath);
-    try {
-      await fsp.mkdir(path.dirname(to), { recursive: true });
-      await fsp.rename(from, to);
-    } catch (error) {
-      if ((error as { code?: string }).code !== 'ENOENT') throw error;
+  async removeUnder(dir: string) {
+    await this.move(await this.entriesUnder(dir));
+  }
+
+  async rename(fromPath: string, toPath: string) {
+    await this.move([{ file: this.pathFor(fromPath), to: this.pathFor(toPath) }]);
+  }
+
+  async planMove(from: string, to: string | undefined, isDir: boolean) {
+    const files = isDir
+      ? await this.entriesUnder(from)
+      : [{ file: this.pathFor(from), documentPath: from }];
+    return this.planFiles(
+      files.map((e) => ({
+        file: e.file,
+        to: to ? this.pathFor(to + e.documentPath.slice(from.length)) : undefined,
+      })),
+    );
+  }
+
+  private async move(files: Array<{ file: string; to?: string }>) {
+    const changes = await this.planFiles(files);
+    if (changes.length) await this.gate.write(this.root, changes);
+  }
+
+  private async planFiles(files: Array<{ file: string; to?: string }>) {
+    const changes: Change[] = [];
+    for (const { file, to } of files) {
+      const bytes = await fsp.readFile(file).catch((e: NodeJS.ErrnoException) => {
+        if (e.code === 'ENOENT') return null;
+        throw e;
+      });
+      if (!bytes || file === to) continue;
+      changes.push({ path: this.relative(file), base: digest(bytes), bytes: null });
+      if (to) changes.push({ path: this.relative(to), base: null, bytes });
     }
+    return changes;
   }
 }

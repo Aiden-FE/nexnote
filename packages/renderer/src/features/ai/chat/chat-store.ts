@@ -16,11 +16,11 @@ export interface AskPayload {
   docPath: string | null;
 }
 
-/** Agent 工具请求用户审批的待处理载荷（git_doctor_repair / edit_current_selection 等）。 */
+/** Agent 工具请求用户审批的待处理载荷（edit_current_selection 等）。 */
 export interface PendingApproval {
   approvalId: string;
   tool: string;
-  /** 可读操作说明；git doctor 审批时明确展示医生推荐动作。 */
+  /** 可读操作说明。 */
   summary?: string;
   /** 过期时间戳（ms）。 */
   expiresAt: number;

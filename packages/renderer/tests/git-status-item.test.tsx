@@ -36,6 +36,8 @@ interface CallLog {
 function installBridge(options: {
   gitStatus?: GitStatus;
   gitDiagnose?: unknown; // 返回 GitDoctorDiagnosis | null | throw
+  diagnostics?: string;
+  recoveryDir?: string;
   repairError?: { code: string; message: string };
   throwDiagnose?: boolean;
 }) {
@@ -52,9 +54,9 @@ function installBridge(options: {
       }
       return { ok: true, data: options.gitDiagnose ?? null };
     }
-    if (channel === 'git:configureAutoSync') {
-      return { ok: true, data: undefined };
-    }
+    if (channel === 'git:doctor:diagnostics') return { ok: true, data: options.diagnostics };
+    if (channel === 'git:doctor:previewExplanation')
+      return { ok: true, data: { ticket: 'ask', content: 'preview only' } };
     if (channel === 'git:getTimeline') return { ok: true, data: [] };
     if (channel === 'git:listRemotes') return { ok: true, data: [] };
     if (channel === 'git:doctor:repairPrepare') {
@@ -68,7 +70,13 @@ function installBridge(options: {
           code: options.repairError.code,
         };
       }
-      return { ok: true, data: { message: 'repaired' } };
+      return {
+        ok: true,
+        data: {
+          message: 'repaired',
+          preserve: options.recoveryDir ? { recoveryDir: options.recoveryDir } : undefined,
+        },
+      };
     }
     return { ok: true, data: null };
   });
@@ -156,6 +164,30 @@ describe('DEV-076 GitStatusItem 真实组件行为', () => {
     await flushAsync();
   });
 
+  it('阻塞详情展示上次成功、三类事件和重试状态，关闭后仍可手动打开', async () => {
+    const runtime = {
+      phase: 'blocked',
+      code: 'DIVERGED',
+      retries: 2,
+      lastSuccessAt: Date.now(),
+      incidents: [
+        { kind: 'external-edit', code: 'WRITE_DRIFT', phase: 'awaiting-action' },
+        { kind: 'binary-editor', code: 'BINARY_CONFLICT', phase: 'awaiting-action' },
+        { kind: 'git-integration', code: 'DIVERGED', phase: 'blocked' },
+      ],
+    };
+    const bridge = installBridge({ gitStatus: { ...baseStatus, runtime }, gitDiagnose: diagnosis });
+    renderGitStatusItem();
+    await flushAsync();
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]');
+    expect(button?.textContent).toContain('同步受阻');
+    act(() => button!.click());
+    await flushAsync();
+    const panel = document.querySelector('[data-testid="sync-health"]');
+    for (const part of ['上次成功', 'DIVERGED', 'WRITE_DRIFT', 'BINARY_CONFLICT', '重试'])
+      expect(panel?.textContent).toContain(part);
+    expect(bridge.calls.some((c) => c.channel === 'git:doctor:confirmExplanation')).toBe(false);
+  });
   it('冲突徽标点击后触发 git:doctor:diagnose 并弹出 DoctorDialog', async () => {
     const bridge = installBridge({
       gitStatus: { ...baseStatus, conflict: true },
@@ -171,13 +203,14 @@ describe('DEV-076 GitStatusItem 真实组件行为', () => {
     await flushAsync();
     // 点击后必须调用了诊断通道
     expect(bridge.calls.some((c) => c.channel === 'git:doctor:diagnose')).toBe(true);
-    // DoctorDialog 应出现（含「让 Agent 帮助解决」按钮）
+    // DoctorDialog 应出现
     const dialog = document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]');
     expect(dialog, 'DoctorDialog 应弹出').not.toBeNull();
     // 已知稳定 issue.code 按词典成文；未知 code / 测试注入 message 保留服务原文。
     expect(dialog!.textContent).toContain('存在未解决的合并冲突');
     expect(dialog!.textContent).toContain('a.md');
-    expect(dialog!.textContent).toContain('Agent');
+    expect(dialog!.textContent).toContain('预览发给 AI 的内容');
+    expect(dialog!.textContent).not.toContain('Agent');
   });
 
   it('冲突徽标点击但 doctor 不可用时降级为无弹窗', async () => {
@@ -422,7 +455,93 @@ describe('ADR-0023 Git 面板 en-US 残留检查', () => {
       document.querySelector<HTMLButtonElement>('[data-testid="status-git-conflict"]')!.click(),
     );
     await flushAsync();
-    const fallbackDialog = document.querySelector('[role="dialog"][aria-label="Git sync diagnosis"]');
+    const fallbackDialog = document.querySelector(
+      '[role="dialog"][aria-label="Git sync diagnosis"]',
+    );
     expect(fallbackDialog?.textContent).toContain('Stable upstream text');
   });
+});
+
+it('已关闭的事故重开后只保留手动入口', async () => {
+  const bridge = installBridge({
+    gitStatus: {
+      ...baseStatus,
+      conflict: true,
+      runtime: {
+        phase: 'blocked',
+        retries: 0,
+        incidents: [
+          {
+            kind: 'git-integration',
+            code: 'UNMERGED_INDEX',
+            phase: 'blocked',
+            incidentId: 'one',
+            dismissed: true,
+          },
+        ],
+      },
+    },
+    gitDiagnose: diagnosis,
+  });
+  renderGitStatusItem();
+  await flushAsync();
+  await flushAsync();
+  expect(bridge.calls.filter((c) => c.channel === 'git:doctor:diagnose')).toHaveLength(0);
+  act(() =>
+    document.querySelector<HTMLButtonElement>('[data-testid="status-git-conflict"]')!.click(),
+  );
+  await flushAsync();
+  expect(bridge.calls.filter((c) => c.channel === 'git:doctor:diagnose')).toHaveLength(1);
+});
+
+it('中止后展示备份目录并提醒核对冲突期间编辑', async () => {
+  installBridge({
+    gitStatus: { ...baseStatus, rebaseInProgress: true },
+    gitDiagnose: { ...diagnosis, plan: { ...diagnosis.plan, action: 'preserve-local-and-abort' } },
+    recoveryDir: '.nexnote/sync-runtime/recovery/case-1',
+  });
+  renderGitStatusItem();
+  await flushAsync();
+  await flushAsync();
+  const button = [...document.querySelectorAll('button')].find((b) =>
+    b.textContent?.includes('保留笔记并中止'),
+  );
+  act(() => button!.click());
+  await flushAsync();
+  expect(document.body.textContent).toContain('.nexnote/sync-runtime/recovery/case-1');
+  expect(document.body.textContent).toContain('冲突期间');
+});
+
+it('导出字节与预览一致，预览 AI 后取消不调用模型', async () => {
+  const diagnostics = JSON.stringify({ events: [{ stage: 'fetched', operationId: 'one' }] });
+  const bridge = installBridge({
+    diagnostics,
+    gitStatus: { ...baseStatus, conflict: true },
+    gitDiagnose: diagnosis,
+  });
+  const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+  const link = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const click = async (label: string) => {
+    const btn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes(label),
+    );
+    act(() => btn!.click());
+    await flushAsync();
+  };
+  try {
+    renderGitStatusItem();
+    await flushAsync();
+    await flushAsync();
+    await click('预览脱敏诊断');
+    expect(document.body.textContent).toContain(diagnostics);
+    await click('保存诊断文件');
+    expect(link).toHaveBeenCalledOnce();
+    expect(await (url.mock.calls[0]![0] as Blob).text()).toBe(diagnostics);
+    await click('预览发给 AI 的内容');
+    expect(document.body.textContent).toContain('preview only');
+    expect(bridge.calls.some((c) => c.channel === 'git:doctor:confirmExplanation')).toBe(false);
+  } finally {
+    url.mockRestore();
+    link.mockRestore();
+  }
 });

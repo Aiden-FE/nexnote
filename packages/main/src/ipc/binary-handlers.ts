@@ -1,3 +1,4 @@
+import { digest } from '../sync/write-gate';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { ok, err, type Result } from '@nexnote/shared';
@@ -52,8 +53,12 @@ async function recordWrite(services: IpcServices, summary: string): Promise<void
 }
 
 export function registerBinaryHandlers(registrar: IpcRegistrar): void {
+  let binary: BinaryService | undefined;
   const service = (services: IpcServices): BinaryService =>
-    new BinaryService(services.fs, () => services.vaultSession.getCurrent()?.root ?? null);
+    (binary ??= new BinaryService(
+      services.fs,
+      () => services.vaultSession.getCurrent()?.root ?? null,
+    ));
 
   registrar.register('binary:import', async ({ kind, data, name, targetDir }, services) => {
     try {
@@ -66,7 +71,10 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
           { base64: bytes.toString('base64'), name: path.basename(picked) },
           targetDir ?? '',
         );
-        await recordWrite(services, tCurrent('binary.autosummary.import', { kind: kind.toUpperCase(), path: result.path }));
+        await recordWrite(
+          services,
+          tCurrent('binary.autosummary.import', { kind: kind.toUpperCase(), path: result.path }),
+        );
         return ok(result);
       }
       const result = await service(services).importBinary(
@@ -74,13 +82,20 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
         { base64: data, name },
         targetDir ?? '',
       );
-      await recordWrite(services, tCurrent('binary.autosummary.import', { kind: kind.toUpperCase(), path: result.path }));
+      await recordWrite(
+        services,
+        tCurrent('binary.autosummary.import', { kind: kind.toUpperCase(), path: result.path }),
+      );
       return ok(result);
     } catch (e) {
       return toErrorResult(e);
     }
   });
 
+  registrar.register('binary:release', async ({ baseId }, services) => {
+    service(services).release(baseId);
+    return ok(undefined);
+  });
   registrar.register('binary:read', async ({ kind, path }, services) => {
     try {
       return ok(await service(services).read(kind, path));
@@ -93,31 +108,48 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
   registrar.register('binary:create', async ({ kind, title, targetDir }, services) => {
     try {
       const result = await service(services).createBinary(kind, { title, targetDir });
-      await recordWrite(services, tCurrent('binary.autosummary.create', { kind: kind.toUpperCase(), path: result.path }));
+      await recordWrite(
+        services,
+        tCurrent('binary.autosummary.create', { kind: kind.toUpperCase(), path: result.path }),
+      );
       return ok(result);
     } catch (e) {
       return toErrorResult(e);
     }
   });
 
-  registrar.register('binary:save', async ({ kind, path, data, expectedSha256 }, services) => {
-    try {
-      // rebase/merge 暂停期间不在冲突状态上继续写盘：写进去也不会被提交
-      // （commitAuto 会跳过），反而给「中止/继续」制造额外的不一致。渲染层
-      // 收到该错误后保留内存编辑并自动重试，冲突解决后即可正常落盘。
-      if (await services.git.operationInProgress()) {
-        return err(
-          tCurrent('binary.error.SAVE_BLOCKED_REBASE'),
-          'BINARY_SAVE_BLOCKED',
+  registrar.register(
+    'binary:save',
+    async ({ kind, path, data, expectedSha256, asCopy, baseId }, services) => {
+      try {
+        // rebase/merge 暂停期间不在冲突状态上继续写盘：写进去也不会被提交
+        // （commitAuto 会跳过），反而给「中止/继续」制造额外的不一致。渲染层
+        // 收到该错误后保留内存编辑并自动重试，冲突解决后即可正常落盘。
+        const session = services.fs.capture();
+        if (await services.git.operationInProgress()) {
+          return err(tCurrent('binary.error.SAVE_BLOCKED_REBASE'), 'BINARY_SAVE_BLOCKED');
+        }
+        session.check();
+        const result = await service(services).save(
+          kind,
+          path,
+          data,
+          expectedSha256,
+          asCopy,
+          baseId,
         );
+        await recordWrite(
+          services,
+          tCurrent('binary.autosummary.save', { kind: kind.toUpperCase(), path }),
+        );
+        return ok(result);
+      } catch (e) {
+        if ((e as Error).message === 'WRITE_DRIFT')
+          return err(tCurrent('binary.error.CONFLICT'), 'BINARY_CONFLICT');
+        return toErrorResult(e);
       }
-      const result = await service(services).save(kind, path, data, expectedSha256);
-      await recordWrite(services, tCurrent('binary.autosummary.save', { kind: kind.toUpperCase(), path }));
-      return ok(result);
-    } catch (e) {
-      return toErrorResult(e);
-    }
-  });
+    },
+  );
 
   registrar.register('binary:host:open', async ({ kind, path }, services) => {
     await services.binaryEditors.open(kind, path);
@@ -152,9 +184,13 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
   registrar.register('binary:mindmapTheme:set', async ({ path, theme }, services) => {
     const root = services.vaultSession.getCurrent()?.root;
     if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
-    const store = new MetadataStore(root);
-    const current = (await store.read(path)) ?? {};
-    await store.write(path, { ...current, mindmapTheme: theme });
+    const store = new MetadataStore(root, services.fs.writes);
+    await services.fs.mutate(async (tx) => {
+      const baseline = await store.plan(path, {});
+      const current = (await store.read(path)) ?? {};
+      const change = await store.plan(path, { ...current, mindmapTheme: theme });
+      await services.fs.writes.apply(tx, [{ ...change, base: baseline.base }]);
+    });
     // sidecar 也要触发自动提交，否则未跟踪的 .nexnote/metadata/*.json 会长期
     // 留在工作区，把后续每次 sync 都挡在 WORKTREE_DIRTY 之外（历史缺陷之一）。
     await recordWrite(services, tCurrent('binary.autosummary.saveMindmap', { path }));
@@ -165,9 +201,13 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
   registrar.register('binary:mindmapStructure:set', async ({ path, structure }, services) => {
     const root = services.vaultSession.getCurrent()?.root;
     if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
-    const store = new MetadataStore(root);
-    const current = (await store.read(path)) ?? {};
-    await store.write(path, { ...current, mindmapStructure: structure });
+    const store = new MetadataStore(root, services.fs.writes);
+    await services.fs.mutate(async (tx) => {
+      const baseline = await store.plan(path, {});
+      const current = (await store.read(path)) ?? {};
+      const change = await store.plan(path, { ...current, mindmapStructure: structure });
+      await services.fs.writes.apply(tx, [{ ...change, base: baseline.base }]);
+    });
     await recordWrite(services, tCurrent('binary.autosummary.saveMindmap', { path }));
     return ok({ saved: true as const });
   });
@@ -191,12 +231,26 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
     if (!root) return err(tCurrent('vault.error.NO_VAULT'), 'NO_VAULT');
     const gitignorePath = path.join(root, '.gitignore');
     try {
-      const current = await fsp.readFile(gitignorePath, 'utf8').catch(() => '');
-      const content = updateBinaryIgnoreBlock(current, untrack);
-      if (content !== current) await fsp.writeFile(gitignorePath, content);
-      const removedFromIndex = untrack ? await services.git.untrackBinaryDocuments(root) : 0;
-      if (removedFromIndex > 0)
+      const removedFromIndex = await services.fs.mutate(async (tx) => {
+        const updateRules = async () => {
+          const bytes = await fsp.readFile(gitignorePath).catch((e: NodeJS.ErrnoException) => {
+            if (e.code === 'ENOENT') return null;
+            throw e;
+          });
+          const current = bytes?.toString('utf8') ?? '';
+          if (bytes && !Buffer.from(current).equals(bytes)) throw Error('INVALID_IGNORE_ENCODING');
+          const content = updateBinaryIgnoreBlock(current, untrack);
+          if (content !== current)
+            await services.fs.writes.apply(tx, [
+              { path: '.gitignore', base: digest(bytes), bytes: Buffer.from(content) },
+            ]);
+          return digest(Buffer.from(content))!;
+        };
+        if (untrack) return services.git.untrackBinaryDocuments(root, tx, updateRules);
+        await updateRules();
         services.git.scheduleAutoCommit(tCurrent('binary.autosummary.untrack'));
+        return 0;
+      });
       return ok({ untracked: untrack, removedFromIndex });
     } catch (e) {
       return toErrorResult(e);

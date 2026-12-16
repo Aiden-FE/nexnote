@@ -45,6 +45,7 @@ export function createBlockIdExtensions(): Extensions {
         initWindows.set(this.editor, { active: true });
       },
     }),
+    BlockIdHelper,
     UniqueID.configure({
       attributeName: 'blockId',
       types: [...BLOCK_ID_TYPES],
@@ -60,7 +61,17 @@ export function createBlockIdExtensions(): Extensions {
   ];
 }
 
-/** 便捷取块 ID 的扩展（无副作用，仅类型挂载由 UniqueID 完成）。 */
+/** 保留解析出的待办锚点。新待办仍由首段生成 ID，避免双重分配。 */
 export const BlockIdHelper = Extension.create({
   name: 'nexnoteBlockIdHelper',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['taskItem'],
+        attributes: {
+          blockId: { default: null, rendered: false, keepOnSplit: false },
+        },
+      },
+    ];
+  },
 });

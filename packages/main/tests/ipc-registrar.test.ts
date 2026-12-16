@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, link, writeFile } from 'node:fs/promises';
 import { simpleGit } from 'simple-git';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -12,7 +12,8 @@ import { VaultFsService } from '../src/fs/fs-service';
 import { VaultWatchService } from '../src/fs/watch-service';
 import { PluginService } from '../src/plugins/plugin-service';
 import { SkillService } from '../src/skills/skill-service';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
+import { resolveInstalledGitRuntime } from '../src/git/git-runtime';
 import { LinkIndexService } from '../src/indexer/index-service';
 import { IPC_CHANNELS, setCurrentLanguage } from '@nexnote/shared';
 import type { IpcServices } from '../src/ipc/services';
@@ -60,7 +61,7 @@ class FakeWindows {
 let tmp: string;
 
 beforeEach(async () => {
-  // GitService intentionally rejects inherited unsafe editor overrides; keep this
+  // SyncEngine intentionally rejects inherited unsafe editor overrides; keep this
   // integration suite isolated from a developer shell's GIT_EDITOR setting.
   vi.stubEnv('GIT_EDITOR', undefined);
   __resetVaultStateRestore();
@@ -81,16 +82,21 @@ function makeServices(): {
   const store = new AppStore(path.join(tmp, 'store.json'));
   const windows = new FakeWindows();
   const reveals: string[] = [];
-  const session = new VaultSession({
+  const session: VaultSession = new VaultSession({
     appStore: store,
     windows: windows as never,
+    onChanged: (vault) => git.setRoot(vault?.root ?? null),
   });
   const fs = new VaultFsService(() => session.getCurrent()?.root ?? null);
   const ai = new AiService({
     store: new AiStore(path.join(tmp, 'ai.json'), plainFakeVault()),
     sendEvent: () => undefined,
   });
-  const git = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+  const git = new SyncEngine({
+    coordinator: session.coordinator,
+    useSystemGit: true,
+    minCommitIntervalMs: 0,
+  });
   const services: IpcServices = {
     windows: windows as never,
     appStore: store,
@@ -481,40 +487,38 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     expect(await services.git.isRepository(created.data.root)).toBe(false);
   });
 
-  it.skipIf(process.platform === 'win32')(
-    'startup restore 护栏失败会回滚 session，后续查询不能跳过修复进入 ready',
-    async () => {
-      const ipc = new FakeIpcMain();
-      const { services, session, store } = makeServices();
-      const vault = path.join(tmp, 'restore-vault');
-      const outside = path.join(tmp, 'outside-ignore');
-      await mkdir(vault);
-      const git = simpleGit({ baseDir: vault, binary: process.env.NEXNOTE_TEST_GIT ?? 'git' });
-      await git.init();
-      await git.addConfig('user.name', 'NexNote');
-      await git.addConfig('user.email', 'noreply@nexnote.local');
-      await writeFile(path.join(vault, 'page.md'), 'page');
-      await git.add(['page.md']);
-      await git.commit('base');
-      await writeFile(outside, 'outside');
-      await symlink(outside, path.join(vault, '.gitignore'));
-      store.setLastVault(vault);
-      registerAllIpcHandlers(ipc, services);
+  it('startup restore 护栏失败会回滚 session，后续查询不能跳过修复进入 ready', async () => {
+    const ipc = new FakeIpcMain();
+    const { services, session, store } = makeServices();
+    const vault = path.join(tmp, 'restore-vault');
+    const outside = path.join(tmp, 'outside-ignore');
+    await mkdir(vault);
+    const git = simpleGit({ baseDir: vault, binary: process.env.NEXNOTE_TEST_GIT ?? 'git' });
+    await git.init();
+    await git.addConfig('user.name', 'NexNote');
+    await git.addConfig('user.email', 'noreply@nexnote.local');
+    await writeFile(path.join(vault, 'page.md'), 'page');
+    await git.add(['page.md']);
+    await git.commit('base');
+    await writeFile(outside, 'outside');
+    const createLink = process.platform === 'win32' ? link : symlink;
+    await createLink(outside, path.join(vault, '.gitignore'));
+    store.setLastVault(vault);
+    registerAllIpcHandlers(ipc, services);
 
-      const first = (await ipc.invoke('vault:getState')) as { ok: boolean; code?: string };
-      expect(first.ok).toBe(false);
-      expect(session.getCurrent()).toBeNull();
-      expect(store.get().lastVaultPath).toBeNull();
-      expect(await readFile(outside, 'utf8')).toBe('outside');
+    const first = (await ipc.invoke('vault:getState')) as { ok: boolean; code?: string };
+    expect(first.ok).toBe(false);
+    expect(session.getCurrent()).toBeNull();
+    expect(store.get().lastVaultPath).toBeNull();
+    expect(await readFile(outside, 'utf8')).toBe('outside');
 
-      const second = (await ipc.invoke('vault:getState')) as {
-        ok: boolean;
-        data?: { mode: string };
-      };
-      expect(second).toMatchObject({ ok: true, data: { mode: 'onboarding' } });
-      expect(session.getCurrent()).toBeNull();
-    },
-  );
+    const second = (await ipc.invoke('vault:getState')) as {
+      ok: boolean;
+      data?: { mode: string };
+    };
+    expect(second).toMatchObject({ ok: true, data: { mode: 'onboarding' } });
+    expect(session.getCurrent()).toBeNull();
+  });
 
   it('restore guard 异步等待期间并发 getState 不能看见未验证的 vault', async () => {
     const ipc = new FakeIpcMain();
@@ -534,9 +538,9 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
       resolveGuard = resolve;
     });
     const realEnsure = services.git.ensureSyncGuard.bind(services.git);
-    vi.spyOn(services.git, 'ensureSyncGuard').mockImplementation(async (root: string) => {
+    vi.spyOn(services.git, 'ensureSyncGuard').mockImplementation(async (root, tx) => {
       await guardGate;
-      return realEnsure(root);
+      return realEnsure(root, tx);
     });
     services.appStore.setLastVault(vault);
     registerAllIpcHandlers(ipc, services);
@@ -628,17 +632,17 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     const root = created.data.root;
     const git = services.git as unknown as {
       root: string | null;
-      autoTimer: ReturnType<typeof setTimeout> | null;
+      commitDebounce: ReturnType<typeof setTimeout> | null;
     };
     await ipc.invoke('git:recordAutoCommit', { summary: '未提交', debounceMs: 60_000 });
     expect(git.root).toBe(root);
-    expect(git.autoTimer).not.toBeNull();
+    expect(git.commitDebounce).not.toBeNull();
 
     const closed = (await ipc.invoke('vault:close')) as { ok: boolean };
     expect(closed.ok).toBe(true);
     expect(session.getCurrent()).toBeNull();
     expect(git.root).toBeNull();
-    expect(git.autoTimer).toBeNull();
+    expect(git.commitDebounce).toBeNull();
   });
 
   it('所有写操作路径都会安排自动提交（DEV-083：vault:saveLayout 不再触发）', async () => {
@@ -646,14 +650,14 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     const { services } = makeServices();
     registerAllIpcHandlers(ipc, services);
     await ipc.invoke('vault:create', { parentDir: tmp, name: 'all-mutations', initGit: true });
-    const git = services.git as unknown as { autoTimer: ReturnType<typeof setTimeout> | null };
+    const git = services.git as unknown as { commitDebounce: ReturnType<typeof setTimeout> | null };
 
     await ipc.invoke('fs:createNote', { parentDir: '', name: 'One' });
-    expect(git.autoTimer).not.toBeNull();
+    expect(git.commitDebounce).not.toBeNull();
     services.git.cancelAutoCommit();
 
     await ipc.invoke('fs:renameLinked', { from: 'One.md', to: 'Two.md' });
-    expect(git.autoTimer).not.toBeNull();
+    expect(git.commitDebounce).not.toBeNull();
     services.git.cancelAutoCommit();
 
     // DEV-083/ADR-0016：layout 仅本地保留，vault:saveLayout 不再 scheduleAutoCommit。
@@ -666,7 +670,7 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
         dockWidth: 320,
       },
     });
-    expect(git.autoTimer).toBeNull();
+    expect(git.commitDebounce).toBeNull();
   });
 
   it('git:statusChanged 事件在写入、自动提交、手动提交后发送', async () => {
@@ -756,7 +760,10 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
       ok: boolean;
       data: { usingSystemGit: boolean };
     };
-    expect(after.data.usingSystemGit).toBe(false);
+    const runtime = resolveInstalledGitRuntime({ useSystemGit: false, allowSystemFallback: false });
+    if (runtime.source === 'missing')
+      expect(after).toMatchObject({ ok: false, code: 'GIT_BINARY_MISSING' });
+    else expect(after.data.usingSystemGit).toBe(false);
     expect(store.getUseSystemGit()).toBe(false);
   });
 
@@ -781,7 +788,7 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
       milliseconds: 1,
     })) as { ok: boolean; data: { milliseconds: number } };
     expect(clamped.ok).toBe(true);
-    // vault config clamp 到 2000ms（vault 设置范围），GitService 取该值
+    // vault config clamp 到 2000ms（vault 设置范围），SyncEngine 取该值
     expect(clamped.data.milliseconds).toBe(2_000);
     expect(services.git.getDebounceMs()).toBe(2_000);
     const vaultSettings = (await ipc.invoke('settings:getVault')) as {
@@ -889,7 +896,10 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
       })) as { ok: boolean; data: { status: typeof status } };
       expect(cloned.ok).toBe(true);
       expect(cloned.data.status).toEqual(status);
-      expect(ensureSyncGuard).toHaveBeenCalledWith(path.join(parentDir, 'repo'));
+      expect(ensureSyncGuard).toHaveBeenCalledWith(
+        path.join(parentDir, 'repo'),
+        expect.objectContaining({ kind: 'initialize', root: path.join(parentDir, 'repo') }),
+      );
 
       const secondPreflight = (await ipc.invoke('vault:clonePreflight', {
         url,
@@ -992,6 +1002,10 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     expect(enabled).toMatchObject({ ok: true, data: { untracked: true, removedFromIndex: 1 } });
     expect((await git.raw(['ls-files', '-z'])).split('\0')).not.toContain('tracked.xlsx');
     expect(await readFile(path.join(root, 'tracked.xlsx'), 'utf8')).toBe('original');
+    expect((await git.raw(['diff', '--cached', '--name-only'])).trim()).toBe('');
+    expect((await git.raw(['ls-tree', '--name-only', 'HEAD'])).split('\n')).not.toContain(
+      'tracked.xlsx',
+    );
     const ignore = await readFile(path.join(root, '.gitignore'), 'utf8');
     expect(ignore).toContain('# user\r\nsecret.txt\r\n');
     expect(ignore).toContain('*.xlsx\r\n*.xmind\r\n');

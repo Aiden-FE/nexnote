@@ -6,9 +6,8 @@ import { dump, load } from 'js-yaml';
 import { prepareNativeBindings } from './prepare-native-bindings.mjs';
 /**
  * Normalize argv for electron-builder CLI.
- * 本仓库经 pnpm shim 调用时 argv[1]（脚本路径）会被 yargs 当作未知位置参数；
- * 这里把用户参数整体前移到 argv[1] 起始。
- *
+ * Keep argv[1] as the entry point. yargs reads user flags from argv[2];
+ * dropping the entry point silently loses the platform selector.
  * It also wires the release channel from NEXNOTE_UPDATE_CHANNEL into the publish
  * config so electron-builder emits the correct channel-specific update manifest
  * (latest.yml for stable, <channel>-latest.yml for beta/alpha).
@@ -51,7 +50,7 @@ if (channel !== 'stable') {
   });
   args.push('--config', configPath);
 }
-process.argv = [process.argv[0], ...args];
+process.argv = [...process.argv.slice(0, 2), ...args];
 
 const { cacheBinding } = await prepareNativeBindings({ root, mode: 'electron' });
 await copyFile(

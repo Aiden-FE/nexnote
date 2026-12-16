@@ -253,8 +253,11 @@ check('单个 publish job，经受保护 QA Environment 与 evidence gate 后才
     throw new Error('build must not have release write permission');
   if (wf.jobs.publish?.permissions?.contents !== 'write')
     throw new Error('publish must hold the only contents: write permission');
-  if (JSON.stringify(wf.jobs.preflight?.needs) !== JSON.stringify(['prepare', 'build', 'smoke']))
-    throw new Error('preflight must wait for signed build and smoke');
+  if (
+    JSON.stringify(wf.jobs.preflight?.needs) !==
+    JSON.stringify(['prepare', 'build', 'smoke', 'verify'])
+  )
+    throw new Error('preflight must wait for signed build, smoke and all test shards');
   if (wf.jobs.preflight?.environment)
     throw new Error('preflight must complete before protected Environment approval');
   if (JSON.stringify(wf.jobs.publish?.needs) !== JSON.stringify(['prepare', 'preflight']))
@@ -583,9 +586,9 @@ check('dugite 为 optionalDependency 且发布门禁校验 bundled Git payload',
     )
   )
     throw new Error('git runtime resolver must fail closed without system fallback');
-  const gitService = readFileSync(resolve(root, 'packages/main/src/git/git-service.ts'), 'utf8');
+  const gitService = readFileSync(resolve(root, 'packages/main/src/git/sync-engine.ts'), 'utf8');
   if (!/GIT_BINARY_MISSING/.test(gitService))
-    throw new Error('GitService must surface GIT_BINARY_MISSING instead of silent PATH fallback');
+    throw new Error('SyncEngine must surface GIT_BINARY_MISSING instead of silent PATH fallback');
   const verifyScript = readFileSync(resolve(root, 'scripts/verify-bundled-git.mjs'), 'utf8');
   if (!/app\.asar\.unpacked/.test(verifyScript) || !/::error::/.test(verifyScript))
     throw new Error('verify-bundled-git must walk asar.unpacked and emit GitHub annotations');

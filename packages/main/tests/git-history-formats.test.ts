@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { promises as fsp, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
 
 const SKIP = process.env.NEXNOTE_SKIP_GIT_TESTS === '1';
 
@@ -23,12 +24,12 @@ function systemGitAvailable(): boolean {
 const runIfGit = (): boolean => !SKIP && systemGitAvailable();
 
 let root: string;
-let service: GitService;
+let service: SyncEngine;
 
 beforeEach(() => {
   if (!runIfGit()) return;
   root = mkdtempSync(path.join(tmpdir(), 'nexnote-git-formats-'));
-  service = new GitService({ useSystemGit: true, defaultDebounceMs: 50, minCommitIntervalMs: 0 });
+  service = new SyncEngine({ useSystemGit: true, defaultDebounceMs: 50, minCommitIntervalMs: 0 });
   service.setRoot(root);
 });
 
@@ -46,6 +47,19 @@ describe.runIf(runIfGit())('Git 文档历史多格式', () => {
     await fsp.writeFile(path.join(root, 'report.docx'), Buffer.from('PK\u0003\u0004docx-bytes'));
     await fsp.mkdir(path.join(root, '.nexnote', 'metadata'), { recursive: true });
     await fsp.writeFile(path.join(root, '.nexnote', 'metadata', 'cGFnZS5tZA.json'), '{}');
+    service.registerWrites(
+      root,
+      await Promise.all(
+        ['page.md', 'note.markdown', 'report.docx', '.nexnote/metadata/cGFnZS5tZA.json'].map(
+          async (file) => ({
+            path: file,
+            sha256: createHash('sha256')
+              .update(await fsp.readFile(path.join(root, file)))
+              .digest('hex'),
+          }),
+        ),
+      ),
+    );
     await service.commitManual('multi-format');
 
     const history = await service.confidenceHistory();

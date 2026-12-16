@@ -53,14 +53,18 @@ describe('沙箱校验', () => {
     const outsideDir = path.join(tmp, 'outside');
     await mkdir(outsideDir, { recursive: true });
     await writeFile(path.join(outsideDir, 'secret.md'), 'secret', 'utf8');
-    await symlink(outsideDir, path.join(vaultRoot, 'link-to-outside'), 'dir');
+    await symlink(
+      outsideDir,
+      path.join(vaultRoot, 'link-to-outside'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
     await expect(service.readTextFile('link-to-outside/secret.md')).rejects.toMatchObject({
       code: 'OUTSIDE_VAULT',
     });
     // 写入经逃逸链接同样被拒（校验的是父目录 realpath）
-    await expect(
-      service.writeTextFile('link-to-outside/new.md', 'x'),
-    ).rejects.toMatchObject({ code: 'OUTSIDE_VAULT' });
+    await expect(service.writeTextFile('link-to-outside/new.md', 'x')).rejects.toMatchObject({
+      code: 'OUTSIDE_VAULT',
+    });
   });
 });
 

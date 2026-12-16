@@ -8,12 +8,12 @@ export type GitSyncIssueCategory =
   | 'git-missing'
   | 'unknown';
 export type GitRepairAction =
+  | 'integrate-merge'
+  | 'integrate-rebase'
   | 'commit'
   | 'pull'
   | 'push'
-  | 'abort-rebase-or-merge'
   | 'preserve-local-and-abort'
-  | 'force-abort-rebase-or-merge'
   | 'resolve-conflict-and-continue';
 export interface GitSyncIssue {
   category: GitSyncIssueCategory;
@@ -40,6 +40,7 @@ export interface GitDoctorStatusSnapshot {
   /** Content-bound TOCTOU data; hashes never contain file contents or credentials. */
   headOid?: string | null;
   remoteOid?: string | null;
+  targetDigest?: string;
   porcelain?: string;
   files?: Array<{ path: string; sha256: string | null }>;
 }
@@ -67,6 +68,9 @@ export interface GitDoctorRepairExecuteResult {
     aheadCount: number;
     exported: number;
     replayed: number;
+    preservedHead: string;
+    recoveryRef: string;
+    replayStatus: 'not-needed' | 'completed' | 'blocked';
     failed: string[];
     recoveryDir: string;
   };

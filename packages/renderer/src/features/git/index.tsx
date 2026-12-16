@@ -22,9 +22,6 @@ import { invoke, onEvent } from '../../lib/ipc';
 import { t, useI18n } from '../../lib/i18n';
 import { requestAppSave } from '../../editor/app-save';
 import { useVault } from '../../shell/vault-context';
-import { useUiStore } from '../../stores/ui-store';
-import { useChatStore, nextChipId } from '../ai/chat/chat-store';
-import { startNewSession, sendMessage, setPermissionMode } from '../ai/chat/chat-runtime';
 import {
   reduceSyncProgress,
   conflictHoverText,
@@ -101,6 +98,10 @@ function GitStatusItem() {
   const [phaseMessage, setPhaseMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [doctor, setDoctor] = useState<GitDoctorDiagnosis | null>(null);
+  const [review, setReview] = useState<{ ticket: string; diagnosis: GitDoctorDiagnosis } | null>(
+    null,
+  );
+  const [recovery, setRecovery] = useState<{ root: string; dir: string } | null>(null);
   const [doctorBusy, setDoctorBusy] = useState(false);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -129,13 +130,13 @@ function GitStatusItem() {
     },
     [],
   );
-  // vault 切换时让主进程按当前 vault 的自动同步配置启停计时器。
-  useEffect(() => {
-    void invoke('git:configureAutoSync').catch(() => undefined);
-  }, [vault?.root]);
+  const shownIds = useRef<string[]>([]);
   const diagnose = async (failureMessage?: string) => {
     if (failureMessage) setError(failureMessage);
     try {
+      shownIds.current = (status?.runtime?.incidents ?? []).flatMap((i) =>
+        i.incidentId ? [i.incidentId] : [],
+      );
       const diagnosis = await invoke('git:doctor:diagnose');
       setDoctor(diagnosis);
       return diagnosis;
@@ -147,18 +148,19 @@ function GitStatusItem() {
       return null;
     }
   };
-  // DEV-088: vault 打开后若 status 已经是 conflict 或 rebaseInProgress，主动调
-  // doctor 并弹窗——不需要用户点徽标。重复触发由 doctor 自身的幂等性保证。
+  const gitEvents = status?.runtime?.incidents.filter((i) => i.kind === 'git-integration') ?? [];
+  const prompt = gitEvents.length
+    ? gitEvents.find((i) => !i.dismissed)?.incidentId
+    : status?.conflict || status?.rebaseInProgress;
   useEffect(() => {
-    if (!vault || !status) return;
-    if (!status.conflict && !status.rebaseInProgress) return;
+    if (!vault || !prompt) return;
     // 延迟到下一微任务，避免在 effect 同步体内触发 diagnose() 内部的 setState
     // （react-hooks/set-state-in-effect）；doctor 弹出本身是副作用而非状态派生。
     const timer = setTimeout(() => void diagnose(), 0);
     return () => clearTimeout(timer);
     // 仅在 vault 切换或 status 边界变化时弹一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vault?.root, status?.conflict, status?.rebaseInProgress]);
+  }, [vault?.root, prompt]);
   const runSync = async () => {
     setDoctor(null);
     setError(null);
@@ -199,12 +201,24 @@ function GitStatusItem() {
     await runRepair(doctor.plan.action);
   };
   // DEV-083：显式指定 action 的修复（用于弹窗里的两个分流按钮）。
-  const runRepair = async (action: GitRepairAction) => {
+  const runRepair = async (action: GitRepairAction, reviewTicket?: string) => {
     setDoctorBusy(true);
     setError(null);
     try {
-      const prepared = await invoke('git:doctor:repairPrepare', { action });
-      await invoke('git:doctor:repairExecute', { ticket: prepared.ticket });
+      let ticket = reviewTicket;
+      if (!ticket) {
+        const prepared = await invoke('git:doctor:repairPrepare', { action });
+        if (action === 'commit') {
+          setDoctor(prepared.diagnosis);
+          setReview(prepared);
+          return;
+        }
+        ticket = prepared.ticket;
+      }
+      setReview(null);
+      const result = await invoke('git:doctor:repairExecute', { ticket });
+      if (vault && result.preserve)
+        setRecovery({ root: vault.root, dir: result.preserve.recoveryDir });
       setDoctor(null);
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
@@ -212,7 +226,11 @@ function GitStatusItem() {
       // NO_OPERATION 表示计划依据的状态已经消失（例如用户在终端里中止了
       // rebase）。此时继续展示旧诊断只会让用户反复点击一个永远失败的按钮；
       // 重新诊断让弹窗回到当前真实状态。
-      if ((e as { code?: string }).code === 'NO_OPERATION') {
+      if (
+        ['NO_OPERATION', 'REMOTE_MERGE_CONFLICT', 'STATE_DRIFT', 'TARGET_DRIFT'].includes(
+          (e as { code?: string }).code ?? '',
+        )
+      ) {
         await diagnose(text);
       }
     } finally {
@@ -220,60 +238,8 @@ function GitStatusItem() {
       void refresh();
     }
   };
-  // DEV-073 + 新增 sync-doctor 入口：把脱敏诊断作为结构化上下文带入 AI 对话，
-  // 并直接告诉 Agent 优先调 git_doctor_repair（医生已认可的 action）。
-  const openAgentHelp = async () => {
-    const ui = useUiStore.getState();
-    ui.setActiveDockPanel('ai-chat');
-    const store = useChatStore.getState();
-    const ensure = store.active ? Promise.resolve() : startNewSession();
-    await ensure;
-    // 切到编辑态：git_doctor_repair 是 write 工具 + requiresApproval，
-    // 编辑态才会走 approvalRequired 流程让用户逐项确认。
-    await setPermissionMode('edit');
-
-    const diag = doctor;
-    // 结构化 chip：Agent 看到的是字段而非 prose 摘要，能更稳地选择 action。
-    const chipText = [
-      'Git 同步诊断结果：',
-      diag ? `类别：${diag.issue.category}（${diag.issue.code}）` : '',
-      diag?.explanation ? `说明：${diag.explanation}` : '',
-      diag?.conflictFiles.length ? `冲突文件：${diag.conflictFiles.join('、')}` : '',
-      diag?.plan.action ? `推荐操作：${diag.plan.action}` : '推荐操作：（无自动修复）',
-      diag?.plan.commandPreview ? `命令预览：${diag.plan.commandPreview}` : '',
-      diag?.plan.manualGuidance ? `用户指引：${diag.plan.manualGuidance}` : '',
-      error ? `最近错误：${error}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-    useChatStore.getState().addChip({
-      id: nextChipId('sync-doctor'),
-      kind: 'sync-doctor',
-      label: t('git.chat.syncDoctorLabel'),
-      text: chipText,
-    });
-
-    // 把医生的 action 写成强结构化指令，避免模型走"先问要不要执行"路径。
-    // 注意：系统 prompt 已经硬约束「必须调 git_doctor_repair」，这里再把
-    // action 名以 JSON-like 形式重复一遍降低误读概率。
-    const actionHint = diag?.plan.action
-      ? `[INSTRUCTION] 必须立即调用 git_doctor_repair 工具，` +
-        `参数 {"action": "${diag.plan.action}"}。` +
-        `不要先问"是否执行"、不要输出步骤说明、不要让用户手动跑命令。` +
-        `调用前一句话告诉用户你要做什么，调用后报告 doctor 返回的 message 或错误码。`
-      : '医生没有给出可自动执行的动作；请基于诊断信息给用户清晰的步骤指引。';
-    const prompt = [
-      '同步医生已诊断此问题（点击触发）。',
-      diag?.plan.action ? `推荐动作：${diag.plan.action}` : '',
-      diag?.issue.message ? `错误摘要：${diag.issue.message}` : '',
-      actionHint,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    await sendMessage(prompt);
-  };
   const dismissDoctor = async () => {
+    setReview(null);
     setDoctor(null);
     setError(null);
     // 关闭弹窗时显式收尾 spinner（error 状态也会被同步清掉）
@@ -283,7 +249,9 @@ function GitStatusItem() {
     }
     setPhase(null);
     setPhaseMessage(null);
-    await invoke('git:doctor:dismiss').catch(() => undefined);
+    await invoke('git:doctor:dismiss', {
+      ids: shownIds.current,
+    }).catch(() => undefined);
   };
   // DEV-076：error 与 done 同为终态，spinner 不再无限转圈
   const busy = phase !== null && phase !== 'done' && phase !== 'error';
@@ -302,6 +270,16 @@ function GitStatusItem() {
         <GitBranch className="size-3.5" />
         {status.branch ?? tr('git.status.notInitialized')}
       </span>
+      {status.runtime && (
+        <button
+          type="button"
+          className="hover:underline"
+          data-testid="status-git-health"
+          onClick={() => void diagnose()}
+        >
+          {tr(`git.health.${status.runtime.phase}`)}
+        </button>
+      )}
       {status.conflict && (
         <button
           type="button"
@@ -345,14 +323,30 @@ function GitStatusItem() {
           <ArrowDownUp className="size-3.5" />
         )}
       </button>
+      {recovery && recovery.root === vault.root && (
+        <section
+          role="status"
+          className="fixed bottom-9 right-3 z-50 max-w-md break-all rounded border bg-background p-3 shadow"
+        >
+          {tr('git.doctor.recoveryNotice', { dir: recovery.dir })}
+          <button type="button" className="ml-2 underline" onClick={() => setRecovery(null)}>
+            {tr('git.doctor.dismiss')}
+          </button>
+        </section>
+      )}
       {doctor && (
         <DoctorDialog
+          status={status}
           diagnosis={doctor}
           busy={doctorBusy}
           error={error}
-          onOneClickRepair={() => void runOneClickRepair()}
+          reviewing={review?.diagnosis === doctor}
+          onOneClickRepair={() =>
+            review?.diagnosis === doctor
+              ? void runRepair('commit', review.ticket)
+              : void runOneClickRepair()
+          }
           onRepairAction={(action) => void runRepair(action)}
-          onOpenAgentHelp={() => void openAgentHelp()}
           onDismiss={() => void dismissDoctor()}
         />
       )}
@@ -478,7 +472,9 @@ function GitTimeline() {
         </button>
       </div>
       <details className="rounded border p-2">
-        <summary className="cursor-pointer text-xs font-medium">{tr('git.timeline.remoteSettings')}</summary>
+        <summary className="cursor-pointer text-xs font-medium">
+          {tr('git.timeline.remoteSettings')}
+        </summary>
         <div className="mt-2 space-y-2">
           <div className="flex gap-1">
             <input
@@ -502,9 +498,7 @@ function GitTimeline() {
               {tr('git.timeline.addOrUpdate')}
             </button>
           </div>
-          <p className="text-[10px] text-muted-foreground">
-            {tr('git.timeline.remotePreflight')}
-          </p>
+          <p className="text-[10px] text-muted-foreground">{tr('git.timeline.remotePreflight')}</p>
           {remotes.map((remote) => (
             <button
               type="button"
@@ -515,7 +509,8 @@ function GitTimeline() {
               }}
               className="block text-left text-xs underline"
             >
-              {remote.name}: {remote.pushUrl || remote.fetchUrl}{tr('git.timeline.editRemote')}
+              {remote.name}: {remote.pushUrl || remote.fetchUrl}
+              {tr('git.timeline.editRemote')}
             </button>
           ))}
           <label className="flex items-center gap-2 text-xs">
@@ -651,27 +646,47 @@ function CommitRow({
   );
 }
 function DoctorDialog({
+  status,
+  reviewing,
   diagnosis,
   busy,
   error,
   onOneClickRepair,
   onRepairAction,
-  onOpenAgentHelp,
   onDismiss,
 }: {
   diagnosis: GitDoctorDiagnosis;
   busy: boolean;
   error: string | null;
+  status: GitStatus;
+  reviewing: boolean;
   onOneClickRepair(): void;
   onRepairAction(action: GitRepairAction): void;
-  onOpenAgentHelp(): void;
   onDismiss(): void;
 }) {
   const tr = useI18n();
-  const canRepair = diagnosis.plan.action !== null;
-  const isRebaseRepair =
-    diagnosis.plan.action === 'preserve-local-and-abort' ||
-    diagnosis.plan.action === 'abort-rebase-or-merge';
+  const [preview, setPreview] = useState<{ ticket?: string; content: string } | null>(null);
+  const [response, setResponse] = useState('');
+  const failed = (e: unknown) => setResponse(e instanceof Error ? e.message : String(e));
+  const download = (json: string) => {
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    link.download = 'nexnote-diagnostics.json';
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const [timeline, setTimeline] = useState<{
+    events: Record<string, unknown>[];
+    before?: number;
+  } | null>(null);
+  const getEvents = (before?: number) =>
+    void invoke('git:doctor:timeline', { before }).then(setTimeline).catch(failed);
+  const health = status.runtime;
+  const editorBlocked = health?.incidents.some((i) => i.kind !== 'git-integration');
+  const canRepair =
+    diagnosis.plan.action !== null && (!editorBlocked || diagnosis.issue.category === 'conflict');
+  const isRebaseRepair = diagnosis.plan.action === 'preserve-local-and-abort';
   // DEV-090：应用自有文件冲突可自动收敛并继续同步——这是「真正解决」，作为首选。
   const isContinueRepair = diagnosis.plan.action === 'resolve-conflict-and-continue';
   const issueText = doctorIssueText(diagnosis.issue);
@@ -679,12 +694,139 @@ function DoctorDialog({
     <div
       role="dialog"
       aria-label={tr('git.doctor.title')}
-      className="fixed bottom-10 left-4 z-20 w-80 rounded border bg-card p-3 shadow"
+      className="fixed bottom-10 left-4 z-20 max-h-[80vh] w-80 overflow-auto rounded border bg-card p-3 shadow"
     >
-      <p className="font-medium">
-        {tr('git.doctor.heading', { message: issueText })}
-      </p>
+      <p className="font-medium">{tr('git.doctor.heading', { message: issueText })}</p>
       <p className="mt-1 text-xs">{diagnosis.explanation}</p>
+      {health && (
+        <section data-testid="sync-health" className="my-2 grid gap-1 border-y py-2 text-xs">
+          <strong>
+            {tr(`git.health.${health.phase}`)} {health.code}
+          </strong>
+          <p>
+            {tr('git.health.last')}{' '}
+            {health.lastSuccessAt ? new Date(health.lastSuccessAt).toLocaleString() : '—'}
+          </p>
+          <p>
+            {tr('git.health.retries')} {health.retries} · {tr('git.health.ahead')} {status.ahead}
+          </p>
+          {health.dueAt && (
+            <p>
+              {tr('git.health.next')} {new Date(health.dueAt).toLocaleString()}
+            </p>
+          )}
+          {health.incidents.map((i, n) => (
+            <p key={n}>
+              {tr(`git.health.${i.kind}`)} · {i.code} · {i.phase}
+            </p>
+          ))}
+          {editorBlocked && <p>{tr('git.health.resolveEditor')}</p>}
+          <button
+            type="button"
+            className="justify-self-start underline"
+            onClick={() => getEvents()}
+          >
+            {tr('git.health.history')}
+          </button>
+          {timeline && (
+            <div className="max-h-44 overflow-auto break-words">
+              {timeline.events.map((e, n) => (
+                <p className="mb-1 text-[11px]" key={n}>
+                  {new Date(Number(e.at)).toLocaleString()} ·{' '}
+                  {[e.stage, e.kind, e.phase, e.action, e.code, e.operationId]
+                    .filter(Boolean)
+                    .map(String)
+                    .join(' · ')}
+                </p>
+              ))}
+              {timeline.before && (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => getEvents(timeline.before)}
+                >
+                  {tr('git.health.more')}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+        <button
+          type="button"
+          className="underline"
+          onClick={() =>
+            void invoke('git:doctor:diagnostics')
+              .then((content) => setPreview({ content }))
+              .catch(failed)
+          }
+        >
+          {tr('git.doctor.previewDiagnostics')}
+        </button>
+        <button
+          type="button"
+          className="underline"
+          onClick={() =>
+            void invoke('git:doctor:previewExplanation').then(setPreview).catch(failed)
+          }
+        >
+          {tr('git.doctor.previewAI')}
+        </button>
+        {preview && (
+          <>
+            <pre className="max-h-40 w-full overflow-auto whitespace-pre-wrap break-all rounded border p-2">
+              {preview.content}
+            </pre>
+            {preview.ticket ? (
+              <button
+                type="button"
+                className="rounded bg-primary p-2 text-primary-foreground"
+                onClick={() => {
+                  const ticket = preview.ticket!;
+                  setPreview(null);
+                  void invoke('git:doctor:confirmExplanation', { ticket })
+                    .then((result) => setResponse(result.text))
+                    .catch(failed);
+                }}
+              >
+                {tr('git.doctor.confirmAI')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="rounded border p-2"
+                onClick={() => download(preview.content)}
+              >
+                {tr('git.doctor.exportDiagnostics')}
+              </button>
+            )}
+          </>
+        )}
+        {response && <p role="status">{response}</p>}
+      </div>
+      {reviewing && (
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">
+          {diagnosis.status.porcelain?.split('\0').filter(Boolean).join('\n')}
+        </pre>
+      )}
+      {!editorBlocked && diagnosis.issue.code === 'DIVERGED' && (
+        <div className="my-2 flex flex-wrap gap-2 text-xs">
+          {(['merge', 'rebase'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className="rounded border px-2 py-1"
+              disabled={busy}
+              onClick={() =>
+                onRepairAction(mode === 'merge' ? 'integrate-merge' : 'integrate-rebase')
+              }
+            >
+              {tr(mode === 'merge' ? 'git.doctor.integrate.merge' : 'git.doctor.integrate.rebase')}
+            </button>
+          ))}
+        </div>
+      )}
       {diagnosis.conflictFiles.length > 0 && (
         <p className="mt-1 text-[10px]">
           {tr('git.doctor.conflictFiles', {
@@ -705,7 +847,7 @@ function DoctorDialog({
               onClick={onOneClickRepair}
               className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
             >
-              {busy ? tr('git.doctor.busy.resolving') : tr('git.doctor.agentRepair')}
+              {busy ? tr('git.doctor.busy.resolving') : tr('git.doctor.repair')}
             </button>
             <button
               type="button"
@@ -715,13 +857,6 @@ function DoctorDialog({
               title={tr('git.doctor.title.continueRepair')}
             >
               {tr('git.doctor.preserveAbort')}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAgentHelp}
-              className="rounded border px-2 py-1 text-xs"
-            >
-              {tr('git.doctor.agentHelp')}
             </button>
           </>
         ) : canRepair && isRebaseRepair ? (
@@ -734,22 +869,6 @@ function DoctorDialog({
             >
               {busy ? tr('git.doctor.busy.preserving') : tr('git.doctor.preserveAbortRebase')}
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onRepairAction('force-abort-rebase-or-merge')}
-              className="rounded border border-destructive/40 px-2 py-1 text-xs text-destructive disabled:opacity-60"
-              title={tr('git.doctor.title.discardLocal')}
-            >
-              {busy ? tr('git.doctor.busy.aborting') : tr('git.doctor.discardLocal')}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAgentHelp}
-              className="rounded border px-2 py-1 text-xs"
-            >
-              {tr('git.doctor.agentHelp')}
-            </button>
           </>
         ) : canRepair ? (
           <button
@@ -758,17 +877,15 @@ function DoctorDialog({
             onClick={onOneClickRepair}
             className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
           >
-            {busy ? tr('git.doctor.busy.repairing') : tr('git.doctor.agentRepair')}
+            {busy
+              ? tr('git.doctor.busy.repairing')
+              : reviewing
+                ? tr('git.doctor.action.commit')
+                : diagnosis.plan.action === 'commit'
+                  ? tr('git.doctor.review')
+                  : tr('git.doctor.repair')}
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenAgentHelp}
-            className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground"
-          >
-            {tr('git.doctor.agentHelp')}
-          </button>
-        )}
+        ) : null}
         <button type="button" onClick={onDismiss} className="rounded border px-2 py-1 text-xs">
           {tr('git.doctor.dismiss')}
         </button>

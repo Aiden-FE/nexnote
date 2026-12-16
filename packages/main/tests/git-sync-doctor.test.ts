@@ -9,8 +9,8 @@ import {
   classifySyncIssue,
   sanitizeDiagnosticText,
 } from '../src/git/git-sync-doctor';
-import type { GitService } from '../src/git/git-service';
-import { GitServiceError } from '../src/git/git-service';
+import type { SyncEngine } from '../src/git/sync-engine';
+import { GitServiceError } from '../src/git/sync-engine';
 import type { GitStatus } from '@nexnote/shared';
 
 // Silence @typescript-eslint/no-unused-vars when the only references live inside
@@ -19,8 +19,8 @@ import type { GitStatus } from '@nexnote/shared';
 const _gitServiceErrorRef = GitServiceError;
 void _gitServiceErrorRef;
 
-/** 可控 GitService 替身：statusFor / commitManual / pull / push 全部可编程。 */
-type FakeGit = GitService & {
+/** 可控 SyncEngine 替身：statusFor / commitManual / pull / push 全部可编程。 */
+type FakeGit = SyncEngine & {
   statusFor: ReturnType<typeof vi.fn>;
   commitManual: ReturnType<typeof vi.fn>;
   pull: ReturnType<typeof vi.fn>;
@@ -29,6 +29,13 @@ type FakeGit = GitService & {
 };
 function fakeGit(status: Partial<GitStatus> = {}): FakeGit {
   return {
+    attemptRepair: (
+      _tx: unknown,
+      _action: string,
+      _evidence: string,
+      run: () => Promise<unknown>,
+    ) => run(),
+    runDoctor: (_root: string, action: () => Promise<unknown>) => action(),
     statusFor: vi.fn(async (): Promise<GitStatus> => ({
       repository: true,
       branch: 'main',
@@ -44,6 +51,7 @@ function fakeGit(status: Partial<GitStatus> = {}): FakeGit {
     commitManual: vi.fn(async () => ({ message: 'committed', status: {} as GitStatus })),
     pull: vi.fn(async () => ({ message: 'pulled', status: {} as GitStatus })),
     push: vi.fn(async () => ({ message: 'pushed', status: {} as GitStatus })),
+    canRepairTemplate: vi.fn(async () => true),
     rawStatusPorcelain: vi.fn(async () => [] as string[]),
     doctorFingerprint: vi.fn(async () => ({
       headOid: 'head-1',
@@ -152,7 +160,6 @@ describe('ADR-0023 doctor service text language authority', () => {
       'fatal: unrelated plumbing failure',
     );
   });
-
 });
 
 describe('classifySyncError（异常分类兜底）', () => {
@@ -241,7 +248,7 @@ describe('GitSyncDoctor 修复计划（白名单 + 禁止破坏命令）', () =>
     expect(d.issue.category).toBe('conflict');
     expect(d.plan.action).toBeNull();
     expect(d.plan.safe).toBe(false);
-    expect(d.plan.manualGuidance).toContain('Agent');
+    expect(d.plan.manualGuidance).toContain('手动解决冲突');
   });
   it('所有 commandPreview 均不含破坏性命令', async () => {
     for (const action of GIT_REPAIR_ACTIONS) {
@@ -395,12 +402,20 @@ describe('AI 解释（脱敏降级）', () => {
     expect(d.explanationSource).toBe('rules');
     expect(d.explanation).toContain('落后');
   });
-  it('AI 可用时返回 ai 解释', async () => {
+  it('自动诊断不调用 AI，只有确认一次性预览才发送', async () => {
     const ai = { chatCompletion: vi.fn(async () => ({ content: '远程有新版本，拉取即可同步。' })) };
     const { doctor } = doctorWith(fakeGit({ behind: 2 }), { ai });
-    const d = await doctor.diagnose();
-    expect(d.explanationSource).toBe('ai');
-    expect(ai.chatCompletion).toHaveBeenCalled();
+    await doctor.diagnose();
+    const preview = await doctor.previewExplanation();
+    expect(ai.chatCompletion).not.toHaveBeenCalled();
+    const d = await doctor.confirmExplanation(preview.ticket);
+    expect(d.source).toBe('ai');
+    expect(ai.chatCompletion).toHaveBeenCalledExactlyOnceWith({
+      feature: 'chat',
+      messages: [{ role: 'user', content: preview.content }],
+    });
+    await expect(doctor.confirmExplanation(preview.ticket)).rejects.toThrow();
+    expect(ai.chatCompletion).toHaveBeenCalledOnce();
   });
   it('AI 失败 → 规则降级不抛错', async () => {
     const ai = {
@@ -409,31 +424,33 @@ describe('AI 解释（脱敏降级）', () => {
       }),
     };
     const { doctor } = doctorWith(fakeGit({ behind: 2 }), { ai });
-    const d = await doctor.diagnose();
-    expect(d.explanationSource).toBe('rules');
+    const preview = await doctor.previewExplanation();
+    const d = await doctor.confirmExplanation(preview.ticket);
+    expect(d.source).toBe('rules');
   });
   it('AI 返回命令样式文本 → 丢弃降级为规则', async () => {
     const ai = {
       chatCompletion: vi.fn(async () => ({ content: '请执行 git reset --hard origin/main' })),
     };
     const { doctor } = doctorWith(fakeGit({ behind: 2 }), { ai });
-    const d = await doctor.diagnose();
-    expect(d.explanationSource).toBe('rules');
-    expect(d.explanation).not.toContain('reset');
+    const preview = await doctor.previewExplanation();
+    const d = await doctor.confirmExplanation(preview.ticket);
+    expect(d.source).toBe('rules');
+    expect(d.text).not.toContain('reset');
   });
 });
 
 describe('常量', () => {
-  it('TTL 默认 5 分钟；action 白名单包含 DEV-083 新增的 preserve/force abort', () => {
+  it('TTL 默认 5 分钟；中止操作必须先保留本地内容', () => {
     expect(GIT_DOCTOR_TICKET_TTL_MS).toBe(5 * 60_000);
     expect(GIT_REPAIR_ACTIONS).toEqual([
+      'integrate-merge',
+      'integrate-rebase',
       'commit',
       'pull',
       'push',
-      'abort-rebase-or-merge',
       'resolve-conflict-and-continue',
       'preserve-local-and-abort',
-      'force-abort-rebase-or-merge',
     ]);
   });
   it('GitSyncDoctorError 携带稳定 code', () => {
@@ -474,24 +491,32 @@ describe('DEV-082 rebase-in-progress 路径', () => {
     expect(diagnosis.plan.action).toBeNull();
   });
 
-  it('prepare(force-abort-rebase-or-merge) 与 preserve 均可签发票据并执行', async () => {
+  it('命令返回成功但操作标记残留时禁止报修复成功', async () => {
     const git = fakeGit({ rebaseInProgress: true });
-    git.abortInProgressRebaseOrMerge = vi.fn(async () => ({
-      message: '已中止未完成的 rebase/merge',
-      status: {} as GitStatus,
+    git.preserveLocalAndAbortRebaseOrMerge = vi.fn(async () => ({
+      message: 'verified',
+      root: 'vault',
+      preservedHead: 'a',
+      recoveryRef: 'ref',
+      replayStatus: 'not-needed' as const,
+      aheadCount: 0,
+      exported: 0,
+      replayed: 0,
+      failed: [],
+      recoveryDir: 'backup',
     }));
     const { doctor } = doctorWith(git);
-    const { ticket } = await doctor.prepare('force-abort-rebase-or-merge');
+    const { ticket } = await doctor.prepare('preserve-local-and-abort');
     expect(ticket).toMatch(/^[0-9a-f-]{36}$/i);
-    await doctor.execute(ticket);
-    expect(git.abortInProgressRebaseOrMerge).toHaveBeenCalledOnce();
+    await expect(doctor.execute(ticket)).rejects.toMatchObject({ code: 'REPAIR_UNVERIFIED' });
+    expect(git.preserveLocalAndAbortRebaseOrMerge).toHaveBeenCalledOnce();
   });
 
   it('execute 期间 rebase 已自然结束 → NO_OPERATION，doctor 不再触发 abort', async () => {
     const git = fakeGit({ rebaseInProgress: true });
-    git.abortInProgressRebaseOrMerge = vi.fn();
+    git.preserveLocalAndAbortRebaseOrMerge = vi.fn();
     const { doctor } = doctorWith(git);
-    const { ticket } = await doctor.prepare('force-abort-rebase-or-merge');
+    const { ticket } = await doctor.prepare('preserve-local-and-abort');
     // simulate the rebase being resolved or aborted before the user clicked confirm
     git.statusFor.mockResolvedValue({
       repository: true,
@@ -505,12 +530,22 @@ describe('DEV-082 rebase-in-progress 路径', () => {
       usingSystemGit: false,
     });
     await expect(doctor.execute(ticket)).rejects.toMatchObject({ code: 'NO_OPERATION' });
-    expect(git.abortInProgressRebaseOrMerge).not.toHaveBeenCalled();
+    expect(git.preserveLocalAndAbortRebaseOrMerge).not.toHaveBeenCalled();
   });
 });
 
 describe('DEV-090 应用自有文件冲突自动解决并继续', () => {
-  it('冲突文件只有 .gitignore 时默认推荐 resolve-conflict-and-continue', async () => {
+  it('未知规则或用户手改的 .gitignore 只能保留现场', async () => {
+    const git = fakeGit({ rebaseInProgress: true, conflict: true });
+    git.rawStatusPorcelain = vi.fn(async () => ['.gitignore']);
+    git.canRepairTemplate = vi.fn(async () => false);
+    const { doctor } = doctorWith(git);
+    expect((await doctor.diagnose()).plan.action).toBe('preserve-local-and-abort');
+    await expect(doctor.prepare('resolve-conflict-and-continue')).rejects.toMatchObject({
+      code: 'ACTION_NOT_ALLOWED',
+    });
+  });
+  it('仅有模板证据的 .gitignore 时默认推荐 resolve-conflict-and-continue', async () => {
     const git = fakeGit({ rebaseInProgress: true, conflict: true });
     git.rawStatusPorcelain = vi.fn(async () => ['.gitignore']);
     const { doctor } = doctorWith(git);
@@ -531,10 +566,10 @@ describe('DEV-090 应用自有文件冲突自动解决并继续', () => {
   it('execute(resolve-conflict-and-continue) 经 TOCTOU 校验后调用 service 并返回 message', async () => {
     const git = fakeGit({ rebaseInProgress: true, conflict: true });
     git.rawStatusPorcelain = vi.fn(async () => ['.gitignore']);
-    git.resolveConflictAndContinue = vi.fn(async () => ({
-      message: '已自动解决同步冲突并完成 rebase',
-      status: {} as GitStatus,
-    }));
+    git.resolveConflictAndContinue = vi.fn(async () => {
+      git.statusFor.mockResolvedValue(await fakeGit({}).statusFor('vault'));
+      return { message: '已自动解决同步冲突并完成 rebase', status: {} as GitStatus };
+    });
     const { doctor } = doctorWith(git);
     const { ticket } = await doctor.prepare('resolve-conflict-and-continue');
     const result = await doctor.execute(ticket);

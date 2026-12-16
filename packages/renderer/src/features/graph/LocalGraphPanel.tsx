@@ -37,7 +37,7 @@ function LocalGraphPanel() {
   const center = activeTab?.pagePath ?? null;
 
   useEffect(() => {
-    if (status === 'idle' || status === 'stale' || status === 'error') void loadGraph();
+    if (status === 'idle' || status === 'stale') void loadGraph();
   }, [status, loadGraph]);
 
   const local = useMemo(() => localGraph(graph, center, hops), [graph, center, hops]);

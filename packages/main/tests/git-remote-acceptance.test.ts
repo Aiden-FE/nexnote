@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { simpleGit } from 'simple-git';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
 
 const enabled = process.env.NEXNOTE_GIT_ACCEPT === '1';
 const scenarios = [
@@ -37,9 +37,9 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-describe.runIf(enabled)('credentialed GitService remote acceptance', () => {
+describe.runIf(enabled)('credentialed SyncEngine remote acceptance', () => {
   for (const [label, url] of scenarios) {
-    it(`${label}: GitService addRemote/push/pull round trip`, async () => {
+    it(`${label}: SyncEngine addRemote/push/pull round trip`, async () => {
       if (!url)
         throw new Error(
           `Missing ${label === 'HTTPS public' ? 'NEXNOTE_GIT_HTTPS_PUBLIC_URL' : 'NEXNOTE_GIT_SSH_PRIVATE_URL'}`,
@@ -47,7 +47,7 @@ describe.runIf(enabled)('credentialed GitService remote acceptance', () => {
       const branch = `nexnote-acceptance-${Date.now()}-${label.startsWith('HTTPS') ? 'https' : 'ssh'}`;
       const first = temp('accept-first');
       const second = temp('accept-second');
-      const firstService = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+      const firstService = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0 });
       firstService.setRoot(first);
       await firstService.initialize(first);
       const firstGit = simpleGit({ baseDir: first });
@@ -62,7 +62,7 @@ describe.runIf(enabled)('credentialed GitService remote acceptance', () => {
       await secondGit.addRemote('origin', url);
       await secondGit.fetch('origin', branch);
       await secondGit.checkout(['-b', branch, '--track', `origin/${branch}`]);
-      const secondService = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+      const secondService = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0 });
       secondService.setRoot(second);
       await secondGit.raw(['commit', '--allow-empty', '-m', 'nexnote:acceptance: collaborator']);
       await secondService.push();

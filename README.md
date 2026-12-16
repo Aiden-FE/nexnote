@@ -31,6 +31,8 @@ NexNote currently ships desktop builds for:
 
 [Download from GitHub Releases](https://github.com/Aiden-FE/nexnote/releases/latest). See the [FAQ](docs/faq.md) for platform-specific installation notes. Release artifacts may require manual Gatekeeper or SmartScreen confirmation; this project does not claim signing or notarization unless a release explicitly documents it.
 
+[Desktop sync upgrades and recovery (简体中文)](docs/desktop-sync-recovery.md)
+
 ## Privacy and control
 
 Your vault remains local and there is no NexNote account or hosted backend. Provider keys are stored in the system keychain. Normal editing, saving, navigation, and selection changes do not create AI requests; AI actions require explicit intent and follow the selected permission mode.

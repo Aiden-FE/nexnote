@@ -9,21 +9,21 @@ import type {
   GitSyncIssue,
   GitSyncIssueCategory,
 } from '@nexnote/shared';
-import type { GitService } from './git-service';
-import { GitServiceError, SELF_RESOLVABLE_CONFLICT_FILES, sanitizeRemoteText } from './git-service';
+import type { SyncEngine } from './sync-engine';
+import { GitServiceError, SELF_RESOLVABLE_CONFLICT_FILES, sanitizeRemoteText } from './sync-engine';
 import type { AiService } from '../ai/ai-service';
 import { tCurrent } from '@nexnote/shared';
 
 /** 修复票据 TTL：预览到显式确认执行之间的最大窗口。 */
 export const GIT_DOCTOR_TICKET_TTL_MS = 5 * 60_000;
 export const GIT_REPAIR_ACTIONS: readonly GitRepairAction[] = [
+  'integrate-merge',
+  'integrate-rebase',
   'commit',
   'pull',
   'push',
-  'abort-rebase-or-merge',
   'resolve-conflict-and-continue',
   'preserve-local-and-abort',
-  'force-abort-rebase-or-merge',
 ];
 
 const ISSUE_MESSAGE_KEYS: Record<string, string> = {
@@ -55,13 +55,13 @@ const MANUAL_GUIDANCE_KEYS: Record<GitSyncIssueCategory, string> = {
 };
 
 const REPAIR_ACTION_KEYS: Record<GitRepairAction, string> = {
+  'integrate-merge': 'git.doctor.integrate.merge',
+  'integrate-rebase': 'git.doctor.integrate.rebase',
   commit: 'git.doctor.action.commit',
   pull: 'git.doctor.action.pull',
   push: 'git.doctor.action.push',
-  'abort-rebase-or-merge': 'git.doctor.action.abort-rebase-or-merge',
   'resolve-conflict-and-continue': 'git.doctor.action.resolve-conflict-and-continue',
   'preserve-local-and-abort': 'git.doctor.action.preserve-local-and-abort',
-  'force-abort-rebase-or-merge': 'git.doctor.action.force-abort-rebase-or-merge',
 };
 
 /** 分类 / 修复命令预览这类用户可读服务状态在主进程按当前语言成文。 */
@@ -93,6 +93,7 @@ export class GitSyncDoctorError extends Error {
       | 'PRESERVE_LOCAL_FAILED'
       | 'CONFLICT_NOT_SELF_RESOLVABLE'
       | 'CONFLICT_CONTINUE_FAILED'
+      | 'REPAIR_UNVERIFIED'
       | 'STATUS_FAILED',
   ) {
     super(message);
@@ -104,12 +105,12 @@ interface DoctorTicket {
   root: string;
   action: GitRepairAction;
   snapshot: GitDoctorStatusSnapshot;
-  fingerprint?: Awaited<ReturnType<GitService['doctorFingerprint']>>;
+  fingerprint?: Awaited<ReturnType<SyncEngine['doctorFingerprint']>>;
   expiresAt: number;
 }
 
 export interface GitSyncDoctorDeps {
-  git: GitService;
+  git: SyncEngine;
   /** 可选：未配置 AI 时自动降级为规则解释（explanationSource: 'rules'）。 */
   ai?: Pick<AiService, 'chatCompletion'>;
   getRoot: () => string | null;
@@ -127,7 +128,7 @@ function snapshotOf(
     conflict: boolean;
     rebaseInProgress?: boolean;
   },
-  fingerprint?: Awaited<ReturnType<GitService['doctorFingerprint']>>,
+  fingerprint?: Awaited<ReturnType<SyncEngine['doctorFingerprint']>>,
 ): GitDoctorStatusSnapshot {
   const snapshot: GitDoctorStatusSnapshot = {
     branch: status.branch,
@@ -152,7 +153,7 @@ function sameFiles(
   );
 }
 
-type DoctorFingerprint = Awaited<ReturnType<GitService['doctorFingerprint']>>;
+type DoctorFingerprint = Awaited<ReturnType<SyncEngine['doctorFingerprint']>>;
 
 /** 诊断快照若带内容指纹则直接复用，避免 prepare 二次读仓库。 */
 function fingerprintFromSnapshot(snapshot: GitDoctorStatusSnapshot): DoctorFingerprint | undefined {
@@ -163,6 +164,7 @@ function fingerprintFromSnapshot(snapshot: GitDoctorStatusSnapshot): DoctorFinge
     ? {
         headOid: snapshot.headOid,
         remoteOid: snapshot.remoteOid,
+        targetDigest: snapshot.targetDigest,
         porcelain: snapshot.porcelain,
         files: snapshot.files,
       }
@@ -336,7 +338,6 @@ function planFor(
       // DEV-083: rebase/merge 暂停时的默认推荐动作改为「保留本地 ahead 提交并中止」。
       // 这避免了 `git rebase --abort` 把用户未推送的笔记提交也撤回的副作用——
       // 用户感知到的「内容被还原」正是这个根源。
-      // 旧的 `abort-rebase-or-merge` 仍然保留在白名单里供显式降级使用。
       if (status.rebaseInProgress) {
         return {
           action: 'preserve-local-and-abort',
@@ -481,15 +482,21 @@ export class GitSyncDoctor {
         message: classifiedError.message,
       };
     }
-    const { action, plan } = planFor(classified.category, snapshot, conflictFiles);
+    const allowedFiles =
+      conflictFiles.length === 1 &&
+      conflictFiles[0] === '.gitignore' &&
+      (await this.deps.git.canRepairTemplate(root))
+        ? conflictFiles
+        : [];
+    const { action, plan } = planFor(classified.category, snapshot, allowedFiles);
     const base = ruleExplanation(classified, snapshot);
-    const ai = await this.explain(base, classified);
+
     return {
       issue: classified,
       plan: { action, ...plan },
       conflictFiles,
-      explanation: ai.text,
-      explanationSource: ai.source,
+      explanation: base,
+      explanationSource: 'rules',
       status: snapshot,
     };
   }
@@ -514,20 +521,11 @@ export class GitSyncDoctor {
         tCurrent('git.doctor.error.CONFLICT_PRESENT'),
         'CONFLICT_PRESENT',
       );
-    const { allowedAction } = planFor(category, diagnosis.status, diagnosis.conflictFiles);
-    // DEV-083: REBASE_IN_PROGRESS 的 plan 默认推荐 preserve-local-and-abort，
-    // 但弹窗同时提供 force-abort（用户显式放弃本地）与旧 abort 入口；
-    // 三个 abort 系 action 都被允许签发票据，安全边界由 execute 的
-    // TOCTOU + GitService 层保持。
-    // DEV-090: 冲突可自动收敛时额外允许 resolve-conflict-and-continue。
-    const abortFamily: readonly GitRepairAction[] = [
-      'abort-rebase-or-merge',
-      'resolve-conflict-and-continue',
-      'preserve-local-and-abort',
-      'force-abort-rebase-or-merge',
-    ];
+    const allowedAction = diagnosis.plan.action;
     const actionAllowed =
-      allowedAction === action || (code === 'REBASE_IN_PROGRESS' && abortFamily.includes(action));
+      (code === 'DIVERGED' && (action === 'integrate-merge' || action === 'integrate-rebase')) ||
+      allowedAction === action ||
+      (code === 'REBASE_IN_PROGRESS' && action === 'preserve-local-and-abort');
     if (!actionAllowed)
       throw new GitSyncDoctorError(
         tCurrent('git.doctor.error.ACTION_NOT_ALLOWED', {
@@ -554,139 +552,163 @@ export class GitSyncDoctor {
 
   /**
    * 显式确认执行：ticket 一次性消费 + TTL + root/action/status 三重 TOCTOU 校验。
-   * 只调用 GitService 既有安全路径（commitManual / pull / push），无其它命令入口。
+   * 只调用 SyncEngine 既有安全路径（commitManual / pull / push），无其它命令入口。
    */
   async execute(ticket: string): Promise<GitDoctorRepairExecuteResult> {
     const entry = this.tickets.get(ticket);
     if (!entry)
       throw new GitSyncDoctorError(tCurrent('git.doctor.error.INVALID_TICKET'), 'INVALID_TICKET');
     this.tickets.delete(ticket); // 一次性：无论成败都消费
-    if (entry.expiresAt <= this.now())
-      throw new GitSyncDoctorError(tCurrent('git.doctor.error.TICKET_EXPIRED'), 'TICKET_EXPIRED');
-    if (this.deps.getRoot() !== entry.root)
-      throw new GitSyncDoctorError(tCurrent('git.doctor.error.ROOT_CHANGED'), 'ROOT_CHANGED');
-    // TOCTOU：execute 前重新取完整快照（含内容指纹），与 prepare 时不一致即拒绝。
-    // statusFor 失败时以稳定错误码返回，避免原始异常消息经 IPC 暴露。
-    let status;
-    try {
-      status = await this.deps.git.statusFor(entry.root);
-    } catch {
-      throw new GitSyncDoctorError(tCurrent('git.doctor.error.STATUS_FAILED'), 'STATUS_FAILED');
-    }
-    const [snapshot, fingerprint] = await this.captureSnapshot(entry.root, status);
-    const sameRootState =
-      snapshot.branch === entry.snapshot.branch &&
-      snapshot.changed === entry.snapshot.changed &&
-      snapshot.ahead === entry.snapshot.ahead &&
-      snapshot.behind === entry.snapshot.behind &&
-      snapshot.remote === entry.snapshot.remote &&
-      snapshot.conflict === entry.snapshot.conflict;
-    const sameContent =
-      entry.fingerprint !== undefined &&
-      fingerprint !== undefined &&
-      entry.fingerprint.headOid === fingerprint.headOid &&
-      entry.fingerprint.remoteOid === fingerprint.remoteOid &&
-      entry.fingerprint.porcelain === fingerprint.porcelain &&
-      sameFiles(entry.fingerprint.files, fingerprint.files);
-    // DEV-082/083: a rebase that ended on its own between prepare and execute
-    // is the only drift we want to translate into NO_OPERATION rather than the
-    // blanket STATE_DRIFT. Resolve that case first so users get an accurate
-    // "already resolved" message instead of "you must re-diagnose".
-    if (
-      (entry.action === 'abort-rebase-or-merge' ||
-        entry.action === 'preserve-local-and-abort' ||
-        entry.action === 'force-abort-rebase-or-merge' ||
-        entry.action === 'resolve-conflict-and-continue') &&
-      !(snapshot.rebaseInProgress ?? false)
-    )
-      throw new GitSyncDoctorError(tCurrent('git.doctor.error.NO_OPERATION'), 'NO_OPERATION');
-    if (!sameRootState || !sameContent)
-      throw new GitSyncDoctorError(tCurrent('git.doctor.error.STATE_DRIFT'), 'STATE_DRIFT');
-    // DEV-082: a true unmerged-index conflict still aborts even for the abort
-    // action — `git rebase --abort` may refuse to run when the user has staged
-    // partial resolutions that diverge from the original HEAD, so refuse early.
-    // A paused rebase can have an unmerged index; the service backs up the
-    // original branch before aborting, without trying to replay the conflict.
-    // DEV-090: resolve-conflict-and-continue exists precisely to consume that
-    // unmerged index, so it is allowed through this guard too.
-    if (
-      snapshot.conflict &&
-      entry.action !== 'abort-rebase-or-merge' &&
-      entry.action !== 'preserve-local-and-abort' &&
-      entry.action !== 'force-abort-rebase-or-merge' &&
-      entry.action !== 'resolve-conflict-and-continue'
-    )
-      throw new GitSyncDoctorError(
-        tCurrent('git.doctor.error.CONFLICT_PRESENT'),
-        'CONFLICT_PRESENT',
-      );
+    return this.deps.git.runDoctor(entry.root, async (tx) => {
+      if (entry.expiresAt <= this.now())
+        throw new GitSyncDoctorError(tCurrent('git.doctor.error.TICKET_EXPIRED'), 'TICKET_EXPIRED');
+      if (this.deps.getRoot() !== entry.root)
+        throw new GitSyncDoctorError(tCurrent('git.doctor.error.ROOT_CHANGED'), 'ROOT_CHANGED');
+      // TOCTOU：execute 前重新取完整快照（含内容指纹），与 prepare 时不一致即拒绝。
+      // statusFor 失败时以稳定错误码返回，避免原始异常消息经 IPC 暴露。
+      let status;
+      try {
+        status = await this.deps.git.statusFor(entry.root);
+      } catch {
+        throw new GitSyncDoctorError(tCurrent('git.doctor.error.STATUS_FAILED'), 'STATUS_FAILED');
+      }
+      const [snapshot, fingerprint] = await this.captureSnapshot(entry.root, status);
+      const sameRootState =
+        snapshot.branch === entry.snapshot.branch &&
+        snapshot.changed === entry.snapshot.changed &&
+        snapshot.ahead === entry.snapshot.ahead &&
+        snapshot.behind === entry.snapshot.behind &&
+        snapshot.remote === entry.snapshot.remote &&
+        snapshot.conflict === entry.snapshot.conflict;
+      const sameContent =
+        entry.fingerprint !== undefined &&
+        fingerprint !== undefined &&
+        entry.fingerprint.headOid === fingerprint.headOid &&
+        entry.fingerprint.remoteOid === fingerprint.remoteOid &&
+        entry.fingerprint.targetDigest === fingerprint.targetDigest &&
+        entry.fingerprint.porcelain === fingerprint.porcelain &&
+        sameFiles(entry.fingerprint.files, fingerprint.files);
+      // DEV-082/083: a rebase that ended on its own between prepare and execute
+      // is the only drift we want to translate into NO_OPERATION rather than the
+      // blanket STATE_DRIFT. Resolve that case first so users get an accurate
+      // "already resolved" message instead of "you must re-diagnose".
+      if (
+        (entry.action === 'preserve-local-and-abort' ||
+          entry.action === 'resolve-conflict-and-continue') &&
+        !(snapshot.rebaseInProgress ?? false)
+      )
+        throw new GitSyncDoctorError(tCurrent('git.doctor.error.NO_OPERATION'), 'NO_OPERATION');
+      if (!sameRootState || !sameContent)
+        throw new GitSyncDoctorError(tCurrent('git.doctor.error.STATE_DRIFT'), 'STATE_DRIFT');
+      // DEV-082: a true unmerged-index conflict still aborts even for the abort
+      // action — `git rebase --abort` may refuse to run when the user has staged
+      // partial resolutions that diverge from the original HEAD, so refuse early.
+      // A paused rebase can have an unmerged index; the service backs up the
+      // original branch before aborting, without trying to replay the conflict.
+      // DEV-090: resolve-conflict-and-continue exists precisely to consume that
+      // unmerged index, so it is allowed through this guard too.
+      if (
+        snapshot.conflict &&
+        entry.action !== 'preserve-local-and-abort' &&
+        entry.action !== 'resolve-conflict-and-continue'
+      )
+        throw new GitSyncDoctorError(
+          tCurrent('git.doctor.error.CONFLICT_PRESENT'),
+          'CONFLICT_PRESENT',
+        );
 
-    let message: string;
-    let preserve: GitDoctorRepairExecuteResult['preserve'] | undefined;
-    if (entry.action === 'commit') {
-      await this.deps.git.commitManual(tCurrent('git.service.doctorPreSyncMessage'));
-      message = tCurrent('git.doctor.result.commit');
-    } else if (entry.action === 'pull') {
-      await this.deps.git.pull();
-      message = tCurrent('git.doctor.result.pull');
-    } else if (entry.action === 'abort-rebase-or-merge') {
-      await this.deps.git.abortInProgressRebaseOrMerge();
-      message = tCurrent('git.doctor.result.abort');
-    } else if (entry.action === 'resolve-conflict-and-continue') {
-      try {
-        message = (await this.deps.git.resolveConflictAndContinue()).message;
-      } catch (error) {
-        if (error instanceof GitServiceError) {
-          if (error.code === 'NO_OPERATION')
-            throw new GitSyncDoctorError(error.message, 'NO_OPERATION');
-          if (error.code === 'CONFLICT_NOT_SELF_RESOLVABLE')
-            throw new GitSyncDoctorError(error.message, 'CONFLICT_NOT_SELF_RESOLVABLE');
-          if (error.code === 'CONFLICT_CONTINUE_FAILED')
-            throw new GitSyncDoctorError(error.message, 'CONFLICT_CONTINUE_FAILED');
+      const evidence = JSON.stringify([
+        fingerprint!.stableDigest,
+        fingerprint!.headOid,
+        fingerprint!.remoteOid,
+        fingerprint!.porcelain,
+        fingerprint!.files,
+      ]);
+      return this.deps.git.attemptRepair(tx, entry.action, evidence, async () => {
+        let message: string;
+        let preserve: GitDoctorRepairExecuteResult['preserve'] | undefined;
+        if (entry.action === 'integrate-merge' || entry.action === 'integrate-rebase') {
+          if (!fingerprint?.headOid || !fingerprint.remoteOid)
+            throw new GitSyncDoctorError(tCurrent('git.doctor.error.STATE_DRIFT'), 'STATE_DRIFT');
+          await this.deps.git.integrate(
+            tx,
+            entry.action === 'integrate-merge' ? 'merge' : 'rebase',
+            fingerprint.headOid,
+            fingerprint.remoteOid,
+          );
+          message = tCurrent('git.doctor.integrated');
+        } else if (entry.action === 'commit') {
+          await this.deps.git.commitManual(
+            tCurrent('git.service.doctorPreSyncMessage'),
+            tx,
+            fingerprint,
+          );
+          message = tCurrent('git.doctor.result.commit');
+        } else if (entry.action === 'pull') {
+          await this.deps.git.pull({}, tx);
+          message = tCurrent('git.doctor.result.pull');
+        } else if (entry.action === 'resolve-conflict-and-continue') {
+          try {
+            message = (await this.deps.git.resolveConflictAndContinue(tx)).message;
+          } catch (error) {
+            if (error instanceof GitServiceError) {
+              if (error.code === 'NO_OPERATION')
+                throw new GitSyncDoctorError(error.message, 'NO_OPERATION');
+              if (error.code === 'CONFLICT_NOT_SELF_RESOLVABLE')
+                throw new GitSyncDoctorError(error.message, 'CONFLICT_NOT_SELF_RESOLVABLE');
+              if (error.code === 'CONFLICT_CONTINUE_FAILED')
+                throw new GitSyncDoctorError(error.message, 'CONFLICT_CONTINUE_FAILED');
+            }
+            throw error;
+          }
+        } else if (entry.action === 'preserve-local-and-abort') {
+          let result;
+          try {
+            result = await this.deps.git.preserveLocalAndAbortRebaseOrMerge(tx);
+          } catch (error) {
+            if (error instanceof GitServiceError) {
+              if (error.code === 'NO_OPERATION')
+                throw new GitSyncDoctorError(error.message, 'NO_OPERATION');
+              if (error.code === 'NO_AHEAD_TO_PRESERVE')
+                throw new GitSyncDoctorError(error.message, 'NO_AHEAD_TO_PRESERVE');
+              if (error.code === 'PRESERVE_LOCAL_FAILED')
+                throw new GitSyncDoctorError(error.message, 'PRESERVE_LOCAL_FAILED');
+            }
+            throw error;
+          }
+          preserve = {
+            aheadCount: result.aheadCount,
+            exported: result.exported,
+            replayed: result.replayed,
+            preservedHead: result.preservedHead,
+            recoveryRef: result.recoveryRef,
+            replayStatus: result.replayStatus,
+            failed: result.failed,
+            recoveryDir: result.recoveryDir,
+          };
+          message = result.message;
+        } else {
+          await this.deps.git.push(tx);
+          message = tCurrent('git.doctor.result.push');
         }
-        throw error;
-      }
-    } else if (entry.action === 'preserve-local-and-abort') {
-      let result;
-      try {
-        result = await this.deps.git.preserveLocalAndAbortRebaseOrMerge();
-      } catch (error) {
-        if (error instanceof GitServiceError) {
-          if (error.code === 'NO_OPERATION')
-            throw new GitSyncDoctorError(error.message, 'NO_OPERATION');
-          if (error.code === 'NO_AHEAD_TO_PRESERVE')
-            throw new GitSyncDoctorError(error.message, 'NO_AHEAD_TO_PRESERVE');
-          if (error.code === 'PRESERVE_LOCAL_FAILED')
-            throw new GitSyncDoctorError(error.message, 'PRESERVE_LOCAL_FAILED');
+        let after;
+        try {
+          after = await this.deps.git.statusFor(entry.root);
+        } catch {
+          throw new GitSyncDoctorError(
+            tCurrent('git.doctor.error.STATUS_AFTER_REPAIR_FAILED'),
+            'STATUS_FAILED',
+          );
         }
-        throw error;
-      }
-      preserve = {
-        aheadCount: result.aheadCount,
-        exported: result.exported,
-        replayed: result.replayed,
-        failed: result.failed,
-        recoveryDir: result.recoveryDir,
-      };
-      message = result.message;
-    } else if (entry.action === 'force-abort-rebase-or-merge') {
-      await this.deps.git.abortInProgressRebaseOrMerge();
-      message = tCurrent('git.doctor.result.forceAbort');
-    } else {
-      await this.deps.git.push();
-      message = tCurrent('git.doctor.result.push');
-    }
-    let after;
-    try {
-      after = await this.deps.git.statusFor(entry.root);
-    } catch {
-      throw new GitSyncDoctorError(
-        tCurrent('git.doctor.error.STATUS_AFTER_REPAIR_FAILED'),
-        'STATUS_FAILED',
-      );
-    }
-    const [afterSnapshot] = await this.captureSnapshot(entry.root, after);
-    return { message, status: afterSnapshot, ...(preserve ? { preserve } : {}) };
+        if (!after.repository || after.conflict || after.rebaseInProgress)
+          throw new GitSyncDoctorError(
+            tCurrent('git.doctor.error.STATUS_AFTER_REPAIR_FAILED'),
+            'REPAIR_UNVERIFIED',
+          );
+        const [afterSnapshot] = await this.captureSnapshot(entry.root, after);
+        return { message, status: afterSnapshot, ...(preserve ? { preserve } : {}) };
+      });
+    });
   }
 
   /** 渲染层「忽略」：清空所有未消费票据。 */
@@ -696,7 +718,7 @@ export class GitSyncDoctor {
 
   private async fingerprintOf(
     root: string,
-  ): Promise<Awaited<ReturnType<GitService['doctorFingerprint']>> | undefined> {
+  ): Promise<Awaited<ReturnType<SyncEngine['doctorFingerprint']>> | undefined> {
     try {
       return await this.deps.git.doctorFingerprint(root);
     } catch {
@@ -710,9 +732,9 @@ export class GitSyncDoctor {
    */
   private async captureSnapshot(
     root: string,
-    status: Awaited<ReturnType<GitService['statusFor']>>,
+    status: Awaited<ReturnType<SyncEngine['statusFor']>>,
   ): Promise<
-    [GitDoctorStatusSnapshot, Awaited<ReturnType<GitService['doctorFingerprint']>> | undefined]
+    [GitDoctorStatusSnapshot, Awaited<ReturnType<SyncEngine['doctorFingerprint']>> | undefined]
   > {
     if (!status.repository)
       return [snapshotOf(status), { headOid: null, remoteOid: null, porcelain: '', files: [] }];
@@ -735,24 +757,56 @@ export class GitSyncDoctor {
     }
   }
 
-  /** AI 解释（脱敏输入，纯文本输出；失败/未配置 → 规则降级）。 */
-  private async explain(
-    base: string,
-    issue: GitSyncIssue,
-  ): Promise<{ text: string; source: 'ai' | 'rules' }> {
+  private explanation?: {
+    root: string | null;
+    content: string;
+    ticket: string;
+    expires: number;
+    base: string;
+  };
+
+  async previewExplanation() {
+    const root = this.deps.getRoot();
+    const diagnosis = await this.diagnose();
+    if (!root || this.deps.getRoot() !== root) throw Error('STALE_VAULT');
+    const { issue, status } = diagnosis;
+    const content =
+      '请用简体中文解释此 Git 同步状态及安全下一步。只输出简短说明，不输出命令或索要凭据。\n' +
+      JSON.stringify({
+        category: issue.category,
+        code: issue.code,
+        ahead: status.ahead,
+        behind: status.behind,
+        changed: status.changed,
+        conflict: status.conflict,
+      });
+    const ticket = randomUUID();
+    this.explanation = {
+      root,
+      content,
+      ticket,
+      expires: this.now() + this.ttlMs,
+      base: diagnosis.explanation,
+    };
+    return { ticket, content };
+  }
+
+  async confirmExplanation(ticket: string): Promise<{ text: string; source: 'ai' | 'rules' }> {
+    const preview = this.explanation;
+    this.explanation = undefined;
+    if (
+      !preview ||
+      ticket !== preview.ticket ||
+      preview.root !== this.deps.getRoot() ||
+      preview.expires <= this.now()
+    )
+      throw Error('EXPLANATION_EXPIRED');
+    const { base, content } = preview;
     if (!this.deps.ai) return { text: base, source: 'rules' };
     try {
       const result = await this.deps.ai.chatCompletion({
         feature: 'chat',
-        messages: [
-          {
-            role: 'user',
-            content:
-              `你是笔记应用的同步助手。用一两句简体中文向用户解释下面这个 Git 同步问题的影响，` +
-              `并给出安全的下一步建议。只输出解释文字；不要输出任何命令、代码或 JSON；` +
-              `不要请求或猜测任何凭据。问题：${issue.category}（${issue.code}）；状态：${base}`,
-          },
-        ],
+        messages: [{ role: 'user', content }],
       });
       const text = result.content.trim();
       // 防御：若模型仍返回了命令样式文本，丢弃并降级为规则文案。

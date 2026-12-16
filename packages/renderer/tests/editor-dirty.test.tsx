@@ -30,10 +30,6 @@ function installBridge(options?: {
   let diskText = '# 测试页\n\n';
   let version = 1;
   let writes = 0;
-  let resolveFirstSaveStat!: () => void;
-  const firstSaveStat = new Promise<void>((resolve) => {
-    resolveFirstSaveStat = resolve;
-  });
   const listeners = new Map<string, Set<Listener>>();
 
   useSettingsStore.setState({
@@ -52,7 +48,6 @@ function installBridge(options?: {
       if (channel === 'fs:exists') return { ok: true, data: path === tab.pagePath };
       if (channel === 'fs:readTextFile') return { ok: true, data: diskText };
       if (channel === 'fs:stat') {
-        if (writes === 1) resolveFirstSaveStat();
         return {
           ok: true,
           data: {
@@ -70,7 +65,10 @@ function installBridge(options?: {
         await options?.onWrite?.(content, writes);
         diskText = content;
         version += 1;
-        return { ok: true, data: undefined };
+        return {
+          ok: true,
+          data: { path, kind: 'file', size: diskText.length, modifiedAt: `v${version}` },
+        };
       }
       if (channel === 'fs:listDir') return { ok: true, data: [] };
       if (channel === 'index:backlinks' || channel === 'index:pageSummaries') {
@@ -94,7 +92,9 @@ function installBridge(options?: {
         listener({ kind: 'change', path: tab.pagePath });
       }
     },
-    firstSaveStat,
+    get text() {
+      return diskText;
+    },
     get writes() {
       return writes;
     },
@@ -176,10 +176,11 @@ describe('EditorView dirty 生命周期', () => {
     });
     await act(async () => {
       releaseFirstWrite();
-      await bridge.firstSaveStat;
-      await Promise.resolve();
+      await getActiveEditor()!.flushPendingSave();
     });
     expect(bridge.writes).toBe(2);
+    expect(bridge.text).toContain('第一笔');
+    expect(bridge.text).toContain('第二笔');
 
     await act(async () => {
       bridge.emitExternalChange('# 外部版本\n');

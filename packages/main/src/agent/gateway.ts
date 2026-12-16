@@ -26,23 +26,8 @@ import { tCurrent } from '@nexnote/shared';
 const TTL_MS = 10 * 60_000;
 export const AGENT_SCENARIO_PROFILES: Record<AgentScenario, { system: string; tools: string[] }> = {
   chat: {
-    system:
-      '你是 NexNote 内置知识库对话助手。基于提供的上下文回答，不要编造来源。\n' +
-      '【硬约束】当用户消息携带「同步医生诊断」chip（chip.kind=sync-doctor）时，' +
-      '你必须立即调用 git_doctor_repair 工具，参数 action=医生推荐的 action（chip 文本里"推荐操作："那一行的值）。' +
-      '你的目标是真正解决同步问题、完成同步，而不是回避它：' +
-      '若医生推荐 resolve-conflict-and-continue，就用它（它会规范化应用自有文件并继续 rebase 与推送）；' +
-      '不要改用 abort 系动作让同步停在中途，除非用户明确要求放弃本地改动。' +
-      '不允许先问"是否执行"、不允许输出步骤说明、不要让用户手动操作终端。' +
-      '回复流程固定为：（1）一句话告诉用户你打算做什么；（2）调用 git_doctor_repair 工具；' +
-      '（3）等待主进程弹出审批 banner 让用户批准；（4）拿到结果后用一两句话报告成功或具体错误码。',
-    tools: [
-      'search_notes',
-      'list_pages',
-      'edit_current_selection',
-      'append_to_document',
-      'git_doctor_repair',
-    ],
+    system: '你是 NexNote 内置知识库对话助手。基于提供的上下文回答，不要编造来源。',
+    tools: ['search_notes', 'list_pages', 'edit_current_selection', 'append_to_document'],
   },
   writing: {
     system: '你是 NexNote Markdown 写作助手。只输出处理后的正文，不要解释。',
@@ -227,7 +212,7 @@ export class AgentGateway {
               ? error
               : new Error(tCurrent('agent.error.SKILL_RETRIEVE_FAILED')),
             {
-            code: 'SKILL_RETRIEVE_FAILED',
+              code: 'SKILL_RETRIEVE_FAILED',
             },
           ),
           emit,
@@ -432,9 +417,8 @@ export class AgentGateway {
         code: 'TOOL_NOT_ALLOWED',
       });
     }
-    const doctorRepair = name === 'git_doctor_repair';
     if (tool.access === 'write' || tool.requiresApproval) {
-      if (tool.access === 'write' && !doctorRepair) {
+      if (tool.access === 'write') {
         const target =
           typeof input === 'object' && input !== null
             ? (input as Record<string, unknown>).path
@@ -483,7 +467,7 @@ export class AgentGateway {
           code: 'WRITE_REQUIRES_EDIT_MODE',
         });
       }
-      if (state.permissionMode === 'full' && !doctorRepair) {
+      if (state.permissionMode === 'full') {
         // Five hard guardrails: no shell, delete, rename, vault/settings config, or path escape.
         const forbidden = /shell|command|delete|remove|rename|config|setting|vault/i.test(
           `${name} ${JSON.stringify(input)}`,
@@ -518,7 +502,7 @@ export class AgentGateway {
           });
         }
       }
-      if (state.permissionMode !== 'full' || doctorRepair) {
+      if (state.permissionMode !== 'full') {
         const approvalId = randomUUID();
         const expiresAt = this.approvals.request(approvalId, name, runId);
         emit({
@@ -526,9 +510,6 @@ export class AgentGateway {
           approvalId,
           tool: name,
           expiresAt,
-          ...(doctorRepair && typeof input === 'object' && input !== null && 'action' in input
-            ? { summary: tCurrent('agent.approval.GIT_DOCTOR_REPAIR', { action: String(input.action) }) }
-            : {}),
         });
         this.audit.append({
           runId,

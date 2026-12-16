@@ -1,5 +1,11 @@
 # NexNote 跨平台发布 QA 清单
 
+## 常规发版与专项排查
+
+常规发版目标约 10 分钟，参考区间 5–20 分钟。四平台构建与分片测试并行，使用当次安装包验证上版升级、持锁退出、重启恢复、切库、自动同步和断网恢复。发布探针通过系统事件触发联网与唤醒，验证默认定时器为 300 秒。自然退避和完整混合压力在候选验证阶段执行，复用前须核对源码、测试及锁文件一致性，并保留原始提交和记录摘要。
+
+24 小时长测仅在排查间歇性问题时按需启动。常规报告显式记录 `soak: { mode: "on-demand", status: "not-requested" }`。有长测报告时仍校验连续时间、进程和资源趋势。阶段目标不改变失败判断，未完成的专项排查不能记为实测通过。
+
 > 每个签名 release 都必须附此清单的**执行记录**，逐项填写【证据】。CI 通过不替代人工安装验证。
 > 下述标 🔒 的项是**公开发布 gate**：signed build、packaged smoke、完整 metadata/artifact preflight 和 machine-readable evidence validation 必须先在无 Environment 权限的 `preflight` dependency job 全部通过；之后 `publish` 才进入 GitHub Actions `release-qa` Environment 等待 required reviewers 审批。审批后才获取 durable publication lease、上传 assets 并创建 Release。
 > **环境配置是实际的、阻断性发布 gate：** 仓库管理员必须在 GitHub repository settings 创建 `release-qa` Environment，配置 required reviewers，并限制其 secrets/branch policy。该环境不存在、未设 reviewers、或 reviewers 未批准时，**不得启动/批准 `publish`，不得公开发布**。自动 tag-push 使用 repository variables `RELEASE_QA_EVIDENCE_URL` / `RELEASE_QA_EVIDENCE_SHA256`（受控 dispatch 使用对应 inputs）；preflight fetch/hash 并把 evidence 与本次 run/tag/commit/channel 绑定为 `release-qa-evidence-<run-id>` artifact 后，publish 才能进入 approval/lease。

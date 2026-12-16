@@ -1,3 +1,5 @@
+import type { VaultFsService } from '../fs/fs-service';
+import { createHash } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { homedir, tmpdir } from 'node:os';
@@ -43,7 +45,11 @@ export function sanitizeVaultName(
   // 文件名中的控制字符一律拒绝（eslint no-control-regex 对此合法用途放行）
   // eslint-disable-next-line no-control-regex
   if (/[\\/:*?"<>|\u0000-\u001f]/.test(value)) {
-    return { ok: false, reason: tCurrent('vault.error.name.INVALID_CHARACTERS'), code: 'NAME_INVALID_CHARACTERS' };
+    return {
+      ok: false,
+      reason: tCurrent('vault.error.name.INVALID_CHARACTERS'),
+      code: 'NAME_INVALID_CHARACTERS',
+    };
   }
   return { ok: true, value };
 }
@@ -54,7 +60,10 @@ export function sanitizeVaultName(
  */
 export async function validateVaultRoot(root: string): Promise<string> {
   if (!path.isAbsolute(root)) {
-    throw new VaultError(tCurrent('vault.error.PATH_NOT_ABSOLUTE', { path: root }), 'PATH_NOT_ABSOLUTE');
+    throw new VaultError(
+      tCurrent('vault.error.PATH_NOT_ABSOLUTE', { path: root }),
+      'PATH_NOT_ABSOLUTE',
+    );
   }
   // `..` segments are rejected before any normalization: resolving first would make
   // `/safe/link/../vault` lstat the wrong directory while Git still uses the raw one.
@@ -66,9 +75,12 @@ export async function validateVaultRoot(root: string): Promise<string> {
     throw new VaultError(tCurrent('vault.error.PATH_NOT_FOUND', { path: root }), 'NOT_FOUND');
   }
   if (!stat.isDirectory()) {
-    throw new VaultError(tCurrent('vault.error.PATH_NOT_DIRECTORY', { path: root }), 'NOT_DIRECTORY');
+    throw new VaultError(
+      tCurrent('vault.error.PATH_NOT_DIRECTORY', { path: root }),
+      'NOT_DIRECTORY',
+    );
   }
-  return safe;
+  return fsp.realpath(safe);
 }
 
 export function vaultInfoFor(root: string): VaultInfo {
@@ -79,7 +91,7 @@ export function vaultInfoFor(root: string): VaultInfo {
   };
 }
 
-/** 读取 vault 配置；损坏时自动重置为默认值（配置是可重建的派生数据）。 */
+/** 只读时回退默认值，不触碰损坏的配置。 */
 export async function readVaultConfig(root: string): Promise<VaultConfig> {
   const configPath = path.join(root, NEXNOTE_DIR, CONFIG_FILENAME);
   try {
@@ -115,11 +127,15 @@ export function mergeVaultSettings(raw: unknown): VaultSettings {
 export async function saveVaultSettings(
   root: string,
   patch: VaultSettingsPatch,
+  fs?: VaultFsService,
 ): Promise<VaultSettings> {
-  const config = await readVaultConfig(root);
-  const merged = mergeVaultPatch(config.settings, patch);
-  await writeVaultConfig(root, { ...config, settings: merged });
-  return merged;
+  return (
+    await updateVaultConfig(
+      root,
+      (config) => ({ ...config, settings: mergeVaultPatch(config.settings, patch) }),
+      fs,
+    )
+  ).settings;
 }
 
 /** 读取当前 vault 设置；无 vault 时返回默认（非 vault-scoped 写入应在 handler 处拒绝）。 */
@@ -128,14 +144,55 @@ export async function readVaultSettings(root: string): Promise<VaultSettings> {
   return config.settings;
 }
 
-/** 原子写 vault 配置（tmp + rename）。 */
-export async function writeVaultConfig(root: string, config: VaultConfig): Promise<void> {
-  const configDir = path.join(root, NEXNOTE_DIR);
-  await fsp.mkdir(configDir, { recursive: true });
-  const configPath = path.join(configDir, CONFIG_FILENAME);
-  const tmpPath = `${configPath}.tmp`;
-  await fsp.writeFile(tmpPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
-  await fsp.rename(tmpPath, configPath);
+export async function updateVaultConfig(
+  root: string,
+  update: (config: VaultConfig) => VaultConfig,
+  fs?: VaultFsService,
+) {
+  const service = fs ?? new (await import('../fs/fs-service')).VaultFsService(() => root);
+  return service.mutate(async (tx) => {
+    if (tx.root !== root && tx.root !== (await fsp.realpath(root)))
+      throw new VaultError('STALE_VAULT', 'STALE_VAULT');
+    const file = await safeVaultPath(path.join(root, NEXNOTE_DIR, CONFIG_FILENAME));
+    const bytes = await fsp.readFile(file).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    });
+    let config = defaultVaultConfig();
+    if (bytes) {
+      try {
+        const parsed = JSON.parse(bytes.toString('utf8'));
+        if (
+          !parsed ||
+          typeof parsed !== 'object' ||
+          Array.isArray(parsed) ||
+          (parsed.version !== undefined && parsed.version !== 1)
+        )
+          throw Error();
+        config = {
+          ...config,
+          ...parsed,
+          features: { ...config.features, ...parsed.features },
+          settings: mergeVaultSettings(parsed.settings),
+        };
+      } catch {
+        throw new VaultError('CONFIG_CORRUPT', 'CONFIG_CORRUPT');
+      }
+    }
+    const next = update(config);
+    await service.writes.apply(tx, [
+      {
+        path: '.nexnote/config.json',
+        base: bytes ? createHash('sha256').update(bytes).digest('hex') : null,
+        bytes: Buffer.from(JSON.stringify(next, null, 2) + '\n'),
+      },
+    ]);
+    return next;
+  });
+}
+
+export async function writeVaultConfig(root: string, config: VaultConfig) {
+  await updateVaultConfig(root, () => config);
 }
 
 /**
@@ -144,9 +201,17 @@ export async function writeVaultConfig(root: string, config: VaultConfig): Promi
  */
 export async function ensureVault(root: string): Promise<VaultInfo> {
   const safe = await validateVaultRoot(root);
-  const config = await readVaultConfig(safe);
-  // 校验通过即视为合法配置（损坏时 readVaultConfig 已回退默认），统一写回以补齐缺失文件。
-  await writeVaultConfig(safe, config);
+  const file = await safeVaultPath(path.join(safe, NEXNOTE_DIR, CONFIG_FILENAME));
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  try {
+    await fsp.writeFile(file, JSON.stringify(defaultVaultConfig(), null, 2) + '\n', {
+      flag: 'wx',
+      flush: true,
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await fsp.lstat(file)).isFile())
+      throw error;
+  }
   return vaultInfoFor(safe);
 }
 
@@ -165,7 +230,10 @@ export async function createVault(parentDir: string, name: string): Promise<Vaul
   // 且 root 本身绝不能是符号链接（防止被替换为指向外部目录的链接）。
   const rel = path.relative(safeParent, root);
   if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new VaultError(tCurrent('vault.error.name.NOT_DIRECT_CHILD', { parent: parentDir }), 'INVALID_NAME');
+    throw new VaultError(
+      tCurrent('vault.error.name.NOT_DIRECT_CHILD', { parent: parentDir }),
+      'INVALID_NAME',
+    );
   }
   let exists = false;
   try {
@@ -177,16 +245,29 @@ export async function createVault(parentDir: string, name: string): Promise<Vaul
   if (exists) {
     // lstat 而非 stat：拒绝通过符号链接指向外部目录的写入目标，防止被替换为外部空目录后写入。
     const stat = await fsp.lstat(root).catch(() => null);
-    if (!stat) throw new VaultError(tCurrent('vault.error.CREATE_ACCESS_FAILED', { path: root }), 'VAULT_EXISTS_FILE');
+    if (!stat)
+      throw new VaultError(
+        tCurrent('vault.error.CREATE_ACCESS_FAILED', { path: root }),
+        'VAULT_EXISTS_FILE',
+      );
     if (stat.isSymbolicLink()) {
-      throw new VaultError(tCurrent('vault.error.CREATE_TARGET_SYMLINK', { path: root }), 'VAULT_TARGET_SYMLINK');
+      throw new VaultError(
+        tCurrent('vault.error.CREATE_TARGET_SYMLINK', { path: root }),
+        'VAULT_TARGET_SYMLINK',
+      );
     }
     if (!stat.isDirectory()) {
-      throw new VaultError(tCurrent('vault.error.CREATE_TARGET_FILE', { path: root }), 'VAULT_EXISTS_FILE');
+      throw new VaultError(
+        tCurrent('vault.error.CREATE_TARGET_FILE', { path: root }),
+        'VAULT_EXISTS_FILE',
+      );
     }
     const entries = await fsp.readdir(root);
     if (entries.length > 0) {
-      throw new VaultError(tCurrent('vault.error.CREATE_TARGET_NON_EMPTY', { path: root }), 'VAULT_EXISTS_NON_EMPTY');
+      throw new VaultError(
+        tCurrent('vault.error.CREATE_TARGET_NON_EMPTY', { path: root }),
+        'VAULT_EXISTS_NON_EMPTY',
+      );
     }
     // 空目录已存在 → 直接原地初始化，不重复 mkdir
     return ensureVault(root);
@@ -199,7 +280,10 @@ export async function createVault(parentDir: string, name: string): Promise<Vaul
 export function assertNoDotDotSegments(absolute: string): void {
   const segments = absolute.split(/[\\/]/).filter(Boolean);
   if (segments.includes('..') || segments.includes('.')) {
-    throw new VaultError(tCurrent('vault.error.INVALID_PATH_SEGMENTS', { path: absolute }), 'INVALID_PATH');
+    throw new VaultError(
+      tCurrent('vault.error.INVALID_PATH_SEGMENTS', { path: absolute }),
+      'INVALID_PATH',
+    );
   }
 }
 
@@ -224,7 +308,10 @@ export async function safeVaultPath(absPath: string): Promise<string> {
     current = path.join(current, segment);
     const stat = await fsp.lstat(current).catch(() => null);
     if (stat?.isSymbolicLink()) {
-      throw new VaultError(tCurrent('vault.error.SYMLINK_COMPONENT', { path: current }), 'SYMLINK_COMPONENT');
+      throw new VaultError(
+        tCurrent('vault.error.SYMLINK_COMPONENT', { path: current }),
+        'SYMLINK_COMPONENT',
+      );
     }
   }
   return absolute;
@@ -295,7 +382,10 @@ export async function assertNoSymlinkComponent(absPath: string): Promise<void> {
 }
 
 /** 保存布局（仅更新 layout 字段，保留其余配置）。 */
-export async function saveVaultLayout(root: string, layout: VaultLayout): Promise<void> {
-  const config = await readVaultConfig(root);
-  await writeVaultConfig(root, { ...config, layout });
+export async function saveVaultLayout(
+  root: string,
+  layout: VaultLayout,
+  fs?: VaultFsService,
+): Promise<void> {
+  await updateVaultConfig(root, (config) => ({ ...config, layout }), fs);
 }

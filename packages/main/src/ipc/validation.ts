@@ -74,10 +74,6 @@ const object = (allowed: readonly string[], fields: PayloadValidator[]) =>
   validateObject(allowed, fields);
 const pathOnly = object(['path'], [stringField('path')]);
 const rename = object(['from', 'to'], [stringField('from'), stringField('to')]);
-const write = object(
-  ['path', 'content', 'createParentDirs'],
-  [stringField('path'), stringField('content'), optionalField('createParentDirs', 'boolean')],
-);
 const mkdir = object(
   ['path', 'recursive'],
   [stringField('path'), optionalField('recursive', 'boolean')],
@@ -187,6 +183,8 @@ const binarySave: PayloadValidator = (payload) => {
   if (!binaryKind(payload.kind)) return invalid(tCurrent('validation.error.BINARY_KIND'));
   const pathCheck = stringField('path')(payload);
   if (pathCheck) return pathCheck;
+  const copyCheck = stringField('baseId')(payload) ?? optionalField('asCopy', 'boolean')(payload);
+  if (copyCheck) return copyCheck;
   const shaCheck = stringField('expectedSha256')(payload);
   if (shaCheck) return shaCheck;
   return payload.data !== undefined && payload.data !== null
@@ -776,7 +774,16 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
     Record<IpcChannel, PayloadValidator>
   >),
   'fs:readTextFile': pathOnly,
-  'fs:writeTextFile': write,
+  'fs:writeTextFile': object(
+    ['path', 'content', 'createParentDirs', 'expectedSha256', 'renameFrom'],
+    [
+      stringField('path'),
+      stringField('content'),
+      optionalField('createParentDirs', 'boolean'),
+      optionalField('expectedSha256', 'string'),
+      optionalField('renameFrom', 'string'),
+    ],
+  ),
   'fs:createTextFile': createTextFile,
   'fs:importBinaryFile': importBinaryFile,
   'fs:exists': pathOnly,
@@ -799,10 +806,15 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'git:pull': pull,
   'git:setUseSystemGit': useSystemGit,
   'git:setAutoCommitDebounce': autoCommitDebounce,
+  'git:doctor:timeline': object(['before'], [optionalField('before', 'number')]),
   'git:doctor:repairPrepare': doctorPrepare,
+  'git:editorIncident': object(
+    ['path', 'kind', 'verified'],
+    [stringField('path'), stringField('kind'), optionalField('verified', 'string')],
+  ),
   'git:doctor:repairExecute': doctorExecute,
+  'git:doctor:confirmExplanation': doctorExecute,
   'git:sync': () => null,
-  'git:configureAutoSync': () => null,
   'index:backlinks': indexBacklinks,
   'index:search': indexQuery,
   'index:jumpTo': indexQuery,
@@ -851,6 +863,7 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
     )(payload);
   }) satisfies PayloadValidator,
   'binary:read': binaryRead,
+  'binary:release': object(['baseId'], [stringField('baseId')]),
   'binary:save': binarySave,
   'binary:gitignore:set': binaryGitignoreSet,
   'binary:host:open': binaryHostRef,

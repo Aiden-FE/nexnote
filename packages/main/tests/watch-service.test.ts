@@ -1,3 +1,4 @@
+import { beginInstall } from '../src/sync/file-visibility';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -336,4 +337,25 @@ describe('VaultWatchService origin 标记（应用自身写入 vs 外部写入�
     ).toBe(true);
     await svc.stop();
   });
+});
+
+it('does not emit an external deletion while an app replacement is in flight', async () => {
+  const file = path.join(rootA, 'page.md');
+  await writeFile(file, 'before');
+  const service = makeService(() => rootA);
+  await service.sync();
+  const finish = beginInstall(file);
+  try {
+    await rm(file);
+    await new Promise(r => setTimeout(r, 400));
+    await writeFile(file, 'after');
+    finish();
+    expect(await untilEvent(e => e.kind === 'add' || e.kind === 'change')).toBe(true);
+    expect(events.some(e => e.kind === 'unlink')).toBe(false);
+    await rm(file);
+    expect(await untilEvent(e => e.kind === 'unlink')).toBe(true);
+  } finally {
+    finish();
+    await service.stop();
+  }
 });

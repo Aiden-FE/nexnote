@@ -56,12 +56,11 @@ describe('VaultSession', () => {
     expect(windows.sent).toEqual([]);
   });
 
-  it('close 清理失败会被记录，不产生 unhandled rejection', async () => {
+  it('close 清理失败保留旧 session 并向调用方报告', async () => {
     const root = path.join(tmp, 'vault');
     await mkdir(root);
     const appStore = new AppStore(path.join(tmp, 'app-store.json'));
     const windows = new FakeWindows();
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const session = new VaultSession({
       appStore,
       windows: windows as never,
@@ -71,14 +70,8 @@ describe('VaultSession', () => {
     });
     await session.open(root);
 
-    session.close();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(error).toHaveBeenCalledWith(
-      '[vault] close cleanup failed:',
-      expect.objectContaining({ message: 'watch cleanup failed' }),
-    );
-    error.mockRestore();
+    await expect(session.close()).rejects.toThrow('watch cleanup failed');
+    expect(session.getCurrent()?.root).toBe(root);
   });
 
   it('close 清空并广播 session，且通知外部服务关闭 root', async () => {
@@ -92,7 +85,7 @@ describe('VaultSession', () => {
     windows.sent.length = 0;
     onChanged.mockClear();
 
-    session.close();
+    await session.close();
 
     expect(session.getCurrent()).toBeNull();
     expect(appStore.get().lastVaultPath).toBeNull();

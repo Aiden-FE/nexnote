@@ -19,6 +19,24 @@ export interface GitCommit {
 }
 
 export interface GitStatus {
+  runtime?: {
+    phase: string;
+    code?: string;
+    operationId?: string;
+    dueAt?: number;
+    retries: number;
+    lastSuccessAt?: number;
+    queueDepth?: number;
+    oldestWaitMs?: number;
+    writerActive?: boolean;
+    incidents: {
+      incidentId?: string;
+      dismissed?: boolean;
+      kind: string;
+      phase: string;
+      code: string;
+    }[];
+  };
   repository: boolean;
   branch: string | null;
   changed: number;
@@ -62,13 +80,17 @@ export const GIT_CHANNELS = [
   'git:pull',
   'git:push',
   'git:sync',
-  'git:configureAutoSync',
   'git:previewRestore',
   'git:restoreFile',
   'git:setUseSystemGit',
   'git:getAutoCommitDebounce',
   'git:setAutoCommitDebounce',
   'git:doctor:diagnose',
+  'git:editorIncident',
+  'git:doctor:timeline',
+  'git:doctor:diagnostics',
+  'git:doctor:previewExplanation',
+  'git:doctor:confirmExplanation',
   'git:doctor:repairPrepare',
   'git:doctor:repairExecute',
   'git:doctor:dismiss',
@@ -110,8 +132,24 @@ export interface GitChannelMap {
     request: { milliseconds: number };
     response: Result<{ milliseconds: number }>;
   };
+  'git:editorIncident': {
+    request: { path: string; kind: 'external-edit' | 'binary-editor'; verified?: string };
+    response: Result<void>;
+  };
+  'git:doctor:timeline': {
+    request: { before?: number };
+    response: Result<{ events: Record<string, unknown>[]; before?: number }>;
+  };
+  'git:doctor:diagnostics': { request: void; response: Result<string> };
+  'git:doctor:previewExplanation': {
+    request: void;
+    response: Result<{ ticket: string; content: string }>;
+  };
+  'git:doctor:confirmExplanation': {
+    request: { ticket: string };
+    response: Result<{ text: string; source: 'ai' | 'rules' }>;
+  };
   'git:doctor:diagnose': { request: void; response: Result<GitDoctorDiagnosis> };
-  'git:configureAutoSync': { request: void; response: Result<void> };
   'git:doctor:repairPrepare': {
     request: { action: GitRepairAction };
     response: Result<GitDoctorRepairPrepareResult>;
@@ -120,5 +158,5 @@ export interface GitChannelMap {
     request: { ticket: string };
     response: Result<GitDoctorRepairExecuteResult>;
   };
-  'git:doctor:dismiss': { request: void; response: Result<void> };
+  'git:doctor:dismiss': { request: { ids: string[] }; response: Result<void> };
 }

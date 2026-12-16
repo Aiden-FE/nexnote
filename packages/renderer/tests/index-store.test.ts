@@ -66,6 +66,34 @@ describe('index async loading', () => {
     expect(useIndexStore.getState().graphStatus).toBe('stale');
   });
 
+  it('reuses an unchanged layout across watcher refreshes but applies changed links', async () => {
+    const graph = { pages: [{ path: 'a' }], links: [{ source: 'a', target: 'b' }] };
+    (window as unknown as { nexnote: { invoke: () => Promise<BridgeResult> } }).nexnote = {
+      invoke: async () => ({ ok: true, data: structuredClone(graph) }),
+    };
+    const store = useIndexStore.getState;
+    await store().loadGraph();
+    const initial = store().graph;
+    await store().loadGraph();
+    expect(store().graph).toBe(initial);
+    graph.links[0]!.target = 'c';
+    await store().loadGraph();
+    expect(store().graph.links[0]?.target).toBe('c');
+  });
+
+  it('does not lose an index update received during a graph refresh', async () => {
+    (window as unknown as { nexnote: { invoke: () => Promise<BridgeResult> } }).nexnote = {
+      invoke: async () => ({ ok: true, data: { pages: [], links: [] } }),
+    };
+    const store = useIndexStore.getState;
+    const pending = store().loadGraph();
+    store().applyStatusEvent({ phase: 'ready', pagesTotal: 2, pagesIndexed: 2, mode: 'incremental' });
+    await pending;
+    expect(store().graphStatus).toBe('stale');
+    await store().loadGraph();
+    expect(store().graphStatus).toBe('ready');
+  });
+
   it('reset invalidates a pending graph load from the previous vault session', async () => {
     let resolve!: (value: BridgeResult) => void;
     (window as unknown as { nexnote: { invoke: () => Promise<BridgeResult> } }).nexnote = {

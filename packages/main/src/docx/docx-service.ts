@@ -42,8 +42,12 @@ export class DocxService {
    */
   async importDocx(input: DocxImportInput, targetDir: string): Promise<{ path: string }> {
     const root = this.requireRoot();
+    const session = this.fs.capture();
     if (!input.base64) {
-      throw new DocxServiceError(tCurrent('docx.error.DOCX_IMPORT_SOURCE_MISSING'), 'DOCX_IMPORT_SOURCE');
+      throw new DocxServiceError(
+        tCurrent('docx.error.DOCX_IMPORT_SOURCE_MISSING'),
+        'DOCX_IMPORT_SOURCE',
+      );
     }
     const encoded = input.base64;
     if (
@@ -51,15 +55,22 @@ export class DocxService {
       encoded.length % 4 !== 0 ||
       !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)
     ) {
-      throw new DocxServiceError(tCurrent('docx.error.DOCX_IMPORT_SOURCE_INVALID'), 'DOCX_IMPORT_SOURCE');
+      throw new DocxServiceError(
+        tCurrent('docx.error.DOCX_IMPORT_SOURCE_INVALID'),
+        'DOCX_IMPORT_SOURCE',
+      );
     }
     let bytes: Buffer;
     try {
       bytes = Buffer.from(encoded, 'base64');
     } catch {
-      throw new DocxServiceError(tCurrent('docx.error.DOCX_IMPORT_SOURCE_INVALID'), 'DOCX_IMPORT_SOURCE');
+      throw new DocxServiceError(
+        tCurrent('docx.error.DOCX_IMPORT_SOURCE_INVALID'),
+        'DOCX_IMPORT_SOURCE',
+      );
     }
-    if (bytes.length === 0) throw new DocxServiceError(tCurrent('docx.error.DOCX_EMPTY'), 'DOCX_INVALID_ZIP');
+    if (bytes.length === 0)
+      throw new DocxServiceError(tCurrent('docx.error.DOCX_EMPTY'), 'DOCX_INVALID_ZIP');
     if (bytes.length > MAX_DOCX_BYTES) {
       throw new DocxServiceError(tCurrent('docx.error.DOCX_TOO_LARGE'), 'DOCX_TOO_LARGE');
     }
@@ -76,16 +87,21 @@ export class DocxService {
       const candidate = `${base} ${n}.md`;
       relPath = targetDir ? `${targetDir}/${candidate}` : candidate;
     }
-    const result = await this.fs.createTextFile(relPath, `${markdown}\n`, true);
-    if (!result.created) {
-      throw new DocxServiceError(tCurrent('docx.error.DOCX_IMPORT_WRITE', { path: relPath }), 'DOCX_IMPORT_WRITE');
-    }
-    await new MetadataStore(root).write(relPath, {
-      format: 'native-block',
-      sourceDocx: path.basename(raw).length > 0 ? path.basename(raw) : '导入文档.docx',
-      sourceSha256: sha256,
-    });
-    return { path: relPath };
+    const written = await this.fs.importBinaryFile(
+      relPath,
+      Buffer.from(markdown + '\n'),
+      {
+        createParentDirs: true,
+        sidecar: (file) =>
+          new MetadataStore(root, this.fs.writes).plan(file, {
+            format: 'native-block',
+            sourceDocx: path.basename(raw) || '导入文档.docx',
+            sourceSha256: sha256,
+          }),
+      },
+      session,
+    );
+    return { path: written };
   }
 
   /**
@@ -94,9 +110,13 @@ export class DocxService {
    */
   async exportDocx(relPath: string, targetPath?: string): Promise<{ path: string }> {
     const root = this.requireRoot();
+    const session = this.fs.capture();
     const format = formatForPath(relPath);
     if (format !== 'markdown') {
-      throw new DocxServiceError(tCurrent('docx.error.DOCX_EXPORT_SOURCE', { path: relPath }), 'DOCX_EXPORT_SOURCE');
+      throw new DocxServiceError(
+        tCurrent('docx.error.DOCX_EXPORT_SOURCE', { path: relPath }),
+        'DOCX_EXPORT_SOURCE',
+      );
     }
     const markdown = await this.fs.readTextFile(relPath);
     const bytes = markdownToDocx(markdown);
@@ -107,20 +127,34 @@ export class DocxService {
         throw new DocxServiceError(tCurrent('docx.error.DOCX_EXPORT_TARGET'), 'DOCX_EXPORT_TARGET');
       }
       if (targetPath !== relPath && (await this.fs.exists(targetPath))) {
-        throw new DocxServiceError(tCurrent('docx.error.TARGET_EXISTS', { path: targetPath }), 'TARGET_EXISTS');
+        throw new DocxServiceError(
+          tCurrent('docx.error.TARGET_EXISTS', { path: targetPath }),
+          'TARGET_EXISTS',
+        );
       }
-      const written = await this.fs.importBinaryFile(targetPath, bytes, { createParentDirs: true });
+      const written = await this.fs.importBinaryFile(
+        targetPath,
+        bytes,
+        { createParentDirs: true },
+        session,
+      );
       return { path: written };
     }
     const defaultTarget = dir === '.' ? `${stem}.docx` : `${dir}/${stem}.docx`;
     // fs.importBinaryFile 的去抖策略保证绝不覆盖（`name.docx`、`name 2.docx`…）。
-    const written = await this.fs.importBinaryFile(defaultTarget, bytes, {
-      createParentDirs: true,
-    });
-    await new MetadataStore(root).write(written, {
-      format: 'docx',
-      exportedFrom: relPath,
-    });
+    const written = await this.fs.importBinaryFile(
+      defaultTarget,
+      bytes,
+      {
+        createParentDirs: true,
+        sidecar: (file) =>
+          new MetadataStore(root, this.fs.writes).plan(file, {
+            format: 'docx',
+            exportedFrom: relPath,
+          }),
+      },
+      session,
+    );
     return { path: written };
   }
 }

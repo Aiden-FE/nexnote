@@ -109,12 +109,16 @@ describe('ensureVault（打开文件夹即初始化）', () => {
     expect(read.layout.sidebarWidth).toBe(333);
   });
 
-  it('损坏的 config.json 自动重置为默认值', async () => {
+  it('损坏的 config.json 只读时回退默认值，打开和保存布局均保留原字节', async () => {
     const dir = path.join(tmp, NEXNOTE_DIR);
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, CONFIG_FILENAME), '{not valid json', 'utf8');
     const read = await readVaultConfig(tmp);
     expect(read).toEqual(defaultVaultConfig());
+    await ensureVault(tmp);
+    expect(await readFile(path.join(dir, CONFIG_FILENAME), 'utf8')).toBe('{not valid json');
+    await expect(saveVaultLayout(tmp, defaultVaultLayout())).rejects.toThrow('CONFIG_CORRUPT');
+    expect(await readFile(path.join(dir, CONFIG_FILENAME), 'utf8')).toBe('{not valid json');
   });
 
   it('saveVaultLayout 只更新 layout 字段', async () => {
@@ -143,9 +147,7 @@ describe('ensureVault（打开文件夹即初始化）', () => {
     // writeVaultConfig 只写 config.json；layout 字段合并回 config.json。
     await writeVaultConfig(tmp, defaultVaultConfig());
     await saveVaultLayout(tmp, { ...defaultVaultLayout(), tabOrder: ['x.md', 'y.md'] });
-    const onDisk = JSON.parse(
-      await readFile(path.join(tmp, '.nexnote', 'config.json'), 'utf8'),
-    );
+    const onDisk = JSON.parse(await readFile(path.join(tmp, '.nexnote', 'config.json'), 'utf8'));
     expect(onDisk.layout.tabOrder).toEqual(['x.md', 'y.md']);
     // 没有创建 .git 目录：saveVaultLayout 严格只做本地文件写入。
     const gitDir = path.join(tmp, '.git');
@@ -198,7 +200,7 @@ describe('createVault（新建空 vault）', () => {
     const outside = path.join(tmp, 'outside-dir');
     await mkdir(outside);
     const linkedParent = path.join(parent, 'linked');
-    await symlink(outside, linkedParent);
+    await symlink(outside, linkedParent, process.platform === 'win32' ? 'junction' : 'dir');
     // 真实目标存在但是经过 symlink 解析的目录，禁止一切 vault 写入
     const stash = path.join(linkedParent, 'stash');
     await expect(createVault(linkedParent, 'stash')).rejects.toMatchObject({
@@ -214,7 +216,11 @@ describe('createVault（新建空 vault）', () => {
     // 在外部建一个真实目录，然后把 vault 目标位置指向它的符号链接
     const outside = path.join(tmp, 'outside-target');
     await mkdir(outside);
-    await symlink(outside, path.join(tmp, 'linked-vault'));
+    await symlink(
+      outside,
+      path.join(tmp, 'linked-vault'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
     await expect(createVault(tmp, 'linked-vault')).rejects.toMatchObject({
       code: 'VAULT_TARGET_SYMLINK',
     });

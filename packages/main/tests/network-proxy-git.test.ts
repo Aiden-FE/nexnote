@@ -1,3 +1,4 @@
+import { createHash as hashBytes } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -7,10 +8,10 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultGlobalSettings } from '@nexnote/shared';
 import { deriveNetworkProxy } from '../src/settings/network-proxy';
-import { GitService } from '../src/git/git-service';
+import { SyncEngine } from '../src/git/sync-engine';
 
 const roots: string[] = [];
-const services: GitService[] = [];
+const services: SyncEngine[] = [];
 const servers: ReturnType<typeof createServer>[] = [];
 
 function git(args: string[], cwd?: string): string {
@@ -150,7 +151,7 @@ describe('Git proxy request path', () => {
       ]) {
         vi.stubEnv(key, proxyUrl);
       }
-      const service = new GitService({ useSystemGit: true });
+      const service = new SyncEngine({ useSystemGit: true });
       services.push(service);
       service.setRoot(root);
       const proxy = new URL(proxyUrl);
@@ -203,7 +204,7 @@ describe('Git proxy request path', () => {
 
       const { url: proxyUrl, requests } = await startGitHttpProxy(projectRoot);
       const remoteUrl = 'http://origin.test/repo.git';
-      const service = new GitService({ useSystemGit: true, minCommitIntervalMs: 0 });
+      const service = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0 });
       services.push(service);
       service.setRoot(working);
       service.setNetworkProxy(
@@ -228,6 +229,9 @@ describe('Git proxy request path', () => {
       ).toBe('remote v2');
 
       writeFileSync(path.join(working, 'local.md'), 'local push');
+      service.registerWrites(working, [
+        { path: 'local.md', sha256: hashBytes('sha256').update('local push').digest('hex') },
+      ]);
       await service.commitManual('local change');
       await service.push();
       expect(git(['--git-dir', bare, 'show', 'main:local.md'])).toBe('local push');

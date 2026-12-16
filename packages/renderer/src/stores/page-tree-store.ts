@@ -21,6 +21,7 @@ interface PageTreeState {
   selectedPath: string | null;
   load(): Promise<void>;
   applyEvent(event: FsChangeEvent): void;
+  applyEvents(events: FsChangeEvent[]): void;
   setQuery(query: string): void;
   /** 设置标签过滤；tag=null 清除。files 为该标签的页面集合。 */
   setTagFilter(tag: string | null, files: string[] | null): void;
@@ -55,16 +56,22 @@ export const usePageTreeStore = create<PageTreeState>((set, get) => ({
   },
 
   applyEvent(event) {
-    set((s) => ({ entries: applyFsChangeEvent(s.entries, event) }));
-    // 目录删除时若选中的文件在其子树下，清掉选中态
-    const sel = get().selectedPath;
-    if (
-      sel &&
-      (event.kind === 'unlink' || event.kind === 'unlinkDir') &&
-      (sel === event.path || sel.startsWith(`${event.path}/`))
-    ) {
-      set({ selectedPath: null });
+    get().applyEvents([event]);
+  },
+
+  applyEvents(events) {
+    if (!events.length) return;
+    let { entries, selectedPath } = get();
+    for (const event of events) {
+      entries = applyFsChangeEvent(entries, event);
+      if (
+        selectedPath &&
+        (event.kind === 'unlink' || event.kind === 'unlinkDir') &&
+        (selectedPath === event.path || selectedPath.startsWith(event.path + '/'))
+      )
+        selectedPath = null;
     }
+    set({ entries, selectedPath });
     // 内容/结构变化都可能影响标签聚合：防抖重扫
     if (tagRescanTimer) clearTimeout(tagRescanTimer);
     tagRescanTimer = setTimeout(() => {
@@ -86,6 +93,8 @@ export const usePageTreeStore = create<PageTreeState>((set, get) => ({
   },
 
   reset() {
+    if (tagRescanTimer) clearTimeout(tagRescanTimer);
+    tagRescanTimer = null;
     set({
       entries: [],
       status: 'idle',
@@ -108,26 +117,42 @@ let fsEventsBound = false;
 export function bindVaultFsEvents(): void {
   if (fsEventsBound) return;
   fsEventsBound = true;
+  let generation = 0;
+  let pending: Promise<FsChangeEvent>[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let tail = Promise.resolve();
   onEvent('fs:changed', (event) => {
-    if (
-      event.kind === 'add' &&
-      event.format === undefined &&
-      /\.(?:md|markdown)$/i.test(event.path)
-    ) {
-      void invoke('document:getMetadata', { path: event.path })
-        .then((metadata) => {
-          const format =
-            metadata?.format === 'markdown' || metadata?.format === 'native-block'
-              ? metadata.format
-              : undefined;
-          usePageTreeStore.getState().applyEvent({ ...event, format });
-        })
-        .catch(() => usePageTreeStore.getState().applyEvent(event));
-      return;
-    }
-    usePageTreeStore.getState().applyEvent(event);
+    // Resolve metadata concurrently but apply all changes in arrival order.
+    const enriched =
+      event.kind === 'add' && event.format === undefined && /\.(md|markdown)$/i.test(event.path)
+        ? invoke('document:getMetadata', { path: event.path })
+            .then((metadata): FsChangeEvent => {
+              const format = metadata?.format;
+              return format === 'markdown' || format === 'native-block'
+                ? { ...event, format }
+                : event;
+            })
+            .catch(() => event)
+        : Promise.resolve(event);
+    pending.push(enriched);
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      const batch = Promise.all(pending);
+      pending = [];
+      const current = generation;
+      tail = tail.then(async () => {
+        const events = await batch;
+        if (generation === current) usePageTreeStore.getState().applyEvents(events);
+      });
+    }, 32);
   });
   onEvent('vault:changed', ({ vault }) => {
+    generation++;
+    clearTimeout(timer);
+    timer = undefined;
+    pending = [];
+    tail = Promise.resolve();
     if (vault === null) usePageTreeStore.getState().reset();
   });
 }

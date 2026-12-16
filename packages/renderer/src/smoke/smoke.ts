@@ -5,6 +5,7 @@ import { useTabStore, openPage } from '../stores/tab-store';
 import { createPage } from '../features/editor/create-page';
 import { SIDEBAR_MAX_WIDTH, useUiStore } from '../stores/ui-store';
 import { useTagStore } from '../stores/tag-store';
+import { useIndexStore } from '../stores/index-store';
 import { usePageTreeStore } from '../stores/page-tree-store';
 import { useThemeStore } from '../theme/theme-store';
 import { dockPanelRegistry } from '../registries';
@@ -234,13 +235,16 @@ export async function runSmokeIfEnabled(): Promise<void> {
         ],
       },
     ];
+    const opened = await invoke('binary:read', { kind: 'xlsx', path: createdXlsx.path });
     const savedXlsx = await invoke('binary:save', {
       kind: 'xlsx',
       path: createdXlsx.path,
       data: { sheets: runtimeSheets },
       expectedSha256: createdXlsx.sha256,
+      baseId: opened.baseId,
     });
     check('binary:save 接受编辑器运行态载荷', savedXlsx.sha256 !== createdXlsx.sha256);
+    await invoke('binary:release', { baseId: opened.baseId });
     const readBack = await invoke('binary:read', { kind: 'xlsx', path: createdXlsx.path });
     const sheetModel = ((readBack.data as { sheets?: unknown[] }).sheets?.[0] ?? {}) as {
       name?: string;
@@ -260,7 +264,9 @@ export async function runSmokeIfEnabled(): Promise<void> {
       path: createdXlsx.path,
       data: { sheets: runtimeSheets },
       expectedSha256: savedXlsx.sha256,
+      baseId: readBack.baseId,
     });
+    await invoke('binary:release', { baseId: readBack.baseId });
     check(
       '内容未变的重复保存不重写文件（不制造无意义 Git diff）',
       resavedXlsx.sha256 === savedXlsx.sha256,
@@ -678,10 +684,18 @@ export async function runSmokeIfEnabled(): Promise<void> {
           const textPanelError = await openPanel('text');
           if (textPanelError) return textPanelError;
           document.querySelector<HTMLButtonElement>('[data-testid="color-swatch-E06666"]')?.click();
-          await sleep(2200);
-          const textApplied = (await invoke('fs:readTextFile', { path: '冒烟页面 A.md' }))
-            .toLowerCase()
-            .includes('color: #e06666');
+          const readSaved = async (matches: (value: string) => boolean) => {
+            const deadline = Date.now() + 15000;
+            let value: string;
+            do {
+              await sleep(200);
+              value = await invoke('fs:readTextFile', { path: '冒烟页面 A.md' });
+            } while (!matches(value.toLowerCase()) && Date.now() < deadline);
+            return value;
+          };
+          const hasTextColor = (value: string) => value.includes('color: #e06666');
+          const hasHighlight = (value: string) => value.includes('background-color: #ffd966');
+          const textApplied = hasTextColor((await readSaved(hasTextColor)).toLowerCase());
           const currentRange = findFirstBlockRange();
           const activeEditor = getActiveEditor();
           if (!currentRange || !activeEditor) return 'no-range-background';
@@ -703,10 +717,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
           backgroundTab.click();
           await sleep(150);
           document.querySelector<HTMLButtonElement>('[data-testid="color-swatch-FFD966"]')?.click();
-          await sleep(2200);
-          const backgroundApplied = (await invoke('fs:readTextFile', { path: '冒烟页面 A.md' }))
-            .toLowerCase()
-            .includes('background-color: #ffd966');
+          const backgroundApplied = hasHighlight((await readSaved(hasHighlight)).toLowerCase());
           const clearRange = findFirstBlockRange();
           const clearEditor = getActiveEditor();
           if (!clearRange || !clearEditor) return 'no-range-clear';
@@ -724,8 +735,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
           const clearTab = document.querySelector<HTMLButtonElement>('[data-testid="color-clear"]');
           if (!clearTab) return 'no-clear';
           clearTab.click();
-          await sleep(2200);
-          const markdown = await invoke('fs:readTextFile', { path: '冒烟页面 A.md' });
+          const markdown = await readSaved(value => !hasTextColor(value) && !hasHighlight(value));
           const clearOk =
             !markdown.toLowerCase().includes('color: #e06666') &&
             !markdown.toLowerCase().includes('background-color: #ffd966');
@@ -1231,7 +1241,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
     useUiStore.getState().setSidebarWidth(SIDEBAR_MAX_WIDTH);
     const resized = await bridge.setWindowSize(960, 600);
     check('冒烟可调整主窗口到最小尺寸', resized.ok, resized.error);
-    await waitFor(() => (toolbarActions()?.clientWidth ?? 0) > 100, 5_000);
+    // A width from before the resize is not proof that ResizeObserver has run.
+    await waitFor(() => {
+      const row = toolbarActions();
+      return !!row && row.clientWidth > 0 && row.scrollWidth <= row.clientWidth + 1 &&
+        !!row.querySelector('[data-testid="toolbar-more"]');
+    }, 5_000);
     const actionsRow = toolbarActions();
     check(
       '窄窗下工具栏不横向裁切（单行保持）',
@@ -1737,7 +1752,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       document.execCommand('selectAll');
       const markdownRenamedRaw = '# 源码模式改名页\n\n链接到[[源码模式跳转目标]]\n';
       document.execCommand('insertText', false, markdownRenamedRaw);
-      await sleep(2_000);
+      await waitFor(() => !!treeRow('源码模式改名页.md'), 15000);
       const renamedSaved = await invoke('fs:readTextFile', { path: '源码模式改名页.md' });
       check(
         'Markdown 防抖保存逐字节写回正文且保留 YAML 头（DEV-025）',
@@ -1746,9 +1761,9 @@ export async function runSmokeIfEnabled(): Promise<void> {
       );
       check(
         'Markdown H1 改名同步页面树与 Tab',
-        (await waitFor(() => !!treeRow('源码模式改名页.md') && !treeRow(markdownPath), 15_000)) &&
+        await waitFor(() => !!treeRow('源码模式改名页.md') && !treeRow(markdownPath) &&
           useTabStore.getState().tabs.find((t) => t.pagePath === '源码模式改名页.md')?.title ===
-            '源码模式改名页',
+            '源码模式改名页',15000),
       );
       const wikilinkReady = await waitFor(
         () => !!document.querySelector('[data-testid="live-preview"] [data-wikilink-target]'),
@@ -2047,7 +2062,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
 
     // ── 6. ⌘K 命令面板：唤起 + 过滤 + 键盘执行 ────────────────
     window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', {
+        key: 'k',
+        [isMac ? 'metaKey' : 'ctrlKey']: true,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     check(
       '⌘K 唤起命令面板',
@@ -2128,7 +2148,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
     const settingsTabNow = useTabStore.getState().tabs.find((t) => t.kind === 'settings');
     if (settingsTabNow) useTabStore.getState().closeTab(settingsTabNow.id);
     window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', {
+        key: 'k',
+        [isMac ? 'metaKey' : 'ctrlKey']: true,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     const paletteInput = document.querySelector<HTMLInputElement>('[data-testid="palette-input"]');
     const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -2223,7 +2248,8 @@ export async function runSmokeIfEnabled(): Promise<void> {
     const rootEntries = await invoke('fs:listDir', { path: '' });
     check(
       'fs:listDir 经 IPC 返回知识库内容',
-      rootEntries.some((entry) => entry.path === '.nexnote'),
+      rootEntries.some((entry) => entry.path === '冒烟页面 A.md') &&
+        !rootEntries.some((entry) => ['.nexnote', '.git'].includes(entry.path)),
       rootEntries
         .slice(0, 5)
         .map((entry) => entry.path)
@@ -2427,13 +2453,19 @@ export async function runSmokeIfEnabled(): Promise<void> {
       renameTypedOk,
       `menu=${renameMenuOpen} btn=${!!renameMenuBtn} value=${renameInput?.value ?? '(none)'}`,
     );
+    const renameVisible = await waitFor(() => !!treeRow('研究/改名后.md') && !treeRow('研究/外部笔记.md'), 15000);
     const renamedLinkSource = await invoke('fs:readTextFile', { path: '链接源.md' });
     check(
       '重命名：树实时更新，wikilink 已替换',
-      (await waitFor(() => !!treeRow('研究/改名后.md'), 15000)) &&
-        !treeRow('研究/外部笔记.md') &&
+      renameVisible &&
         renamedLinkSource.includes('[[改名后]]'),
       `linkSource=${renamedLinkSource.slice(-40)}`,
+    );
+    await waitFor(
+      () =>
+        !!document.querySelector('[data-testid="tab"][data-page-path="研究/改名后.md"]') &&
+        treeRow('研究/改名后.md')?.getAttribute('data-active') === 'true',
+      5000,
     );
     const renamedTab = document.querySelector(
       '[data-testid="tab"][data-page-path="研究/改名后.md"]',
@@ -2545,20 +2577,50 @@ export async function runSmokeIfEnabled(): Promise<void> {
 
     const graphSurface = document.querySelector<HTMLElement>('.react-flow__renderer');
     if (graphSurface) {
-      await sleep(400); // 500 节点初次布局后进入稳定交互阶段
+      check('图谱 2000 条边完成初始布局', await waitFor(
+        () => document.querySelectorAll('.react-flow__edge').length >= (graphSeed.links ?? 2000),
+        30000,
+      ));
+      // The initial full rebuild can finish before the watcher delivers the
+      // same 500 additions. Check that batch separately from steady zoom FPS.
+      let settledSince = 0;
+      let lastIndex = useIndexStore.getState().status;
+      let lastTree = usePageTreeStore.getState().entries;
+      check('图谱批量写入后页面树和索引均已就绪', await waitFor(() => {
+        const { graphStatus, status } = useIndexStore.getState();
+        const { entries } = usePageTreeStore.getState();
+        if (lastTree !== entries || status !== lastIndex || graphStatus !== 'ready' ||
+          status.phase !== 'ready' || entries.filter((e) => e.path.startsWith('graph/') && e.kind === 'file').length < 500) {
+          settledSince = 0;
+          lastTree = entries;
+          lastIndex = status;
+          return false;
+        }
+        settledSince ||= performance.now();
+        return performance.now() - settledSince >= 500;
+      }, 30000));
+      await new Promise<void>((resolve) => {
+        let frames = 0;
+        const ready = () => {
+          if (++frames >= 12) resolve();
+          else requestAnimationFrame(ready);
+        };
+        requestAnimationFrame(ready);
+      });
       let frames = 0;
-      let sampling = true;
-      const countFrame = () => {
-        frames += 1;
-        if (sampling) requestAnimationFrame(countFrame);
-      };
-      requestAnimationFrame(countFrame);
+      let longestFrame = 0;
+      let longestWheel = 0;
       const durationMs = 2_000;
       const startedAt = performance.now();
       let wheels = 0;
-      while (performance.now() - startedAt < durationMs) {
+      const viewport = graphSurface.querySelector<HTMLElement>('.react-flow__viewport');
+      const originalTransform = viewport?.style.transform;
+      let zoomed = false;
+      let cachedEdges = 0;
+      while (performance.now() - startedAt < durationMs || (wheels < 50 && performance.now() - startedAt < 5000)) {
         wheels += 1;
         const pane = document.querySelector<HTMLElement>('.react-flow__pane') ?? graphSurface;
+        const tick = performance.now();
         pane.dispatchEvent(
           new WheelEvent('wheel', {
             bubbles: true,
@@ -2568,16 +2630,29 @@ export async function runSmokeIfEnabled(): Promise<void> {
             deltaY: wheels % 2 ? 90 : -90,
           }),
         );
-        await sleep(16);
+        longestWheel = Math.max(longestWheel, performance.now() - tick);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        frames++;
+        longestFrame = Math.max(longestFrame, performance.now() - tick);
+        zoomed ||= !!viewport && viewport.style.transform !== originalTransform;
+        const cache = viewport?.querySelector<HTMLCanvasElement>('canvas[data-graph-edges]');
+        if (cache) cachedEdges = Math.max(cachedEdges, Number(cache.dataset.graphEdges));
       }
-      sampling = false;
-      await new Promise((resolve) => requestAnimationFrame(resolve));
       const sample = { frames, wheels };
-      const fps = sample.frames / 2;
+      const fps = sample.frames * 1000 / (performance.now() - startedAt);
       check(
         '500 节点 / 2000 边连续交互 FPS ≥ 30',
-        fps >= 30 && sample.wheels >= 50,
-        `fps=${fps.toFixed(1)} wheels=${sample.wheels}`,
+        fps >= 30 && sample.wheels >= 50 && zoomed && cachedEdges >= 2000,
+        `fps=${fps.toFixed(1)} wheels=${sample.wheels} zoomed=${zoomed} cachedEdges=${cachedEdges} maxWheelMs=${longestWheel.toFixed(1)} maxFrameMs=${longestFrame.toFixed(1)}`,
+      );
+      check(
+        '缩放结束后恢复全部图谱矢量边',
+        await waitFor(() => {
+          const edges = viewport?.querySelector<HTMLElement>('.react-flow__edges');
+          return !!edges && !viewport?.querySelector('canvas[data-graph-edges]') &&
+            getComputedStyle(edges).opacity === '1' && getComputedStyle(edges).display !== 'none' &&
+            edges.querySelectorAll('.react-flow__edge-path').length >= (graphSeed.links ?? 2000);
+        }),
       );
     } else {
       check('React Flow 交互 surface 存在', false);
@@ -2693,8 +2768,19 @@ export async function runSmokeIfEnabled(): Promise<void> {
     await invoke('fs:writeTextFile', { path: 'smoke-note.md', content: '冒烟笔记' });
     // 自动提交走 30s 防抖；这里用手动提交验证提交链路，随后时间线刷新。
     const manual = await invoke('git:commit', { message: 'smoke manual commit' });
-    check('手动提交成功（commitManual）', manual.status.changed === 0);
     const after = await invoke('git:getTimeline', {});
+    const committedNote = await invoke('git:previewRestore', {
+      path: 'smoke-note.md',
+      commit: after[0]!.hash,
+    });
+    const external = await invoke('git:getTimeline', { path: 'frontmatter标签.md' });
+    check(
+      '手动提交成功（commitManual）',
+      !manual.status.conflict &&
+        committedNote.target === '冒烟笔记' &&
+        external.length === 0 &&
+        (await invoke('fs:exists', { path: 'frontmatter标签.md' })),
+    );
     check('手动提交形成新 HEAD（kind=manual）', (after[0]?.kind ?? '') === 'manual');
     // 切换 dock 到 git 时间线
     useUiStore.getState().setActiveDockPanel('git-timeline');
@@ -3161,8 +3247,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
         undo(dev047View) === true && dev047Text() === beforeFormat,
       );
       redo(dev047View); // 保留格式化后状态，供后续场景使用
-      await sleep(2_500); // 防抖保存 + IPC 写盘
-      const dev047FormattedOnDisk = await invoke('fs:readTextFile', { path: dev047Path });
+      let dev047FormattedOnDisk = '';
+      const saveDeadline = performance.now() + 12_000;
+      do {
+        await sleep(150);
+        dev047FormattedOnDisk = await invoke('fs:readTextFile', { path: dev047Path });
+      } while (!dev047FormattedOnDisk.includes('* item') && performance.now() < saveDeadline);
       check(
         'DEV-047 格式化全文写盘：frontmatter 原样、规范化正文落盘',
         dev047FormattedOnDisk.startsWith('---\ntitle: DEV-047\n---\n') &&

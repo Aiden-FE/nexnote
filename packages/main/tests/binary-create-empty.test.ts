@@ -25,6 +25,50 @@ describe('BinaryService.createEmpty (DEV-084 ticket spec)', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it('E12: preserves the original archive and the external bytes when saving a conflict copy', async () => {
+    const doc = await service.createBinary('xlsx', { title: 'Binary' });
+    const read = await service.read('xlsx', doc.path);
+    const other = await service.createBinary('xlsx', { title: 'Other' });
+    await service.read('xlsx', other.path);
+    const external = Buffer.from([255, 0, 1]);
+    await fs.writeBytes(doc.path, external, doc.sha256);
+    const result = await service.save('xlsx', doc.path, read.data, read.sha256, true, read.baseId);
+    expect(result.copyPath).not.toBe(doc.path);
+    expect(readFileSync(path.join(root, doc.path))).toEqual(external);
+    expect(parseXlsxToModel(readFileSync(path.join(root, result.copyPath!))).sheets).toHaveLength(
+      1,
+    );
+  });
+  it('rejects stale binary sessions even if a second open reads identical bytes', async () => {
+    let generation = 1;
+    const manager = new BinaryService(
+      new VaultFsService(
+        () => root,
+        undefined,
+        undefined,
+        undefined,
+        () => generation,
+      ),
+      () => root,
+    );
+    const doc = await manager.createBinary('xlsx', { title: 'Same' });
+    const read = await manager.read('xlsx', doc.path);
+    generation++;
+    await manager.read('xlsx', doc.path);
+    await expect(
+      manager.save('xlsx', doc.path, read.data, read.sha256, false, read.baseId),
+    ).rejects.toThrow(/STALE_VAULT|BINARY_BASE_UNAVAILABLE/);
+  });
+  it('external deletion is a conflict and the active archive can still be saved as a copy', async () => {
+    const doc = await service.createBinary('xlsx', { title: 'Deleted' });
+    const read = await service.read('xlsx', doc.path);
+    rmSync(path.join(root, doc.path));
+    await expect(
+      service.save('xlsx', doc.path, read.data, read.sha256, false, read.baseId),
+    ).rejects.toMatchObject({ code: 'BINARY_CONFLICT' });
+    const copy = await service.save('xlsx', doc.path, read.data, read.sha256, true, read.baseId);
+    expect(existsSync(path.join(root, copy.copyPath!))).toBe(true);
+  });
   it('空白 xlsx 含 1 个空 sheet，模型可读回', async () => {
     const { path: created } = await service.createBinary('xlsx', { title: '空白表格' });
     expect(created.endsWith('.xlsx')).toBe(true);

@@ -1,12 +1,14 @@
+import { visibleRead } from '../sync/file-visibility';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   MINDMAP_STRUCTURE_CLASS_BY_ID,
   isMindmapStructureId,
   mindmapStructureIdFromClass,
   type BinaryKind,
   type BinaryReadResult,
+  type MindmapStructureId,
 } from '@nexnote/shared';
 import type { VaultFsService } from '../fs/fs-service';
 import { formatForPath } from '../document/document-domain';
@@ -47,6 +49,20 @@ export class BinaryServiceError extends Error {
 }
 
 export class BinaryService {
+  // Retain the exact archive loaded into the active host, including read-only
+  // objects not represented by the editable model.
+  private readonly bases = new Map<
+    string,
+    {
+      hash: string;
+      file: string;
+      bytes: Buffer;
+      session: ReturnType<VaultFsService['capture']>;
+    }
+  >();
+  release(baseId: string) {
+    this.bases.delete(baseId);
+  }
   constructor(
     private readonly fs: VaultFsService,
     private readonly getRoot: () => string | null,
@@ -58,7 +74,7 @@ export class BinaryService {
     return root;
   }
 
-  private async readBytes(relPath: string, kind: BinaryKind): Promise<Buffer> {
+  private async readBytes(relPath: string, kind: BinaryKind, saving = false): Promise<Buffer> {
     if (formatForPath(relPath) !== kind) {
       throw new BinaryServiceError(
         tCurrent('binary.error.NOT_MATCH', { kind, path: relPath }),
@@ -67,8 +83,10 @@ export class BinaryService {
     }
     const { abs } = await this.fs.resolve(relPath);
     try {
-      return await fsp.readFile(abs);
+      return await visibleRead(abs, () => fsp.readFile(abs));
     } catch (e) {
+      if (saving && (e as NodeJS.ErrnoException).code === 'ENOENT')
+        throw new BinaryServiceError(tCurrent('binary.error.CONFLICT'), 'BINARY_CONFLICT');
       throw new BinaryServiceError(
         tCurrent('binary.error.READ_FAILED', { path: relPath, message: (e as Error).message }),
         'READ_FAILED',
@@ -100,7 +118,8 @@ export class BinaryService {
     input: { base64?: string; name?: string },
     targetDir: string,
   ): Promise<{ path: string; sha256: string }> {
-    const root = this.requireRoot();
+    const session = this.fs.capture();
+    const { root } = session;
     if (!input.base64) {
       throw new BinaryServiceError(
         tCurrent('binary.error.IMPORT_SOURCE_MISSING'),
@@ -139,9 +158,20 @@ export class BinaryService {
     let name = path.basename(raw).length > 0 ? path.basename(raw) : `导入文档${ext}`;
     if (!name.toLowerCase().endsWith(ext)) name = `${name}${ext}`;
     const relPath = targetDir ? `${targetDir}/${name}` : name;
-    const written = await this.fs.importBinaryFile(relPath, bytes, { createParentDirs: true });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    await new MetadataStore(root).write(written, { format: kind, sourceSha256: sha256 });
+    const written = await this.fs.importBinaryFile(
+      relPath,
+      bytes,
+      {
+        createParentDirs: true,
+        sidecar: (file) =>
+          new MetadataStore(root, this.fs.writes).plan(file, {
+            format: kind,
+            sourceSha256: sha256,
+          }),
+      },
+      session,
+    );
     return { path: written, sha256 };
   }
 
@@ -155,7 +185,8 @@ export class BinaryService {
     kind: BinaryKind,
     opts: { title?: string; targetDir?: string } = {},
   ): Promise<{ path: string; sha256: string }> {
-    const root = this.requireRoot();
+    const session = this.fs.capture();
+    const { root } = session;
     const title = opts.title ?? '未命名';
     const baseName = sanitizeBaseName(title);
     const ext = EXT_BY_KIND[kind];
@@ -171,9 +202,20 @@ export class BinaryService {
     }
 
     const bytes = await renderEmptyBinary(kind, title);
-    const written = await this.fs.importBinaryFile(relPath, bytes, { createParentDirs: true });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    await new MetadataStore(root).write(written, { format: kind, sourceSha256: sha256 });
+    const written = await this.fs.importBinaryFile(
+      relPath,
+      bytes,
+      {
+        createParentDirs: true,
+        sidecar: (file) =>
+          new MetadataStore(root, this.fs.writes).plan(file, {
+            format: kind,
+            sourceSha256: sha256,
+          }),
+      },
+      session,
+    );
     return { path: written, sha256 };
   }
 
@@ -188,12 +230,28 @@ export class BinaryService {
 
   /** 读取 vault 内副本为语义模型。 */
   async read(kind: BinaryKind, relPath: string): Promise<BinaryReadResult> {
+    const session = this.fs.capture();
     const bytes = await this.readBytes(relPath, kind);
+    session.check();
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const retain = () => {
+      session.check();
+      for (const [key, entry] of this.bases) {
+        try {
+          entry.session.check();
+        } catch {
+          this.bases.delete(key);
+        }
+      }
+      const baseId = randomUUID();
+      this.bases.set(baseId, { hash: sha256, file: relPath, bytes, session });
+      return { baseId, sha256 };
+    };
     if (kind === 'xlsx') {
       const { sheets, readonly } = parseXlsxToModel(bytes);
       return {
         data: { kind, sheets },
-        sha256: createHash('sha256').update(bytes).digest('hex'),
+        ...retain(),
         readonly,
       };
     }
@@ -210,7 +268,7 @@ export class BinaryService {
           : fileId;
     return {
       data: { kind, model },
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      ...retain(),
       readonly,
       structureId,
       structurePreserved: structureClass !== null && structureId === null,
@@ -223,8 +281,22 @@ export class BinaryService {
     relPath: string,
     data: unknown,
     expectedSha256: string,
-  ): Promise<{ sha256: string }> {
-    const current = await this.readBytes(relPath, kind);
+    asCopy = false,
+    baseId?: string,
+  ): Promise<{ sha256: string; copyPath?: string }> {
+    const session = this.fs.capture();
+    const base = baseId ? this.bases.get(baseId) : undefined;
+    if (
+      baseId !== undefined &&
+      (!base ||
+        base.file !== relPath ||
+        base.hash !== expectedSha256 ||
+        formatForPath(relPath) !== kind)
+    )
+      throw Error('BINARY_BASE_UNAVAILABLE');
+    base?.session.check();
+    if (asCopy && !base) throw Error('BINARY_BASE_UNAVAILABLE');
+    const current = asCopy ? base!.bytes : await this.readBytes(relPath, kind, true);
     const actual = createHash('sha256').update(current).digest('hex');
     if (actual !== expectedSha256) {
       throw new BinaryServiceError(tCurrent('binary.error.CONFLICT'), 'BINARY_CONFLICT');
@@ -238,7 +310,7 @@ export class BinaryService {
       bytes = await preserveXlsxReadonly(current, rebuilt);
       // 包内容等价（只差 docProps 时间戳）时不落盘：exceljs 每次重建都会刷新时间戳，
       // 照写会在 Git 工作区留下无意义的 diff（历史缺陷之一）。
-      if (await xlsxPackagesEquivalent(current, bytes)) return { sha256: actual };
+      if (!asCopy && (await xlsxPackagesEquivalent(current, bytes))) return { sha256: actual };
     } else {
       const model = (data as { model?: SmmNode })?.model;
       if (!model)
@@ -267,26 +339,32 @@ export class BinaryService {
       const rebuilt = await writeModelToXmind(
         model,
         path.basename(relPath, EXT_BY_KIND[kind]),
-        migratedStructure,
+        migratedStructure === 'up' || migratedStructure === 'x' ? undefined : migratedStructure,
       );
       // ADR-0015 Decision 4：恢复模型未涵盖的主题资源、外框/关联线等原始 archive entries。
       bytes = await preserveXmindReadonly(current, rebuilt);
     }
-    const { abs } = await this.fs.resolve(relPath);
-    await atomicWrite(abs, bytes);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (asCopy) {
+      const ext = path.extname(relPath);
+      const copyPath = await this.fs.importBinaryFile(
+        relPath.slice(0, -ext.length) + ' (copy)' + ext,
+        bytes,
+        {
+          createParentDirs: true,
+          sidecar: (file) =>
+            new MetadataStore(session.root, this.fs.writes).plan(file, {
+              format: kind,
+              sourceSha256: sha256,
+            }),
+        },
+        session,
+      );
+      return { sha256, copyPath };
+    }
+    await this.fs.writeBytes(relPath, bytes, expectedSha256, true, session);
+    if (base) Object.assign(base, { hash: sha256, bytes });
     return { sha256 };
-  }
-}
-
-/** tmp + rename 的原子写盘（两个 save 路径共用，避免半成品文件被读到）。 */
-async function atomicWrite(abs: string, bytes: Buffer): Promise<void> {
-  const tmp = `${abs}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  try {
-    await fsp.writeFile(tmp, bytes);
-    await fsp.rename(tmp, abs);
-  } finally {
-    await fsp.rm(tmp, { force: true }).catch(() => undefined);
   }
 }
 

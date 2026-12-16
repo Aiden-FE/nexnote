@@ -34,6 +34,7 @@ export type * from './ipc/channels/index';
 export type * from './ipc/channels/settings';
 export type * from './ipc/channels/docx';
 export type * from './ipc/channels/binary';
+export type * from './ipc/channels/print';
 // 运行时值
 export {
   ok,

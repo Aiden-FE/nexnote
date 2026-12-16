@@ -183,13 +183,14 @@ export function EditorToolbar({
   useEffect(() => {
     const row = rowRef.current;
     if (!row) return;
-    if (typeof ResizeObserver === 'function') {
-      const observer = new ResizeObserver(() => recompute());
-      observer.observe(row);
-      return () => observer.disconnect();
-    }
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(recompute) : null;
+    observer?.observe(row);
+    // An occluded Electron window can defer the observer until its next paint.
     window.addEventListener('resize', recompute);
-    return () => window.removeEventListener('resize', recompute);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', recompute);
+    };
   }, [recompute]);
 
   // 打开菜单后聚焦指定菜单项（WAI-ARIA menu 行为）。
@@ -393,7 +394,7 @@ export function EditorToolbar({
         ref={rowRef}
         data-testid="editor-toolbar-actions"
         onKeyDown={onToolbarKeyDown}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+        className="flex min-w-7 flex-1 items-center gap-1 overflow-hidden"
       >
         {visibleBeforeTail.map((entry, index) => trigger(entry, index))}
         {tail}

@@ -56,6 +56,7 @@ function installBridge(initial: Record<string, string>) {
     invoke: vi.fn(async (channel: string, payload?: unknown) => {
       const value = (payload ?? {}) as {
         path?: string;
+        renameFrom?: string;
         from?: string;
         to?: string;
         content?: string;
@@ -91,6 +92,7 @@ function installBridge(initial: Record<string, string>) {
         return { ok: true, data: undefined };
       }
       if (channel === 'fs:writeTextFile') {
+        if (value.renameFrom) files.delete(value.renameFrom);
         files.set(value.path!, value.content ?? '');
         version += 1;
         return {

@@ -24,7 +24,24 @@ const outputDir =
   process.env.NEXNOTE_SMOKE_OUTPUT_DIR ?? mkdtempSync(join(tmpdir(), 'nexnote-smoke-results-'));
 rmSync(outputDir, { recursive: true, force: true });
 console.log(`[smoke:ci] writable evidence directory: ${outputDir}`);
-const child = spawn(appPath, [], {
+// This measures foreground interaction even when a headless runner or
+// another window occludes the desktop. Never pass these flags to normal launches.
+const interactionArgs = [
+  '--disable-background-timer-throttling',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+  ...(process.env.GITHUB_ACTIONS === 'true' ? ['--disable-gpu'] : []),
+  // Chromium 152: the Intel VM has a 30 Hz virtual display. Use the
+  // compositor's default timer for this CI throughput measurement only.
+  ...(process.env.GITHUB_ACTIONS === 'true' &&
+  process.env.GITHUB_REF === 'refs/heads/codex/sync-validation' &&
+  process.platform === 'darwin' &&
+  process.arch === 'x64'
+    ? ['--enable-features=ForceMacVSyncTimerForDebugging']
+    : []),
+];
+console.log('[smoke:ci] Chromium options:', interactionArgs.join(' '));
+const child = spawn(appPath, interactionArgs, {
   env: {
     ...process.env,
     NEXNOTE_SMOKE: '1',
