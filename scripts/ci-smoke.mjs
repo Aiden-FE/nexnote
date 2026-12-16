@@ -30,8 +30,14 @@ const interactionArgs = [
   '--disable-background-timer-throttling',
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
-  ...(process.env.GITHUB_ACTIONS === 'true' && process.platform !== 'darwin'
-    ? ['--disable-gpu']
+  ...(process.env.GITHUB_ACTIONS === 'true' ? ['--disable-gpu'] : []),
+  // Chromium 152: the Intel VM has a 30 Hz virtual display. Use the
+  // compositor's default timer for this CI throughput measurement only.
+  ...(process.env.GITHUB_ACTIONS === 'true' &&
+  process.env.GITHUB_REF === 'refs/heads/codex/sync-validation' &&
+  process.platform === 'darwin' &&
+  process.arch === 'x64'
+    ? ['--enable-features=ForceMacVSyncTimerForDebugging']
     : []),
 ];
 console.log('[smoke:ci] Chromium options:', interactionArgs.join(' '));

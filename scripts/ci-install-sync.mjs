@@ -106,15 +106,12 @@ async function check(executablePath, expected, first) {
   const instance = await _electron.launch({
     executablePath,
     args: ['--user-data-dir=' + profile],
-    timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 360000 : 45000,
+    timeout: 45000,
   });
   try {
     assert.equal(await instance.evaluate(({ app }) => app.getVersion()), expected);
     assert.equal(await instance.evaluate(({ app }) => app.getPath('userData')), profile);
-    console.log('[install] Electron connected, waiting for window');
-    const page = await instance.firstWindow({
-      timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 360000 : 45000,
-    });
+    const page = await instance.firstWindow({ timeout: 45000 });
     page.setDefaultTimeout(45000);
     await page.waitForFunction(() => !!window.nexnote);
     if (first) {
@@ -207,7 +204,7 @@ try {
 execFileSync(process.execPath, ['scripts/packaged-sync-check.mjs', binary], {
   windowsHide: true,
   stdio: 'inherit',
-  timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 1800000 : 900000,
+  timeout: 900000,
   env: {
     ...process.env,
     NEXNOTE_CHECK_TRACE: join(process.env.RUNNER_TEMP, 'installed-sync.jsonl'),
