@@ -252,6 +252,12 @@ export function validateSync(report, want, dir) {
   }
   for (const step of auditSteps) proof(report.audit?.[step], step, want);
   const soak = report.soak;
+  // Only an explicit opt-out is valid. A submitted investigation still has
+  // to satisfy all of the continuous-run and resource checks below.
+  if (soak?.mode === 'on-demand' && soak.status === 'not-requested') {
+    requireEvidence(Object.keys(soak).length === 2, 'unexpected soak evidence');
+    return;
+  }
   proof(soak, 'soak', want, soak?.installerSha256);
   clean(soak.metrics, 'soak');
   requireEvidence(

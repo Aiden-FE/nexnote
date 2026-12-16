@@ -253,8 +253,11 @@ check('单个 publish job，经受保护 QA Environment 与 evidence gate 后才
     throw new Error('build must not have release write permission');
   if (wf.jobs.publish?.permissions?.contents !== 'write')
     throw new Error('publish must hold the only contents: write permission');
-  if (JSON.stringify(wf.jobs.preflight?.needs) !== JSON.stringify(['prepare', 'build', 'smoke']))
-    throw new Error('preflight must wait for signed build and smoke');
+  if (
+    JSON.stringify(wf.jobs.preflight?.needs) !==
+    JSON.stringify(['prepare', 'build', 'smoke', 'verify'])
+  )
+    throw new Error('preflight must wait for signed build, smoke and all test shards');
   if (wf.jobs.preflight?.environment)
     throw new Error('preflight must complete before protected Environment approval');
   if (JSON.stringify(wf.jobs.publish?.needs) !== JSON.stringify(['prepare', 'preflight']))

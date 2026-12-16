@@ -244,6 +244,8 @@ try {
   const delay = initial.runtime.dueAt - Date.now();
   assert.ok(delay > 270000 && delay <= 300000);
   trace('switched', { state: initial, delay });
+  const releaseProbe = process.argv.includes('--release-probe');
+  assert(!releaseProbe || !process.argv.includes('--soak'));
   async function reconnect(target) {
     const rejected = remote.rejected();
     const before = git(bare, 'rev-parse', 'main');
@@ -260,13 +262,28 @@ try {
     const retryIn = offline.runtime.dueAt - Date.now();
     assert.ok(retryIn > 270000 && retryIn <= 300000);
     remote.setOffline(false);
+    if (releaseProbe) {
+      // Exercise the app's real network poller and scheduler, leaving the
+      // five-minute natural backoff timer to the full validation suite.
+      await app.evaluate(async ({ net }) => {
+        const original = net.isOnline;
+        let polls = 0;
+        try {
+          net.isOnline = () => ++polls > 1;
+          await new Promise((resolve) => setTimeout(resolve, 12000));
+          if (polls < 2) throw Error('network poller did not run');
+        } finally {
+          net.isOnline = original;
+        }
+      });
+    }
     await wait(
       async () =>
         (await status()).runtime.phase === 'scheduled' &&
         git(bare, 'show', 'main:note.md') === content.trimEnd(),
       365000,
     );
-    assert.ok(Date.now() >= offline.runtime.dueAt);
+    if (!releaseProbe) assert.ok(Date.now() >= offline.runtime.dueAt);
     const after = git(bare, 'rev-parse', 'main');
     assert.equal(git(target, 'rev-parse', 'HEAD'), after);
     assert.equal(git(bare, 'rev-list', '--count', before + '..' + after), '1');
@@ -276,7 +293,7 @@ try {
       after,
       content: sha(content),
       state: await status(),
-      source: 'backoff-timer',
+      source: releaseProbe ? 'injected-online' : 'backoff-timer',
     });
   }
   const long = process.argv.includes('--soak');
@@ -300,6 +317,7 @@ try {
       await invoke('fs:writeTextFile', { path: 'note.md', content: note });
     }
     const start = Date.now();
+    if (releaseProbe) await wake();
     await wait(async () => {
       const { runtime } = await status();
       assert.equal(runtime.incidents.length, 0);
@@ -320,7 +338,7 @@ try {
     const state = await status();
     assert.equal(state.runtime.queueDepth, 0);
     assert.equal(state.runtime.oldestWaitMs, 0);
-    trace(idle ? 'idle' : 'timer-edit', {
+    trace(idle ? 'idle' : releaseProbe ? 'resume-edit' : 'timer-edit', {
       i,
       pid,
       before,

@@ -18,28 +18,31 @@ const { _electron } = createRequire(import.meta.url)(
   '../node_modules/.cache/nexnote-packaged-qa/node_modules/playwright-core',
 );
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
-assert.equal(process.env.GITHUB_REF, 'refs/heads/codex/sync-validation');
+const release = /^refs\/tags\/v\d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+)?$/.test(
+  process.env.GITHUB_REF,
+);
+assert(release || process.env.GITHUB_REF === 'refs/heads/codex/sync-validation');
 const base = realpathSync.native(mkdtempSync(join(process.env.RUNNER_TEMP, 'installed-')));
 const profile = join(base, 'profile');
 const fixture = join(base, 'old-vault');
 const report = join(process.env.RUNNER_TEMP, 'upgrade.json');
 const platform = process.platform + '-' + process.arch;
 const [suffix, digest] = {
-  'win32-x64': ['win-x64.exe', 'cfff3b0d36eee6e93b88e45c63a384e3b0885e6c97f0dbb247468336c028d891'],
+  'win32-x64': ['win-x64.exe', '1d29ad19c4c03c1b86f89c8567a0aa7b1cd1ba59844492d14074a30b21007155'],
   'darwin-arm64': [
     'mac-arm64.dmg',
-    'd866b5a60d62631c4fdb90262388443ff4045e9a0d1e930351ac42ed64aeebe3',
+    'f64f9ad37629a0b7ab4b32c349b609e32e4f11f460cd81e54af44381655d4af4',
   ],
-  'darwin-x64': ['mac-x64.dmg', '23c4b75c5352b0ed310dbc76eb7aaebfe2e3f8cad8d2ac7dc06c2a6d944f9a37'],
+  'darwin-x64': ['mac-x64.dmg', '44827b41e50b35956af2a6cc74dafd28ebe83053e61f32293a2b7963589afc53'],
   'linux-x64': [
     'linux-x86_64.AppImage',
-    '89d99ced1fa9d6608f04ccc3e0f93f2ae56884b326a68f706f9ed56133df58ee',
+    '1986b0e19f53e5406164bc090966498a2f815bdba45df5ffecedc431d20583f3',
   ],
 }[platform];
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const file = 'NexNote-' + version + '-' + suffix;
 const candidate = resolve('release', file);
-const oldName = 'NexNote-0.0.36-' + suffix;
+const oldName = 'NexNote-0.0.37-' + suffix;
 const old = join(base, oldName);
 const hash = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const run = (bin, args, cwd = base) =>
@@ -57,7 +60,7 @@ function downloadPrevious() {
     '3',
     '-o',
     old,
-    'https://github.com/Aiden-FE/nexnote/releases/download/v0.0.36/' + oldName,
+    'https://github.com/Aiden-FE/nexnote/releases/download/v0.0.37/' + oldName,
   ]);
   assert.equal(hash(old), digest);
 }
@@ -172,7 +175,7 @@ const installerSha256 = hash(candidate);
 let binary;
 try {
   downloadPrevious();
-  await check(install(old, true), '0.0.36', true);
+  await check(install(old, true), '0.0.37', true);
   const before = hash(doc);
   binary = install(candidate, false);
   await check(binary, version, false);
@@ -201,13 +204,17 @@ try {
   process.exitCode = 1;
   binary ??= install(candidate, !existsSync(join(base, 'app')));
 }
-execFileSync(process.execPath, ['scripts/packaged-sync-check.mjs', binary], {
-  windowsHide: true,
-  stdio: 'inherit',
-  timeout: 900000,
-  env: {
-    ...process.env,
-    NEXNOTE_CHECK_TRACE: join(process.env.RUNNER_TEMP, 'installed-sync.jsonl'),
-    NEXNOTE_CHECK_INSTALLER: installerSha256,
+execFileSync(
+  process.execPath,
+  ['scripts/packaged-sync-check.mjs', binary, ...(release ? ['--release-probe'] : [])],
+  {
+    windowsHide: true,
+    stdio: 'inherit',
+    timeout: 900000,
+    env: {
+      ...process.env,
+      NEXNOTE_CHECK_TRACE: join(process.env.RUNNER_TEMP, 'installed-sync.jsonl'),
+      NEXNOTE_CHECK_INSTALLER: installerSha256,
+    },
   },
-});
+);

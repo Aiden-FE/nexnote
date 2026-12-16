@@ -51,8 +51,10 @@ export function assemble(input, dir) {
     for (const [key, value] of Object.entries(row.steps))
       Object.assign(value, proof(platform + '/' + key));
   for (const key of Object.keys(sync.audit)) sync.audit[key] = proof(key);
-  for (const key of Object.keys(sync.soak.steps)) sync.soak.steps[key] = proof('soak/' + key);
-  Object.assign(sync.soak, proof('soak'));
+  if (sync.soak.mode !== 'on-demand') {
+    for (const key of Object.keys(sync.soak.steps)) sync.soak.steps[key] = proof('soak/' + key);
+    Object.assign(sync.soak, proof('soak'));
+  }
   if (groups.size) throw Error('Unknown measurement: ' + groups.keys().next().value);
   sync.packages = packageDigests(dir);
   validateSync(sync, input, dir);

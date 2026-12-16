@@ -152,6 +152,16 @@ for (const channel of ['stable', 'beta', 'alpha']) {
       report.soak.sha256 = traceDigest(report.soak.evidence);
       const check = (r) => validateSync(r, want, dir);
       check(report);
+      await t.test(
+        'routine releases still require matrix and installer evidence without a soak',
+        () => {
+          const routine = { ...report, soak: { mode: 'on-demand', status: 'not-requested' } };
+          check(routine);
+          assert.throws(() => check({ ...routine, matrix: {} }));
+          assert.throws(() => check({ ...routine, smoke: {} }));
+          assert.throws(() => check({ ...routine, soak: { ...routine.soak, failed: 1 } }));
+        },
+      );
       const traces = [];
       function collect(row) {
         if (row.evidence) {
