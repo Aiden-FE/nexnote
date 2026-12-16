@@ -131,6 +131,7 @@ jobs:
           # Electron's installer switches back to arm64 under Rosetta
           # unless npm_config_arch is explicit. SQLite is built for x64.
           echo "npm_config_arch=x64" >> "$GITHUB_ENV"
+          echo "NEXNOTE_QA_ROSETTA=1" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - name: Check Electron architecture before building native modules
         if: matrix.arch == 'x64'
@@ -155,11 +156,6 @@ jobs:
       - name: Load isolated Electron test driver
         if: always() && !cancelled()
         run: npm install --prefix node_modules/.cache/nexnote-packaged-qa playwright-core@1.56.1 --ignore-scripts --no-fund --no-audit --no-save
-      - name: Record idle display cadence on macOS
-        if: runner.os == 'macOS'
-        run: |
-          node scripts/ci-refresh.mjs "${{ matrix.app }}"
-          node scripts/ci-refresh.mjs "${{ matrix.app }}" --disable-gpu
       - name: Exercise packaged app
         if: ${{ !matrix.nativeInstall }}
         shell: pwsh
@@ -181,6 +177,11 @@ jobs:
           name: smoke-${{ matrix.evidence || matrix.os }}-${{ github.sha }}
           path: ${{ runner.temp }}/sync-smoke/results.json
           if-no-files-found: error
+      - name: Record idle display cadence on macOS
+        if: always() && !cancelled() && runner.os == 'macOS'
+        run: |
+          node scripts/ci-refresh.mjs "${{ matrix.app }}"
+          node scripts/ci-refresh.mjs "${{ matrix.app }}" --disable-gpu
       - name: Verify upgrade, crash recovery, default timer and peer sync
         if: always() && !cancelled()
         shell: pwsh

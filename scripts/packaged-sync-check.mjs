@@ -87,11 +87,14 @@ async function start() {
     executablePath: binary,
     args: ['--user-data-dir=' + profile],
     env,
-    timeout: 25000,
+    timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 120000 : 25000,
   });
   const dir = await app.evaluate(({ app }) => app.getPath('userData'));
   assert.equal(realpathSync.native(dir), profile);
-  page = await app.firstWindow({ timeout: 20000 });
+  console.log('[install] Electron connected, waiting for window');
+  page = await app.firstWindow({
+    timeout: process.env.NEXNOTE_QA_ROSETTA === '1' ? 120000 : 20000,
+  });
   page.setDefaultTimeout(45000);
   await page.waitForFunction(() => !!window.nexnote);
   await app.evaluate(({ BrowserWindow }) =>

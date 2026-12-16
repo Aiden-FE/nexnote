@@ -30,7 +30,9 @@ const interactionArgs = [
   '--disable-background-timer-throttling',
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
-  ...(process.env.GITHUB_ACTIONS === 'true' ? ['--disable-gpu'] : []),
+  ...(process.env.GITHUB_ACTIONS === 'true' && process.platform !== 'darwin'
+    ? ['--disable-gpu']
+    : []),
 ];
 console.log('[smoke:ci] Chromium options:', interactionArgs.join(' '));
 const child = spawn(appPath, interactionArgs, {
