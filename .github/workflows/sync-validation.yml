@@ -28,9 +28,13 @@ jobs:
       - run: node scripts/prepare-native-bindings.mjs --node
       - name: Check trusted OS aliases and reject other symlinks
         if: matrix.suite == 'desktop'
+        env: &desktop-evidence
+          NEXNOTE_SYNC_SEED: '20261215'
+          NEXNOTE_SYNC_EVIDENCE: ${{ runner.temp }}/sync-events
         run: pnpm exec vitest run packages/main/tests/sync/vault-identity.test.ts
       - name: Check replay, upgrades, diagnostics and late index lock recovery
         if: matrix.suite == 'desktop'
+        env: *desktop-evidence
         run: pnpm exec vitest run packages/main/tests/sync/read-only-status.test.ts packages/main/tests/sync/migration.test.ts packages/main/tests/sync/diagnostics.test.ts packages/main/tests/sync/write-visibility.test.ts packages/main/tests/sync/interruption.test.ts packages/main/tests/sync/lease.test.ts
       - name: Run isolated Git experiments
         env:
@@ -124,7 +128,14 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           test "$(node -p 'process.arch')" = x64
+          # Electron's installer switches back to arm64 under Rosetta
+          # unless npm_config_arch is explicit. SQLite is built for x64.
+          echo "npm_config_arch=x64" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
+      - name: Check Electron architecture before building native modules
+        if: matrix.arch == 'x64'
+        run: |
+          ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron -p "process.arch" | grep -x x64
       - run: pnpm rebuild dugite
       - run: node scripts/verify-bundled-git.mjs --install-tree .
       - run: pnpm build
