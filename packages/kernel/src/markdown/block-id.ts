@@ -57,7 +57,7 @@ const isListItemLike = (type: string | undefined): boolean =>
  * 跳过围栏代码块：其中的 `^xxx` 是字面代码内容，不能删。
  */
 export function stripBlockAnchors(markdown: string): string {
-  const lines = markdown.split('\n');
+  const lines = markdown.split(/\r?\n/);
   let inFence = false;
   const out: string[] = [];
   let blankRun = 0;
@@ -98,7 +98,8 @@ export function stripBlockAnchors(markdown: string): string {
  * parse 预处理：把 `^id` 锚点替换为占位符。跳过围栏代码块内部（其中是字面代码）。
  */
 export function replaceAnchorsWithPlaceholders(markdown: string): string {
-  const lines = markdown.split('\n');
+  // Git for Windows may check out LF blobs as CRLF. Match before marked normalizes EOL.
+  const lines = markdown.split(/\r?\n/);
   let inFence = false;
   const out = lines.map((line) => {
     if (/^\s{0,3}(```|~~~)/.test(line)) {

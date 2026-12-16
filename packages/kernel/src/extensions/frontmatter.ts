@@ -146,11 +146,11 @@ export const Frontmatter = Node.create<FrontmatterOptions>({
 
 /** 从 Markdown 源拆出 frontmatter；返回 null 表示无 frontmatter。 */
 export function splitFrontmatter(markdown: string): { yaml: string | null; body: string } {
-  const m = /^---[ \t]*\n([\s\S]*?)\n---(?=\n|$)/.exec(markdown);
+  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/.exec(markdown);
   if (!m) return { yaml: null, body: markdown };
   return {
     yaml: m[1] ?? '',
-    body: markdown.slice(m[0].length).replace(/^\n/, ''),
+    body: markdown.slice(m[0].length).replace(/^\r?\n/, ''),
   };
 }
 
