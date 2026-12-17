@@ -197,7 +197,7 @@ jobs:
       - name: Audit desktop sync entrypoints and exercise release rejection cases
         run: |
           node scripts/audit-sync-engine.mjs
-          node --test scripts/sync-release-gate.test.mjs
+          node --test scripts/sync-release-gate.test.mjs scripts/verify-packaged-keyring.test.mjs
 
       - name: Stage Electron native bindings for packaging
         shell: bash
@@ -249,6 +249,8 @@ jobs:
 
       - name: Verify packaged bundled Git
         run: node scripts/verify-bundled-git.mjs --app release
+      - name: Verify packaged native credential binding
+        run: node scripts/verify-packaged-keyring.mjs --app release
 
       - name: Verify macOS Ad hoc signature
         if: runner.os == 'macOS'

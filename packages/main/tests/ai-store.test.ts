@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AiStore } from '../src/ai/ai-store';
-import { UnavailableSecretVault, type SecretVault } from '../src/ai/secret-store';
+import {
+  KeyringSecretVault,
+  UnavailableSecretVault,
+  type SecretVault,
+} from '../src/ai/secret-store';
 
 /**
  * fake safeStorage：模拟 Electron 系统钥匙串（加密材料在"钥匙串"里，
@@ -59,6 +63,28 @@ describe('AiStore（Profile 存储 + 密钥安全）', () => {
     // 密钥明文绝不出现在渲染层视图与持久化 JSON 中
     expect(JSON.stringify(state)).not.toContain('sk-very-secret-123');
     expect(JSON.stringify(view)).not.toContain('sk-very-secret-123');
+  });
+
+  it('启动探测暂不可用后，保存配置会重试已恢复的系统凭据后端', () => {
+    let failures = 1;
+    const credentials = new Map<string, string>();
+    const vault = new KeyringSecretVault((account) => ({
+      getPassword: () => {
+        if (failures > 0) {
+          failures--;
+          throw new Error('credential backend is still starting');
+        }
+        return credentials.get(account) ?? null;
+      },
+      setPassword: (secret) => credentials.set(account, secret),
+      deleteCredential: () => credentials.delete(account),
+    }));
+
+    const recovered = new AiStore(path.join(tmp, 'ai-recovered.json'), vault);
+    expect(vault.available).toBe(false);
+    const saved = recovered.saveProfile(undefined, input);
+
+    expect(recovered.getApiKey(saved.id)).toBe('sk-very-secret-123');
   });
 
   it('落盘文件只含加密 blob（密钥不落明文）', async () => {

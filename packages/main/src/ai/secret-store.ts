@@ -33,23 +33,22 @@ const SERVICE = 'NexNote AI Provider Credentials';
 const ACCOUNT_PREFIX = 'nexnote-ai-';
 
 export class KeyringSecretVault implements SecretVault {
-  readonly available: boolean;
   constructor(
     private readonly entryFactory: (account: string) => KeyringEntryLike = () => {
       throw new Error('keyring backend unavailable');
     },
-  ) {
+  ) {}
+  get available(): boolean {
     try {
       // Verify the native credential backend itself, without writing a credential. Construction
       // alone can succeed even when Keychain/Credential Manager/libsecret is unavailable.
       this.entryFactory(`${ACCOUNT_PREFIX}probe`).getPassword();
-      this.available = true;
+      return true;
     } catch {
-      this.available = false;
+      return false;
     }
   }
   put(account: string, secret: string): void {
-    if (!this.available) throw new SecretStorageUnavailableError();
     try {
       this.entryFactory(account).setPassword(secret);
     } catch {
@@ -57,7 +56,6 @@ export class KeyringSecretVault implements SecretVault {
     }
   }
   get(account: string): string | null {
-    if (!this.available) throw new SecretStorageUnavailableError();
     try {
       return this.entryFactory(account).getPassword();
     } catch {
@@ -66,7 +64,6 @@ export class KeyringSecretVault implements SecretVault {
     }
   }
   delete(account: string): void {
-    if (!this.available) throw new SecretStorageUnavailableError();
     try {
       this.entryFactory(account).deleteCredential();
     } catch {

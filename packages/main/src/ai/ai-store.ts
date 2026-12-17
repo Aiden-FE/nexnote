@@ -14,7 +14,6 @@ import { tCurrent } from '@nexnote/shared';
 import {
   decryptLegacySafeStorage,
   newSecretAccount,
-  SecretStorageUnavailableError,
   type SafeStorageLike,
   type SecretVault,
 } from './secret-store';
@@ -368,7 +367,6 @@ export class AiStore {
       if (keyBlob) this.secrets.delete(keyBlob);
       keyBlob = null;
     } else if (typeof input.apiKey === 'string' && input.apiKey.length > 0) {
-      if (!this.secrets.available) throw new SecretStorageUnavailableError();
       if (!keyBlob) keyBlob = newSecretAccount();
       this.secrets.put(keyBlob, input.apiKey);
     }

@@ -44,6 +44,19 @@ describe('SecretVault', () => {
     expect(() => vault.put('account', 'secret')).toThrow(SecretStorageUnavailableError);
   });
 
+  it('fails closed when the credential backend rejects a write', () => {
+    const vault = new KeyringSecretVault(() => ({
+      getPassword: () => null,
+      setPassword: () => {
+        throw new Error('credential write denied');
+      },
+      deleteCredential: () => true,
+    }));
+
+    expect(vault.available).toBe(true);
+    expect(() => vault.put('account', 'secret')).toThrow(SecretStorageUnavailableError);
+  });
+
   it('decrypts legacy safeStorage payloads only when OSCrypt is available', () => {
     const blob = `enc:v1:${Buffer.from('legacy-secret').toString('base64')}`;
     expect(decryptLegacySafeStorage(blob, legacySafe)).toBe('legacy-secret');
