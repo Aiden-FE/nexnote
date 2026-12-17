@@ -2,13 +2,13 @@
 
 ## 常规发版与专项排查
 
-常规发版目标约 10 分钟，参考区间 5–20 分钟。四平台构建与分片测试并行，使用当次安装包验证上版升级、持锁退出、重启恢复、切库、自动同步和断网恢复。发布探针通过系统事件触发联网与唤醒，验证默认定时器为 300 秒。自然退避和完整混合压力在候选验证阶段执行，复用前须核对源码、测试及锁文件一致性，并保留原始提交和记录摘要。
+常规发版目标控制在 **20 分钟以内**：四平台构建、安装态升级/同步验证、macOS arm64 打包 smoke、Windows/Linux 有界同步矩阵与 QA 证据汇总在同一个 workflow run 内并行执行。发布快速档使用 `validation_git`（20 轮压力、10 轮冲突/退出）与 `validation_mixed`（2 个 seed × 10 次 burst/平台）；完整 10-seed 压力与四平台 UI smoke 保留在手动 `sync-validation.yml`，仅在同步内核大改或专项排查时启用。自然退避和混合压力在候选验证阶段执行，复用前须核对源码、测试及锁文件一致性，并保留原始提交和记录摘要。
 
 24 小时长测仅在排查间歇性问题时按需启动。常规报告显式记录 `soak: { mode: "on-demand", status: "not-requested" }`。有长测报告时仍校验连续时间、进程和资源趋势。阶段目标不改变失败判断，未完成的专项排查不能记为实测通过。
 
 > 每个签名 release 都必须附此清单的**执行记录**，逐项填写【证据】。CI 通过不替代人工安装验证。
 > 下述标 🔒 的项是**公开发布 gate**：signed build、packaged smoke、完整 metadata/artifact preflight 和 machine-readable evidence validation 必须先在无 Environment 权限的 `preflight` dependency job 全部通过；之后 `publish` 才进入 GitHub Actions `release-qa` Environment 等待 required reviewers 审批。审批后才获取 durable publication lease、上传 assets 并创建 Release。
-> **环境配置是实际的、阻断性发布 gate：** 仓库管理员必须在 GitHub repository settings 创建 `release-qa` Environment，配置 required reviewers，并限制其 secrets/branch policy。该环境不存在、未设 reviewers、或 reviewers 未批准时，**不得启动/批准 `publish`，不得公开发布**。自动 tag-push 使用 repository variables `RELEASE_QA_EVIDENCE_URL` / `RELEASE_QA_EVIDENCE_SHA256`（受控 dispatch 使用对应 inputs）；preflight fetch/hash 并把 evidence 与本次 run/tag/commit/channel 绑定为 `release-qa-evidence-<run-id>` artifact 后，publish 才能进入 approval/lease。
+> **环境配置是实际的、阻断性发布 gate：** 仓库管理员必须在 GitHub repository settings 创建 `release-qa` Environment，配置 required reviewers，并限制其 secrets/branch policy。该环境不存在、未设 reviewers、或 reviewers 未批准时，**不得启动/批准 `publish`，不得公开发布**。tag-push 与受控 dispatch 都由只读 `qa` job 从本次 run 的 preflight、安装态、smoke、审计与同步验证 artifact 生成 `release-qa-evidence-<run-id>`，绑定 run/tag/commit/channel 与 job 输出 SHA-256；无需手工更新 QA URL/SHA 变量。publish 重新校验 evidence artifact 摘要与 preflight `SHA256SUMS` 后才进入 approval/lease。
 > **事实边界：** 当前环境未进行真实证书/私钥的跨平台物理安装、OS 信任 UI 或 N-1 网络升级验证；这些项目绝不应被表述为已验收。自动流水线先完成 macOS Ad hoc 签名与验证、Windows/Linux 的可选签名路径、产物 preflight 和打包 macOS smoke；随后由目标平台 QA 完成本清单、将不可变 JSON evidence 提交到 canonical repository，并获得 Environment 审批，才可公开发布。Ad hoc macOS 产物未经公证，Gatekeeper 信任、物理安装与真实平台证据仍需如实记录；Windows Authenticode 与 Ubuntu GPG 凭据缺失时 workflow 继续发布 unsigned artifact，签名状态必须如实记录；required-reviewer approval 是不可绕过的 operational gate。
 
 ## Release record and approval evidence
@@ -19,8 +19,8 @@
 - Tag commit SHA:
 - Candidate workflow URL (build + smoke):
 - `release-qa` approval URL, reviewer, and timestamp:
-- Immutable completed QA JSON URL: `https://raw.githubusercontent.com/Aiden-FE/nexnote/<40-char-commit>/path/to/qa.json`:
-- Evidence document SHA-256 (64 lowercase hex):
+- Run-bound QA evidence artifact (`release-qa-evidence-<run-id>`):
+- Evidence artifact SHA-256 from `qa` job output (64 lowercase hex):
 - `qa-all-required-checks-passed=true` attestation recorded:
 
 ## Before `release-qa` approval (all platforms)
@@ -29,15 +29,15 @@
   - 证据：tag-push workflow URL、`node scripts/check-version.mjs --require-tag vX.Y.Z` 输出和 tag commit SHA。
 - [ ] `pnpm lint && pnpm typecheck && pnpm test && pnpm verify:release-config && pnpm build` 绿色。
   - 证据：各命令退出码与测试计数。
-- [ ] PR checks、三平台签名 jobs、打包 smoke 与 `preflight` dependency job 均通过，然后才允许 `release-qa` Environment 审批。
-  - 证据：GitHub Actions 运行 URL、`build → smoke → preflight → publish(environment)` dependency graph 与 artifact checksums。
+- [ ] Release 的 Ubuntu/Windows verify 分片、四平台 build、macOS arm64 打包 smoke、`validation_git`/`validation_mixed` 有界同步矩阵与 `preflight` dependency job 均通过，然后才允许 `release-qa` Environment 审批。
+  - 证据：GitHub Actions 运行 URL、`build → smoke/preflight → qa → publish(environment)` dependency graph 与 artifact checksums。
 - [ ] preflight 包含当前 channel 对应的 `latest*.yml` / `beta*.yml` / `alpha*.yml`、至少一个 `.blockmap`，以及凭据可用时每个 Linux AppImage/deb 的 `.asc`。
   - 证据：preflight log 与 artifact manifest；无 GPG 凭据时记录未生成 `.asc` 且发布继续。
-- [ ] `release-qa-evidence-<run-id>` artifact 已生成并验证：preflight 仅以无 redirect 的 HTTPS 请求 fetch canonical `raw.githubusercontent.com/Aiden-FE/nexnote/<40-char-commit>/...` JSON，限制 256 KiB/10 秒，计算 SHA-256 并匹配 dispatch digest；fetched JSON 的 repository/tag/commit/channel/attestation 与本次 immutable release 绑定。
-  - 证据：artifact URL、immutable evidence URL/commit 和 `release-evidence.mjs validate` 输出。
+- [ ] `release-qa-evidence-<run-id>` artifact 由 `qa` job 从本次 run 的 `release-hashes-*`、`installed-*`、`smoke-evidence-*`、`release-sync-audit-*` 与 `fastval-*` 自动生成；`publish` 计算 artifact SHA-256 并匹配 `needs.qa.outputs.evidence_sha256`，执行 `node scripts/release-evidence.mjs validate-artifact release-qa-evidence.json`，且 JSON 的 repository/tag/commit/channel/runId/qaProfile/sync 与本次 immutable release 绑定。
+  - 证据：`qa` job summary、`release-qa-evidence-<run-id>` artifact 与 `validate-artifact` 输出。
 - [ ] publication job 使用 fixed remote-ref lease；没有 GitHub Actions `concurrency` pending-run replacement。若 lease 超时，run 明确失败且可重跑，不会静默丢弃。
   - 证据：lease acquire/release job log。
-- [ ] 仅非矩阵 `publish` job 具有 `contents: write`，并且 `needs: [prepare, preflight]`；`preflight` 等待 signed build + smoke，无 Environment gate；矩阵 build 无发布权限且只使用 `--publish never`。
+- [ ] 仅非矩阵 `publish` job 具有 `contents: write`，并且 `needs: [prepare, preflight, qa]`；`qa` 只读、`preflight` 等待 signed build + smoke、无 Environment gate；矩阵 build/validation 无发布权限且只使用 `--publish never`。
   - 证据：本次 workflow 文件 SHA 与 job dependency graph。
 - [ ] 所有 `uses:` action 都由完整 immutable commit SHA pin；Dependabot GitHub Actions 更新 PR 已审查。
   - 证据：workflow diff 和 Dependabot PR URL。

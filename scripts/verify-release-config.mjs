@@ -249,10 +249,21 @@ check('单个 publish job，经受保护 QA Environment 与 evidence gate 后才
   const jobs = Object.keys(wf.jobs ?? {});
   if (!jobs.includes('publish')) throw new Error('no publish job');
   if (wf.jobs.publish.strategy) throw new Error('publish must not be a matrix');
-  if (wf.jobs.build?.permissions?.contents === 'write')
-    throw new Error('build must not have release write permission');
+  for (const [name, job] of Object.entries(wf.jobs ?? {})) {
+    if (name !== 'publish' && job?.permissions?.contents === 'write')
+      throw new Error(`${name} must not have release write permission`);
+  }
   if (wf.jobs.publish?.permissions?.contents !== 'write')
     throw new Error('publish must hold the only contents: write permission');
+  if (wf.jobs.qa?.environment || wf.jobs.qa?.permissions?.contents === 'write')
+    throw new Error('qa must run read-only before protected Environment approval');
+  if (
+    JSON.stringify(wf.jobs.qa?.needs) !==
+    JSON.stringify(['prepare', 'preflight', 'validation_git', 'validation_mixed'])
+  )
+    throw new Error('qa must wait for preflight and both bounded sync validation legs');
+  if (wf.jobs.qa?.outputs?.evidence_sha256 !== '${{ steps.package.outputs.evidence_sha256 }}')
+    throw new Error('qa must expose the parsed evidence SHA-256 output');
   if (
     JSON.stringify(wf.jobs.preflight?.needs) !==
     JSON.stringify(['prepare', 'build', 'smoke', 'verify'])
@@ -260,8 +271,8 @@ check('单个 publish job，经受保护 QA Environment 与 evidence gate 后才
     throw new Error('preflight must wait for signed build, smoke and all test shards');
   if (wf.jobs.preflight?.environment)
     throw new Error('preflight must complete before protected Environment approval');
-  if (JSON.stringify(wf.jobs.publish?.needs) !== JSON.stringify(['prepare', 'preflight']))
-    throw new Error('publish must wait for completed preflight');
+  if (JSON.stringify(wf.jobs.publish?.needs) !== JSON.stringify(['prepare', 'preflight', 'qa']))
+    throw new Error('publish must wait for completed preflight and run-bound QA evidence');
   if (wf.jobs.publish?.environment?.name !== 'release-qa')
     throw new Error('publish must require release-qa protected Environment approval');
   if (wf.concurrency)
@@ -272,9 +283,10 @@ check('单个 publish job，经受保护 QA Environment 与 evidence gate 后才
     throw new Error('workflow must document required-reviewer QA evidence approval');
   if (
     !/release-qa-evidence\.json/.test(releaseWorkflow) ||
-    !/release-evidence\.mjs validate/.test(releaseWorkflow)
+    !/release-evidence\.mjs validate-artifact/.test(releaseWorkflow) ||
+    !/needs\.qa\.outputs\.evidence_sha256/.test(releaseWorkflow)
   )
-    throw new Error('publish must validate a machine-readable run-bound evidence manifest');
+    throw new Error('publish must validate run-bound QA evidence against the qa job digest');
   if (
     !/Preflight signed artifact set/.test(releaseWorkflow) ||
     !/softprops\/action-gh-release/.test(releaseWorkflow)
@@ -310,15 +322,12 @@ check('tag push 自动触发且只能发布 existing immutable tag', () => {
       'release must trigger automatically on version-tag push and support controlled dispatch',
     );
   const inputs = wf.on.workflow_dispatch.inputs ?? {};
-  for (const name of [
-    'release-tag',
-    'qa-evidence-url',
-    'qa-evidence-sha256',
-    'qa-all-required-checks-passed',
-  ]) {
+  for (const name of ['release-tag', 'channel', 'qa-all-required-checks-passed']) {
     if (inputs[name]?.required !== true)
       throw new Error(`required dispatch input missing: ${name}`);
   }
+  if (/SYNC_QA_EVIDENCE|RELEASE_QA_EVIDENCE|qa-evidence-url/.test(releaseWorkflow))
+    throw new Error('release must not depend on manually maintained QA URL variables');
   if (
     !/\^v\[0-9\]\+/.test(releaseWorkflow) ||
     !/GITHUB_REF.*refs\/tags\/\$RELEASE_TAG/.test(releaseWorkflow)
@@ -497,6 +506,31 @@ check('smoke 缺产物必须失败、写入临时目录且 QA gate 顺序一致'
   if (/🔒/.test(postPublication))
     throw new Error('no publication gate may appear after public publication');
 });
+check('常规发布使用 20 分钟有界门禁而不是整轮压力复跑', () => {
+  const verifyBlock = /\n  verify:\n([\s\S]*?)(?=\n  build:)/.exec(releaseWorkflow)?.[1] ?? '';
+  if (!/ubuntu-24\.04/.test(verifyBlock) || !/windows-2022/.test(verifyBlock))
+    throw new Error('release verify must keep Linux and Windows unit shards');
+  if (/macos-/.test(verifyBlock))
+    throw new Error('release verify must not wait for slow macOS unit runners');
+  for (const guard of [
+    'validation_git:',
+    'validation_mixed:',
+    "NEXNOTE_STRESS_ROUNDS: '20'",
+    "NEXNOTE_CONFLICT_ROUNDS: '10'",
+    "NEXNOTE_MIXED_BURSTS: '10'",
+    'for seed in 20261215 20261216; do',
+    'fastval-${{ matrix.os }}-${{ matrix.group }}-${{ github.sha }}',
+    'fastval-mixed-${{ matrix.os }}-${{ github.sha }}',
+  ]) {
+    if (!releaseWorkflow.includes(guard))
+      throw new Error(`bounded release sync gate missing: ${guard}`);
+  }
+  if (!/\n  qa:\n[\s\S]*?build-release-qa\.mjs/.test(releaseWorkflow))
+    throw new Error('release must auto-build run-bound QA evidence in the workflow');
+  const smokeBlock = /\n  smoke:\n([\s\S]*?)(?=\n  preflight:)/.exec(releaseWorkflow)?.[1] ?? '';
+  if (/macos-15-intel/.test(smokeBlock))
+    throw new Error('Intel mac FPS smoke must not block the bounded release profile');
+});
 check('所有 GitHub Actions 使用 immutable SHA 并由 Dependabot 维护', () => {
   const workflowFiles = [
     '.github/workflows/pr-check.yml',
@@ -527,6 +561,10 @@ check('所有 GitHub Actions 使用 immutable SHA 并由 Dependabot 维护', () 
     'FETCH_TIMEOUT_MS',
     "createHash('sha256')",
     'actualSha256 !== want.evidenceSha256',
+    'validateRunAttestation',
+    'validateArtifact',
+    'run-bound QA evidence runId does not match this workflow run',
+    "validateSync(attestation.sync, want, dir, 'release')",
   ]) {
     if (!releaseEvidence.includes(guard))
       throw new Error(`QA evidence fetch guard missing: ${guard}`);

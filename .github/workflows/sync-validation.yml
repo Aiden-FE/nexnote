@@ -1,3 +1,5 @@
+# Deep/manual validation for sync-engine changes (10 seeds, full stress, 4-platform UI smoke).
+# Routine releases use the bounded 20-minute profile inside release.yml.
 name: Desktop sync validation
 on:
   push:
@@ -55,7 +57,19 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, ubuntu-24.04]
-        seed: [20261215, 20261216, 20261217, 20261218, 20261219, 20261220, 20261221, 20261222, 20261223, 20261224]
+        seed:
+          [
+            20261215,
+            20261216,
+            20261217,
+            20261218,
+            20261219,
+            20261220,
+            20261221,
+            20261222,
+            20261223,
+            20261224,
+          ]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:

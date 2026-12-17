@@ -1,12 +1,16 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { packageDigests, traceDigest, repetitions, validateSync } from './sync-release-gate.mjs';
+import { packageDigests, traceDigest, profiles, validateSync } from './sync-release-gate.mjs';
 
 // The runner supplies measured outcomes. Never manufacture pass records for absent steps.
-export function assemble(input, dir) {
+export function assemble(input, dir, packageDigestsOverride = null) {
   const { repository, tag, commit, channel, allRequiredChecksPassed } = input;
+  const profileName = input.profile ?? 'full';
+  const profile = profiles[profileName];
+  if (!profile) throw Error('Unknown sync profile: ' + profileName);
   const sync = structuredClone(input.sync);
   if (!sync || !Array.isArray(input.traces)) throw Error('Missing measured sync input');
+  sync.profile = profileName;
   const groups = new Map();
   for (const row of input.traces) {
     if (!row.step || row.status !== 'passed' || row.commit !== commit || row.channel !== channel)
@@ -22,7 +26,7 @@ export function assemble(input, dir) {
   }
   for (const [platform, row] of Object.entries(sync.matrix)) {
     row.scenarios = {};
-    for (const [id, required] of Object.entries(repetitions)) {
+    for (const [id, required] of Object.entries(profile.repetitions)) {
       const result = proof(platform + '/matrix/' + id);
       const events = result.evidence;
       const metrics = {};
@@ -56,8 +60,8 @@ export function assemble(input, dir) {
     Object.assign(sync.soak, proof('soak'));
   }
   if (groups.size) throw Error('Unknown measurement: ' + groups.keys().next().value);
-  sync.packages = packageDigests(dir);
-  validateSync(sync, input, dir);
+  sync.packages = packageDigestsOverride ?? packageDigests(dir);
+  validateSync(sync, input, dir, profileName, sync.packages);
   return { repository, tag, commit, channel, allRequiredChecksPassed, sync };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

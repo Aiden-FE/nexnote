@@ -5,11 +5,12 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { create, validate } from './release-evidence.mjs';
+import { create, validate, validateArtifact } from './release-evidence.mjs';
 import {
   points,
   traceDigest,
   repetitions,
+  fastRepetitions,
   zeroMetrics,
   auditSteps,
   soakSteps,
@@ -273,3 +274,164 @@ for (const channel of ['stable', 'beta', 'alpha']) {
     }
   });
 }
+
+test('bounded release profile accepts fast evidence and run-bound artifact', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nexnote-release-fast-'));
+  const version = '1.2.3';
+  const want = {
+    repository: 'Aiden-FE/nexnote',
+    tag: 'v' + version,
+    commit: 'c'.repeat(40),
+    channel: 'stable',
+  };
+  const hash = 'a'.repeat(64);
+  const metrics = () => table(zeroMetrics, () => 0);
+  const files = ['win-x64.exe', 'mac-arm64.dmg', 'mac-x64.dmg', 'linux-x86_64.AppImage'].map(
+    (file) => 'NexNote-' + version + '-' + file,
+  );
+  try {
+    for (const file of files) writeFileSync(join(dir, file), file);
+    const packages = packageDigests(dir);
+    const env = (platform, i) => ({
+      platform,
+      version,
+      git: 'fixture',
+      entrypoint: 'test',
+      os: 'test',
+      installer: files[i],
+      installerSha256: packages[files[i]],
+    });
+    const report = {
+      schemaVersion: 1,
+      profile: 'release',
+      version,
+      channel: 'stable',
+      commit: want.commit,
+      defaultAutoSync: true,
+      intervalSeconds: 300,
+      packages,
+      smoke: table(platforms, (platform, i) => ({
+        ...env(platform, i),
+        steps: table(smokeSteps, () => ({
+          status: 'passed',
+          failed: 0,
+          skipped: 0,
+          evidence: [],
+          sha256: '',
+          before: hash,
+          after: hash,
+          contentVerified: true,
+        })),
+      })),
+      matrix: table(platforms.slice(0, 2), (platform, i) => ({
+        ...env(platform, i),
+        scenarios: table(Object.keys(fastRepetitions), (id) => {
+          const runs = fastRepetitions[id];
+          return {
+            status: 'passed',
+            failed: 0,
+            skipped: 0,
+            evidence: [],
+            sha256: '',
+            metrics: metrics(),
+            runs,
+            passed: runs,
+            required: runs,
+            seed: id === 'mixed' ? '20261215,20261216' : version,
+            injection: '',
+            orders: 0,
+            contentVerified: runs,
+            recoveryVerified: runs,
+          };
+        }),
+      })),
+      audit: table(auditSteps, () => ({
+        status: 'passed',
+        failed: 0,
+        skipped: 0,
+        evidence: [],
+        sha256: '',
+      })),
+      soak: { mode: 'on-demand', status: 'not-requested' },
+    };
+    function bind(row, key, runs, installerSha256, id, seed) {
+      const variants = points[id] ?? [id];
+      row.evidence = Array.from({ length: runs }, (_, index) => ({
+        step: key,
+        commit: want.commit,
+        channel: want.channel,
+        metrics: metrics(),
+        operationId: key + '-' + index,
+        snapshot: hash,
+        status: 'passed',
+        contentVerified: true,
+        recovered: true,
+        installerSha256,
+        seed: seed ?? version,
+        order: 'order-' + (index % Math.min(runs, 10)),
+        injection: variants[index % variants.length],
+      }));
+      row.sha256 = traceDigest(row.evidence);
+      row.orders = new Set(row.evidence.map((event) => event.order)).size;
+      row.injection = [...new Set(row.evidence.map((event) => event.injection))].sort().join(',');
+    }
+    for (const platform of platforms) {
+      for (const step of smokeSteps)
+        bind(
+          report.smoke[platform].steps[step],
+          platform + '/' + step,
+          1,
+          report.smoke[platform].installerSha256,
+        );
+    }
+    for (const [platform, row] of Object.entries(report.matrix)) {
+      for (const [id, scenario] of Object.entries(row.scenarios)) {
+        const seed = id === 'mixed' ? '20261215' : version;
+        bind(scenario, platform + '/matrix/' + id, scenario.runs, row.installerSha256, id, seed);
+        if (id === 'mixed') {
+          scenario.evidence.forEach((event, i) => (event.seed = i < 10 ? '20261215' : '20261216'));
+          scenario.sha256 = traceDigest(scenario.evidence);
+        }
+      }
+    }
+    for (const step of auditSteps) bind(report.audit[step], step, 1);
+
+    validateSync(report, want, dir, 'release');
+    assert.throws(() => validateSync(report, want, dir), /sync evidence/);
+
+    const body = JSON.stringify({
+      ...want,
+      runId: '321',
+      qaProfile: 'release',
+      allRequiredChecksPassed: true,
+      sync: report,
+    });
+    const file = join(dir, 'release-qa-evidence.json');
+    writeFileSync(file, body);
+    Object.assign(process.env, {
+      GITHUB_REPOSITORY: want.repository,
+      GITHUB_RUN_ID: '321',
+      GITHUB_REF_NAME: want.tag,
+      GITHUB_SHA: want.commit,
+      RELEASE_CHANNEL: 'stable',
+      QA_EVIDENCE_SHA256: createHash('sha256').update(body).digest('hex'),
+      QA_ALL_REQUIRED_CHECKS_PASSED: 'true',
+    });
+    validateArtifact(file, dir);
+    writeFileSync(file, body + ' ');
+    assert.throws(() => validateArtifact(file, dir), /SHA-256/);
+    const wrongRun = JSON.stringify({
+      ...want,
+      runId: '999',
+      qaProfile: 'release',
+      allRequiredChecksPassed: true,
+      sync: report,
+    });
+    writeFileSync(file, wrongRun);
+    process.env.QA_EVIDENCE_SHA256 = createHash('sha256').update(wrongRun).digest('hex');
+    assert.throws(() => validateArtifact(file, dir), /runId/);
+  } finally {
+    delete process.env.QA_EVIDENCE_URL;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

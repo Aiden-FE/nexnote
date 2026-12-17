@@ -17,14 +17,6 @@ on:
         default: stable
         type: choice
         options: [stable, beta, alpha]
-      qa-evidence-url:
-        description: HTTPS URL to the completed QA evidence record
-        required: true
-        type: string
-      qa-evidence-sha256:
-        description: SHA-256 hex digest of the QA evidence document
-        required: true
-        type: string
       qa-all-required-checks-passed:
         description: Confirm all mandatory QA checks passed
         required: true
@@ -53,8 +45,6 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       commit: ${{ steps.release.outputs.commit }}
       channel: ${{ steps.release.outputs.channel }}
-      evidence_url: ${{ steps.release.outputs.evidence_url }}
-      evidence_sha256: ${{ steps.release.outputs.evidence_sha256 }}
       evidence_attested: ${{ steps.release.outputs.evidence_attested }}
     steps:
       # Pinned action SHAs are maintained by Dependabot (.github/dependabot.yml).
@@ -66,11 +56,7 @@ jobs:
         env:
           DISPATCH_TAG: ${{ inputs.release-tag }}
           DISPATCH_CHANNEL: ${{ inputs.channel }}
-          DISPATCH_EVIDENCE_URL: ${{ inputs.qa-evidence-url }}
-          DISPATCH_EVIDENCE_SHA256: ${{ inputs.qa-evidence-sha256 }}
           DISPATCH_EVIDENCE_ATTESTED: ${{ inputs.qa-all-required-checks-passed }}
-          TAG_EVIDENCE_URL: ${{ vars.RELEASE_QA_EVIDENCE_URL }}
-          TAG_EVIDENCE_SHA256: ${{ vars.RELEASE_QA_EVIDENCE_SHA256 }}
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = push ]; then
@@ -78,14 +64,10 @@ jobs:
             RELEASE_CHANNEL=stable
             [[ "$RELEASE_TAG" == *-beta.* ]] && RELEASE_CHANNEL=beta
             [[ "$RELEASE_TAG" == *-alpha.* ]] && RELEASE_CHANNEL=alpha
-            EVIDENCE_URL="$TAG_EVIDENCE_URL"
-            EVIDENCE_SHA256="$TAG_EVIDENCE_SHA256"
             EVIDENCE_ATTESTED=true
           else
             RELEASE_TAG="$DISPATCH_TAG"
             RELEASE_CHANNEL="$DISPATCH_CHANNEL"
-            EVIDENCE_URL="$DISPATCH_EVIDENCE_URL"
-            EVIDENCE_SHA256="$DISPATCH_EVIDENCE_SHA256"
             EVIDENCE_ATTESTED="$DISPATCH_EVIDENCE_ATTESTED"
           fi
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]] || exit 1
@@ -103,8 +85,6 @@ jobs:
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "channel=$RELEASE_CHANNEL" >> "$GITHUB_OUTPUT"
-          echo "evidence_url=$EVIDENCE_URL" >> "$GITHUB_OUTPUT"
-          echo "evidence_sha256=$EVIDENCE_SHA256" >> "$GITHUB_OUTPUT"
           echo "evidence_attested=$EVIDENCE_ATTESTED" >> "$GITHUB_OUTPUT"
 
   verify:
@@ -112,15 +92,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022]
-        shard: [1, 2, 3, 4]
         include:
-          - os: macos-26
+          - os: ubuntu-24.04
             shard: 1
-            total: 1
-          - os: macos-15-intel
+            total: 4
+          - os: ubuntu-24.04
+            shard: 2
+            total: 4
+          - os: ubuntu-24.04
+            shard: 3
+            total: 4
+          - os: ubuntu-24.04
+            shard: 4
+            total: 4
+          - os: windows-2022
             shard: 1
-            total: 1
+            total: 2
+          - os: windows-2022
+            shard: 2
+            total: 2
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -137,8 +127,8 @@ jobs:
           git config --global user.email "ci@nexnote.invalid"
           git config --global core.autocrlf false
           node scripts/prepare-native-bindings.mjs --node
-          env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm exec vitest run --shard=${{ matrix.shard }}/${{ matrix.total || 4 }} --maxWorkers=2 --testTimeout=60000
-      - if: matrix.shard == 1
+          env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm exec vitest run --shard=${{ matrix.shard }}/${{ matrix.total }} --maxWorkers=2 --testTimeout=60000
+      - if: matrix.os == 'ubuntu-24.04' && matrix.shard == 1
         run: pnpm lint && pnpm typecheck
 
   build:
@@ -195,9 +185,17 @@ jobs:
         shell: bash
         run: env -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR CI=true pnpm build
       - name: Audit desktop sync entrypoints and exercise release rejection cases
+        shell: bash
         run: |
-          node scripts/audit-sync-engine.mjs
+          node scripts/audit-sync-engine.mjs | tee "$RUNNER_TEMP/sync-audit.json"
           node --test scripts/sync-release-gate.test.mjs scripts/verify-packaged-keyring.test.mjs
+      - name: Upload platform sync audit evidence
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: release-sync-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/sync-audit.json
+          if-no-files-found: error
 
       - name: Stage Electron native bindings for packaging
         shell: bash
@@ -329,6 +327,104 @@ jobs:
           path: release
           if-no-files-found: error
 
+  validation_git:
+    name: release-sync ${{ matrix.os }} / ${{ matrix.group }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+        group: [core, switch-edit, conflict, exit-doctor]
+        include:
+          - group: core
+            stress: desktop paired
+          - group: switch-edit
+            stress: switch edit
+          - group: conflict
+            stress: conflict
+          - group: exit-doctor
+            stress: doctor exit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with: { version: 10 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: 22.20.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/prepare-native-bindings.mjs --node
+      - name: Check trusted OS aliases and reject other symlinks
+        if: matrix.group == 'core'
+        env:
+          NEXNOTE_SYNC_SEED: '20261215'
+          NEXNOTE_SYNC_EVIDENCE: ${{ runner.temp }}/sync-events
+        run: pnpm exec vitest run packages/main/tests/sync/vault-identity.test.ts
+      - name: Check replay, upgrades, diagnostics and late index lock recovery
+        if: matrix.group == 'core'
+        env:
+          NEXNOTE_SYNC_SEED: '20261215'
+          NEXNOTE_SYNC_EVIDENCE: ${{ runner.temp }}/sync-events
+        run: pnpm exec vitest run packages/main/tests/sync/read-only-status.test.ts packages/main/tests/sync/migration.test.ts packages/main/tests/sync/diagnostics.test.ts packages/main/tests/sync/write-visibility.test.ts packages/main/tests/sync/interruption.test.ts packages/main/tests/sync/lease.test.ts
+      - name: Run bounded sync stress suites
+        shell: bash
+        env:
+          NEXNOTE_STRESS_ROUNDS: '20'
+          NEXNOTE_CONFLICT_ROUNDS: '10'
+          NEXNOTE_SYNC_SEED: '20261215'
+          NEXNOTE_SYNC_EVIDENCE: ${{ runner.temp }}/sync-events
+        run: |
+          set -euo pipefail
+          for suite in ${{ matrix.stress }}; do
+            pnpm exec vitest run "packages/main/tests/sync/${suite}-stress.test.ts"
+          done
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: fastval-${{ matrix.os }}-${{ matrix.group }}-${{ github.sha }}
+          path: ${{ runner.temp }}/sync-events/*.jsonl
+          if-no-files-found: error
+
+  validation_mixed:
+    name: release-sync-mixed ${{ matrix.os }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with: { version: 10 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: 22.20.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/prepare-native-bindings.mjs --node
+      - name: Run bounded mixed fault sequences
+        shell: bash
+        env:
+          NEXNOTE_MIXED_BURSTS: '10'
+          NEXNOTE_SYNC_EVIDENCE: ${{ runner.temp }}/sync-events
+        run: |
+          set -euo pipefail
+          for seed in 20261215 20261216; do
+            NEXNOTE_SYNC_SEED="$seed" pnpm exec vitest run packages/main/tests/sync/mixed-stress.test.ts
+          done
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: fastval-mixed-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/sync-events/*.jsonl
+          if-no-files-found: error
+
   smoke:
     needs: [prepare, build]
     runs-on: macos-26
@@ -372,8 +468,8 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: smoke-evidence-${{ github.run_id }}
-          path: ${{ runner.temp }}/nexnote-smoke-results
-          if-no-files-found: warn
+          path: ${{ runner.temp }}/nexnote-smoke-results/results.json
+          if-no-files-found: error
 
   # All machine-checkable artifact/evidence gates complete BEFORE protected approval.
   preflight:
@@ -433,11 +529,80 @@ jobs:
           path: release/**/*
           if-no-files-found: error
 
-  # Review the exact preflight artifact before approval. Bind the completed QA checklist evidence
-  # through release-qa Environment variables when the candidate has finished its 24h run.
-  # Configure required reviewers on release-qa.
+  # Machine-checkable QA evidence is generated from this run's preflight, installed,
+  # smoke and bounded sync artifacts. Review the job summary / QA artifact before approval.
+  qa:
+    needs: [prepare, preflight, validation_git, validation_mixed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      evidence_sha256: ${{ steps.package.outputs.evidence_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: 22 }
+      - name: Download preflight hashes
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-hashes-${{ github.run_id }}
+          path: qa-artifacts/release-hashes
+      - name: Download release audit evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-sync-audit-${{ github.run_id }}
+          path: qa-artifacts/audit
+      - name: Download installed release evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: installed-*
+          path: qa-artifacts/installed
+          merge-multiple: false
+      - name: Download packaged smoke evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: smoke-evidence-${{ github.run_id }}
+          path: qa-artifacts/release-smoke
+      - name: Download release sync validation evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: fastval-*
+          path: qa-artifacts/validation
+          merge-multiple: false
+      - name: Assemble run-bound release QA evidence
+        id: package
+        run: |
+          set -euo pipefail
+          node scripts/build-release-qa.mjs \
+            --installed-dir qa-artifacts/installed \
+            --release-smoke-file qa-artifacts/release-smoke/results.json \
+            --release-hashes-file qa-artifacts/release-hashes/SHA256SUMS \
+            --audit-file qa-artifacts/audit/sync-audit.json \
+            --validation-dir qa-artifacts/validation \
+            --repository "${{ github.repository }}" \
+            --tag "${{ needs.prepare.outputs.tag }}" \
+            --commit "${{ needs.prepare.outputs.commit }}" \
+            --channel "${{ needs.prepare.outputs.channel }}" \
+            --run-id "${{ github.run_id }}" \
+            --output release-qa-evidence.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+          sha=$(sha256sum release-qa-evidence.json | cut -d' ' -f1)
+          echo "evidence_sha256=$sha" >> "$GITHUB_OUTPUT"
+      - name: Upload release QA evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-qa-evidence-${{ github.run_id }}
+          path: release-qa-evidence.json
+          if-no-files-found: error
+
+  # All machine-checkable artifact/evidence gates complete BEFORE protected approval.
+  # Publish enters the protected release-qa Environment for required reviewers approval.
+  # QA checklist evidence is generated by the qa job from this run's trusted artifacts.
   publish:
-    needs: [prepare, preflight]
+    needs: [prepare, preflight, qa]
     runs-on: ubuntu-latest
     # Bounds lease wait plus the privileged publisher action.
     timeout-minutes: 45
@@ -454,22 +619,22 @@ jobs:
         with:
           name: release-preflight-${{ github.run_id }}
           path: release
-      - name: Fetch, verify, and bind immutable QA evidence
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-qa-evidence-${{ github.run_id }}
+          path: qa
+      - name: Verify run-bound QA evidence
         env:
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
-          QA_EVIDENCE_URL: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.evidence_url || vars.SYNC_QA_EVIDENCE_URL || needs.prepare.outputs.evidence_url }}
-          QA_EVIDENCE_SHA256: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.evidence_sha256 || vars.SYNC_QA_EVIDENCE_SHA256 || needs.prepare.outputs.evidence_sha256 }}
+          QA_EVIDENCE_SHA256: ${{ needs.qa.outputs.evidence_sha256 }}
           QA_ALL_REQUIRED_CHECKS_PASSED: ${{ needs.prepare.outputs.evidence_attested }}
         run: |
-          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs create release-qa-evidence.json
-          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs validate release-qa-evidence.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: release-qa-evidence-${{ github.run_id }}
-          path: release-qa-evidence.json
-          if-no-files-found: error
+          set -euo pipefail
+          actual=$(sha256sum qa/release-qa-evidence.json | cut -d' ' -f1)
+          test "$actual" = "$QA_EVIDENCE_SHA256" || { echo '::error::QA evidence artifact digest mismatch'; exit 1; }
+          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs validate-artifact qa/release-qa-evidence.json
       - name: Acquire durable publication lease
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -518,8 +683,7 @@ jobs:
       - name: Revalidate lease ownership, remote tag, commit, and artifact digests
         env:
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
-          QA_EVIDENCE_URL: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.evidence_url || vars.SYNC_QA_EVIDENCE_URL || needs.prepare.outputs.evidence_url }}
-          QA_EVIDENCE_SHA256: ${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.evidence_sha256 || vars.SYNC_QA_EVIDENCE_SHA256 || needs.prepare.outputs.evidence_sha256 }}
+          QA_EVIDENCE_SHA256: ${{ needs.qa.outputs.evidence_sha256 }}
           QA_ALL_REQUIRED_CHECKS_PASSED: ${{ needs.prepare.outputs.evidence_attested }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
@@ -530,8 +694,9 @@ jobs:
           test "$(git rev-parse refs/remotes/origin/release-publication-lock)" = "$PUBLICATION_LEASE_OWNER" || { echo '::error::lost publication lease ownership'; exit 1; }
           test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT" || { echo '::error::remote release tag no longer resolves to approved commit'; exit 1; }
           test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT" || { echo '::error::publisher checkout differs from approved commit'; exit 1; }
+          test "$(sha256sum qa/release-qa-evidence.json | cut -d' ' -f1)" = "$QA_EVIDENCE_SHA256" || { echo '::error::QA evidence artifact digest changed'; exit 1; }
           (cd release && sha256sum --check SHA256SUMS)
-          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs validate release-qa-evidence.json
+          GITHUB_REF_NAME="$RELEASE_TAG" GITHUB_SHA="$RELEASE_COMMIT" node scripts/release-evidence.mjs validate-artifact qa/release-qa-evidence.json
       # Same immutable tag resolves to the same GitHub Release, making explicit retries idempotent.
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3

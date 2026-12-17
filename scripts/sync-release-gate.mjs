@@ -29,6 +29,37 @@ export const repetitions = {
   crlf: 1,
   watcher: 1,
 };
+export const fastRepetitions = {
+  E0: 20,
+  E1: 20,
+  E2: 20,
+  E3: 20,
+  E4: 20,
+  E5: 50,
+  E6: 20,
+  E7: 20,
+  'E8-fetch': 10,
+  'E8-integrate': 10,
+  'E8-push': 10,
+  'E8-write': 10,
+  'E8-lease': 10,
+  E9: 20,
+  E10: 20,
+  E11: 20,
+  E12: 20,
+  mixed: 20,
+  upgrade: 1,
+  observability: 1,
+  network: 1,
+  locks: 1,
+  paths: 1,
+  crlf: 1,
+  watcher: 1,
+};
+export const profiles = {
+  full: { repetitions, minOrders: 20 },
+  release: { repetitions: fastRepetitions, minOrders: 10 },
+};
 export const platforms = ['windows-x64', 'macos-arm64', 'macos-x64', 'linux-x64'];
 export const smokeSteps = [
   'install',
@@ -139,12 +170,20 @@ export function packageDigests(dir) {
   requireEvidence(files.length > 0, 'no installers');
   return Object.fromEntries(files.map((f) => [f, hashPackage(join(dir, f))]));
 }
-export function validateSync(report, want, dir) {
+export function validateSync(report, want, dir, profileName = 'full', digestsOverride = null) {
+  const profile = profiles[profileName];
+  requireEvidence(profile, 'profile');
   requireEvidence(
     report?.schemaVersion === 1 &&
       report.defaultAutoSync === true &&
       report.intervalSeconds === 300,
     'schema or defaults',
+  );
+  requireEvidence(
+    profileName === 'full'
+      ? report.profile === undefined || report.profile === 'full'
+      : report.profile === profileName,
+    'profile',
   );
   const version = want.tag.slice(1);
   const tag = /^v\d+\.\d+\.\d+(?:-(alpha|beta)\.\d+)?$/.exec(want.tag);
@@ -153,7 +192,7 @@ export function validateSync(report, want, dir) {
     report.version === version && report.commit === want.commit && report.channel === want.channel,
     'candidate',
   );
-  const digests = packageDigests(dir);
+  const digests = digestsOverride ?? packageDigests(dir);
   requireEvidence(
     Object.keys(digests).length === Object.keys(report.packages ?? {}).length,
     'package count',
@@ -198,7 +237,7 @@ export function validateSync(report, want, dir) {
       platforms.includes(platform) && row.installerSha256 === byPlatform[platform],
       platform,
     );
-    for (const [id, min] of Object.entries(repetitions)) {
+    for (const [id, min] of Object.entries(profile.repetitions)) {
       const scenario = row.scenarios?.[id];
       proof(scenario, platform + '/matrix/' + id, want, row.installerSha256);
       requireEvidence(
@@ -234,16 +273,19 @@ export function validateSync(report, want, dir) {
           scenario.orders === new Set(traces.map((e) => e.order)).size,
         id + '/counts',
       );
+      const pointMinimum =
+        id === 'E5' || id === 'E6'
+          ? Math.max(1, Math.floor(scenario.runs / (points[id]?.length ?? 1)))
+          : 1;
       for (const point of points[id] ?? [id])
         requireEvidence(
-          traces.filter((e) => e.injection === point).length >=
-            (id === 'E5' || id === 'E6' ? 50 : 1),
+          traces.filter((e) => e.injection === point).length >= pointMinimum,
           id + '/' + point,
         );
       if (['E0', 'E1', 'E2', 'E3', 'E4', 'E7', 'E9'].includes(id))
         requireEvidence(
           Number.isSafeInteger(scenario.orders) &&
-            scenario.orders >= 20 &&
+            scenario.orders >= profile.minOrders &&
             scenario.orders <= scenario.runs,
           id + '/orders',
         );

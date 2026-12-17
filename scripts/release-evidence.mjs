@@ -32,6 +32,18 @@ function expected() {
   };
 }
 
+function expectedRun() {
+  return {
+    repository: required('GITHUB_REPOSITORY'),
+    runId: required('GITHUB_RUN_ID'),
+    tag: required('GITHUB_REF_NAME'),
+    commit: required('GITHUB_SHA'),
+    channel: required('RELEASE_CHANNEL'),
+    evidenceSha256: required('QA_EVIDENCE_SHA256').toLowerCase(),
+    allRequiredChecksPassed: process.env.QA_ALL_REQUIRED_CHECKS_PASSED === 'true',
+  };
+}
+
 export function parseImmutableEvidenceUrl(raw) {
   const url = new URL(raw);
   if (
@@ -108,6 +120,45 @@ export function validateAttestation(attestation, want, evidenceCommit, dir = 're
   validateSync(attestation.sync, want, dir);
 }
 
+/** Validate QA evidence generated from trusted artifacts of the same workflow run. */
+export function validateRunAttestation(attestation, want, dir = 'release') {
+  if (!attestation || typeof attestation !== 'object' || Array.isArray(attestation))
+    throw new Error('QA evidence must be a JSON object');
+  for (const key of ['repository', 'tag', 'commit', 'channel']) {
+    if (attestation[key] !== want[key])
+      throw new Error(`run-bound QA evidence ${key} does not bind this release`);
+  }
+  if (attestation.runId !== want.runId)
+    throw new Error('run-bound QA evidence runId does not match this workflow run');
+  if (attestation.qaProfile !== 'release')
+    throw new Error('run-bound QA evidence must use the bounded release profile');
+  if (attestation.allRequiredChecksPassed !== true || want.allRequiredChecksPassed !== true)
+    throw new Error('all required QA checks must be explicitly attested');
+  validateSync(attestation.sync, want, dir, 'release');
+}
+
+export function validateArtifact(file, dir = 'release') {
+  const want = expectedRun();
+  if (!/^[a-f0-9]{64}$/.test(want.evidenceSha256))
+    throw new Error('QA evidence SHA-256 must be 64 lowercase hex');
+  if (!['stable', 'beta', 'alpha'].includes(want.channel))
+    throw new Error('invalid release channel');
+  const raw = readFileSync(file);
+  if (raw.byteLength > MAX_EVIDENCE_BYTES) throw new Error('QA evidence exceeds size limit');
+  const actual = createHash('sha256').update(raw).digest('hex');
+  if (actual !== want.evidenceSha256)
+    throw new Error('QA evidence artifact SHA-256 does not match the workflow job output');
+  let attestation;
+  try {
+    attestation = JSON.parse(raw.toString('utf8'));
+  } catch {
+    throw new Error('QA evidence artifact must be UTF-8 JSON');
+  }
+  validateRunAttestation(attestation, want, dir);
+  console.log(`validated run-bound QA evidence for ${want.tag} / run ${want.runId}`);
+  return attestation;
+}
+
 export async function create(output, dir = 'release') {
   const want = expected();
   if (want.repository !== 'Aiden-FE/nexnote')
@@ -178,5 +229,9 @@ const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv
 if (isMain) {
   if (mode === 'create') await create(file);
   else if (mode === 'validate') validate(JSON.parse(readFileSync(file, 'utf8')));
-  else throw new Error('usage: node scripts/release-evidence.mjs create|validate [file]');
+  else if (mode === 'validate-artifact') validateArtifact(file);
+  else
+    throw new Error(
+      'usage: node scripts/release-evidence.mjs create|validate|validate-artifact [file]',
+    );
 }
