@@ -14,6 +14,7 @@
 | P5 | [冲突、自愈、诊断与旧库迁移](issues/P5-recovery.md) | P4 | verified | [阶段记录](issues/P5-recovery.md#测试证据) |
 | P6 | [旧路径清除、成品验收与发布](issues/P6-release.md) | P5 | verified | [同步验收与发布限制](issues/P6-release.md#测试证据) |
 | P7 | [正式包模型凭据存储不可用](issues/P7-keyring-packaging.md) | P6 发布 | verified | [正式包根因与验证](issues/P7-keyring-packaging.md) |
+| P8 | [v0.0.41 同步与代理补丁发布](issues/P8-v0.0.41-patch.md) | P7 | verified | [补丁发布与资产核验](issues/P8-v0.0.41-patch.md) |
 
 ## 更新规则
 
