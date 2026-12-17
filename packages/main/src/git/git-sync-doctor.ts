@@ -6,6 +6,7 @@ import type {
   GitDoctorStatusSnapshot,
   GitRepairAction,
   GitRepairPlan,
+  GitStatus,
   GitSyncIssue,
   GitSyncIssueCategory,
 } from '@nexnote/shared';
@@ -13,6 +14,7 @@ import type { SyncEngine } from './sync-engine';
 import { GitServiceError, SELF_RESOLVABLE_CONFLICT_FILES, sanitizeRemoteText } from './sync-engine';
 import type { AiService } from '../ai/ai-service';
 import { tCurrent } from '@nexnote/shared';
+import { classifyRemoteFailure } from './remote-error';
 
 /** 修复票据 TTL：预览到显式确认执行之间的最大窗口。 */
 export const GIT_DOCTOR_TICKET_TTL_MS = 5 * 60_000;
@@ -41,6 +43,7 @@ const ISSUE_MESSAGE_KEYS: Record<string, string> = {
   AUTH_FAILED: 'git.doctor.issue.AUTH_FAILED',
   NETWORK_ERROR: 'git.doctor.issue.NETWORK_ERROR',
   PUSH_REJECTED: 'git.doctor.issue.PUSH_REJECTED',
+  SYNC_BLOCKED: 'git.doctor.issue.SYNC_BLOCKED',
 };
 
 const MANUAL_GUIDANCE_KEYS: Record<GitSyncIssueCategory, string> = {
@@ -258,21 +261,14 @@ export function classifySyncError(error: unknown): {
       code: 'GIT_BINARY_MISSING',
       message: issueText('GIT_BINARY_MISSING'),
     };
-  if (
-    /Authentication failed|auth|credential|permission denied|403|could not read from remote/i.test(
-      text,
-    )
-  )
+  const failureKind = classifyRemoteFailure(error);
+  if (failureKind === 'auth')
     return {
       category: 'auth',
       code: 'AUTH_FAILED',
       message: issueText('AUTH_FAILED'),
     };
-  if (
-    /network|timed? ?out|timeout|ENOTFOUND|EAI_AGAIN|could not resolve|connection refused|offline/i.test(
-      text,
-    )
-  )
+  if (failureKind === 'network')
     return {
       category: 'network',
       code: 'NETWORK_ERROR',
@@ -291,6 +287,20 @@ export function classifySyncError(error: unknown): {
       message: issueText('MERGE_CONFLICT'),
     };
   return { category: 'unknown', code: code ?? 'UNKNOWN', message: text };
+}
+
+function classifyRuntime(runtime: GitStatus['runtime'] | undefined): {
+  category: GitSyncIssueCategory;
+  code: string;
+  message: string;
+} | null {
+  if (!runtime || (runtime.phase !== 'blocked' && runtime.phase !== 'backoff')) return null;
+  const code = runtime.code ?? '';
+  if (['AUTH_FAILED', 'AUTH_REQUIRED', 'REMOTE_AUTH_FAILED'].includes(code))
+    return { category: 'auth', code: 'AUTH_FAILED', message: issueText('AUTH_FAILED') };
+  if (['NETWORK_ERROR', 'NETWORK', 'REMOTE_OPERATION_FAILED', 'OPERATION_TIMEOUT'].includes(code))
+    return { category: 'network', code: 'NETWORK_ERROR', message: issueText('NETWORK_ERROR') };
+  return { category: 'unknown', code: 'SYNC_BLOCKED', message: issueText('SYNC_BLOCKED') };
 }
 
 /** 规则层修复计划：conflict 永不自动修复。 */
@@ -465,6 +475,7 @@ export class GitSyncDoctor {
       const status = await this.deps.git.statusFor(root);
       [snapshot] = await this.captureSnapshot(root, status);
       classified = classifySyncIssue(status);
+      if (classified.code === 'SYNC_OK') classified = classifyRuntime(status.runtime) ?? classified;
       conflictFiles = await this.conflictFiles(root, status.conflict);
     } catch (error) {
       const classifiedError = classifySyncError(error);

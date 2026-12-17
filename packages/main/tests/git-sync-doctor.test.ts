@@ -173,6 +173,16 @@ describe('classifySyncError（异常分类兜底）', () => {
       classifySyncError(new Error('fatal: unable to access: Could not resolve host: x')).category,
     ).toBe('network');
   });
+  it.each([
+    'fatal: unable to access https://github.com/example/repo.git/: schannel: server closed abruptly (missing close_notify)',
+    'fatal: unable to access https://github.com/example/repo.git/: Recv failure: Connection was reset',
+    'fatal: unable to access https://github.com/example/repo.git/: Connection was reset',
+  ])('TLS/连接重置文本 → network / NETWORK_ERROR: %s', (message) => {
+    expect(classifySyncError(new Error(message))).toMatchObject({
+      category: 'network',
+      code: 'NETWORK_ERROR',
+    });
+  });
   it('non-fast-forward → non-fast-forward', () => {
     expect(
       classifySyncError(
@@ -189,6 +199,34 @@ describe('classifySyncError（异常分类兜底）', () => {
   });
   it('未知 → unknown', () => {
     expect(classifySyncError(new Error('奇怪错误')).category).toBe('unknown');
+  });
+});
+
+describe('runtime-aware diagnose（DEV-127）', () => {
+  it.each([
+    ['REMOTE_OPERATION_FAILED', 'network', 'NETWORK_ERROR'],
+    ['AUTH_REQUIRED', 'auth', 'AUTH_FAILED'],
+    ['LOCK_BLOCKED', 'unknown', 'SYNC_BLOCKED'],
+  ] as const)(
+    'clean repository + blocked %s reports its runtime issue instead of SYNC_OK',
+    async (code, category, issueCode) => {
+      const git = fakeGit({
+        runtime: { phase: 'blocked', code, retries: 1, incidents: [] },
+      });
+      const { doctor } = doctorWith(git);
+      const diagnosis = await doctor.diagnose();
+      expect(diagnosis.issue.category).toBe(category);
+      expect(diagnosis.issue.code).toBe(issueCode);
+      expect(diagnosis.issue.code).not.toBe('SYNC_OK');
+    },
+  );
+
+  it('clean repository + healthy scheduled runtime remains SYNC_OK', async () => {
+    const git = fakeGit({
+      runtime: { phase: 'scheduled', retries: 0, incidents: [] },
+    });
+    const { doctor } = doctorWith(git);
+    expect((await doctor.diagnose()).issue.code).toBe('SYNC_OK');
   });
 });
 
