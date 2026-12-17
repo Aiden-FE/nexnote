@@ -148,6 +148,43 @@ it.each([
   },
 );
 
+it.each([
+  '推送失败。请检查远程地址、网络、SSH key 或 HTTPS 凭证：fatal: unable to access https://github.com/example/repo.git/: schannel: server closed abruptly (missing close_notify)',
+  '推送失败。请检查远程地址、网络、SSH key 或 HTTPS 凭证：fatal: unable to access https://github.com/example/repo.git/: Recv failure: Connection was reset',
+  'fatal: unable to access https://github.com/example/repo.git/: Connection was reset',
+])(
+  'E9: treats TLS and connection reset failures as retryable network errors: %s',
+  async (message) => {
+    vi.useFakeTimers();
+    const scheduler = new AutoSyncScheduler(async () => {
+      throw Object.assign(Error(message), { code: 'REMOTE_OPERATION_FAILED' });
+    });
+    scheduler.configure();
+    scheduler.trigger('resume');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(scheduler.state).toMatchObject({ phase: 'backoff', code: 'NETWORK', retries: 1 });
+  },
+);
+
+it('E9: respects stable NETWORK_ERROR and AUTH_FAILED codes without guessing from text', async () => {
+  vi.useFakeTimers();
+  const network = new AutoSyncScheduler(async () => {
+    throw Object.assign(Error('remote transport stopped'), { code: 'NETWORK_ERROR' });
+  });
+  network.configure();
+  network.trigger('resume');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(network.state).toMatchObject({ phase: 'backoff', code: 'NETWORK' });
+
+  const auth = new AutoSyncScheduler(async () => {
+    throw Object.assign(Error('remote transport stopped'), { code: 'AUTH_FAILED' });
+  });
+  auth.configure();
+  auth.trigger('resume');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(auth.state).toMatchObject({ phase: 'blocked', code: 'AUTH_FAILED' });
+});
+
 it('coalesces a 500-file watcher burst without 500 persistent schedule and status writes', async () => {
   const observe = vi.fn();
   let release!: () => void;

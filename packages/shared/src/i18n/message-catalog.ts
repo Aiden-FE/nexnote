@@ -663,6 +663,7 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.issue.AUTH_FAILED': '远程认证失败',
   'git.doctor.issue.NETWORK_ERROR': '网络不可达或远程超时',
   'git.doctor.issue.PUSH_REJECTED': '推送被拒绝：远程包含本地没有的提交',
+  'git.doctor.issue.SYNC_BLOCKED': '同步仍处于受阻状态',
   'git.doctor.manual.conflict':
     '请先核对冲突文件。可以保留现场并中止操作，或在仓库中手动解决冲突。',
   'git.doctor.manual.dirty': '工作区有未提交变更，请核对并保存后再同步。',
@@ -818,6 +819,9 @@ export const MESSAGES_ZH_CN = {
     '推送失败。请检查远程地址、网络、SSH key 或 HTTPS 凭证：{message}',
   'git.service.remoteFailed.sync':
     '同步失败。请检查远程地址、网络、SSH key 或 HTTPS 凭证：{message}',
+  'git.service.remoteNetworkFailed.pull': '拉取失败。请检查网络连接、系统代理或远程地址：{message}',
+  'git.service.remoteNetworkFailed.push': '推送失败。请检查网络连接、系统代理或远程地址：{message}',
+  'git.service.remoteNetworkFailed.sync': '同步失败。请检查网络连接、系统代理或远程地址：{message}',
   'git.service.layoutSummary': '保存知识库布局',
   'git.service.INVALID_REMOTE_NAME': '远程名称不合法',
   'git.service.REMOTE_AUTH_FAILED':
@@ -2420,6 +2424,7 @@ export const MESSAGES_EN_US = {
   'git.doctor.issue.NETWORK_ERROR': 'The network is unreachable or the remote timed out',
   'git.doctor.issue.PUSH_REJECTED':
     'The push was rejected: the remote contains commits that are absent locally',
+  'git.doctor.issue.SYNC_BLOCKED': 'Sync is still blocked',
   'git.doctor.manual.conflict':
     'Review the conflicted files. Preserve the current state and abort, or resolve the conflicts in the repository.',
   'git.doctor.manual.dirty': 'Review and save uncommitted changes before syncing.',
@@ -2600,6 +2605,12 @@ export const MESSAGES_EN_US = {
     'Push failed. Check the remote URL, network, SSH key, or HTTPS credentials: {message}',
   'git.service.remoteFailed.sync':
     'Sync failed. Check the remote URL, network, SSH key, or HTTPS credentials: {message}',
+  'git.service.remoteNetworkFailed.pull':
+    'Pull failed. Check the network connection, system proxy, or remote URL: {message}',
+  'git.service.remoteNetworkFailed.push':
+    'Push failed. Check the network connection, system proxy, or remote URL: {message}',
+  'git.service.remoteNetworkFailed.sync':
+    'Sync failed. Check the network connection, system proxy, or remote URL: {message}',
   'git.service.layoutSummary': 'Save vault layout',
   'git.service.INVALID_REMOTE_NAME': 'The remote name is invalid',
   'git.service.REMOTE_AUTH_FAILED':

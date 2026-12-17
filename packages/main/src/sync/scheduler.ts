@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { classifyRemoteFailure } from '../git/remote-error';
 type Trigger = 'timer' | 'online' | 'resume' | 'external' | 'write' | 'retry' | 'restart';
 export interface ScheduleState {
   phase: 'idle' | 'scheduled' | 'pending' | 'running' | 'backoff' | 'blocked' | 'paused';
@@ -19,19 +20,13 @@ function initial(phase: ScheduleState['phase']): ScheduleState {
 }
 function failure(error: unknown) {
   const code = (error as { code?: string })?.code;
-  const text = String(error);
-  if (
-    /authentication failed|permission denied|could not read username|(?:HTTP(?:\/\d(?:\.\d)?)?|returned error:|status(?: code)?:?)\s*40[13]\b|\b40[13] (?:unauthorized|forbidden)/i.test(
-      text,
-    )
-  )
-    return 'AUTH_REQUIRED';
-  if (
-    /network|remote end hung up|unexpected disconnect|could not resolve|couldn't connect|failed to connect|connection (?:reset|refused)|timed? out|ECONN|ENETUNREACH|(?:HTTP(?:\/\d(?:\.\d)?)?|returned error:|status(?: code)?:?)\s*50[234]\b/i.test(
-      text,
-    )
-  )
-    return 'NETWORK';
+  const kind = classifyRemoteFailure(error);
+  if (kind === 'auth')
+    return code && ['AUTH_FAILED', 'AUTH_REQUIRED', 'REMOTE_AUTH_FAILED'].includes(code)
+      ? code
+      : 'AUTH_REQUIRED';
+  if (kind === 'network') return 'NETWORK';
+  if (kind === 'conflict') return 'MERGE_CONFLICT';
   return code ?? 'SYNC_FAILED';
 }
 

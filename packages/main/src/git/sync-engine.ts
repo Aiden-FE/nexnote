@@ -10,6 +10,7 @@ import {
 } from './config-migration';
 import { preserveAndAbort } from './recovery';
 import { AutoSyncScheduler, type ScheduleState } from '../sync/scheduler';
+import { classifyRemoteFailure } from './remote-error';
 import { confidenceOnly, isDerivedCommit } from './derived-commit';
 import { WriteGate, type Change, digest, fingerprint } from '../sync/write-gate';
 import { GitAdapter, TargetError } from './git-adapter';
@@ -432,7 +433,8 @@ export class SyncEngine {
     const root = this.root;
     if (
       !root ||
-      (!this.hasPendingAutoCommit() &&
+      (this.scheduler.state.phase !== 'blocked' &&
+        !this.hasPendingAutoCommit() &&
         !this.diagnostics?.open(root).some((i) => i.kind === 'git-integration'))
     )
       return;
@@ -689,7 +691,13 @@ export class SyncEngine {
   runDoctor<T>(root: string, action: (tx: Transaction) => Promise<T>): Promise<T> {
     return this.coordinator.run(root, 'doctor', async (tx) => {
       const result = await action(tx);
-      await this.verifyGitIncidents(tx, true);
+      const safe = await this.verifyGitIncidents(tx, true);
+      if (safe && this.root === root) {
+        this.coordinator.schedules.update(root, (state) => {
+          state.lastSuccessAt = Date.now();
+        });
+        this.publishRuntime();
+      }
       return result;
     });
   }
@@ -711,15 +719,13 @@ export class SyncEngine {
       return result;
     } catch (error) {
       const code = (error as { code?: string }).code ?? '';
+      const kind = classifyRemoteFailure(error);
       record(
-        [
-          'NETWORK_ERROR',
-          'AUTH_FAILED',
-          'LOCK_BLOCKED',
-          'TARGET_DRIFT',
-          'REMOTE_MERGE_CONFLICT',
-          'OPERATION_TIMEOUT',
-        ].includes(code)
+        kind === 'network' ||
+          kind === 'auth' ||
+          ['LOCK_BLOCKED', 'TARGET_DRIFT', 'REMOTE_MERGE_CONFLICT', 'OPERATION_TIMEOUT'].includes(
+            code,
+          )
           ? 'transient'
           : 'failed',
       );
@@ -776,12 +782,12 @@ export class SyncEngine {
     }
   }
 
-  private async verifyGitIncidents(tx: Transaction, resume: boolean) {
+  private async verifyGitIncidents(tx: Transaction, resume: boolean): Promise<boolean> {
     const { root } = tx;
     const diagnostics = this.diagnostics;
-    if (!diagnostics) return;
-    const gitIncidents = diagnostics.open(root).filter((i) => i.kind === 'git-integration');
-    if (!gitIncidents.length) return;
+    const gitIncidents = diagnostics?.open(root).filter((i) => i.kind === 'git-integration') ?? [];
+    const phase = this.scheduler.state.phase;
+    if (!gitIncidents.length && !resume && phase !== 'blocked' && phase !== 'backoff') return true;
     const status = await this.statusFor(root);
     if (
       !status.repository ||
@@ -792,7 +798,7 @@ export class SyncEngine {
       !status.remote ||
       (await this.hasGitDirEntry(root, 'index.lock'))
     )
-      return;
+      return false;
     const git = this.git(root);
     const adapter = new GitAdapter(git, tx);
     const target = await adapter.bind();
@@ -803,7 +809,7 @@ export class SyncEngine {
       snapshot.porcelain ||
       (await git.raw(['ls-files', '-u', '-z']))
     )
-      return;
+      return false;
     const counts = (
       await git.raw([
         'rev-list',
@@ -816,23 +822,27 @@ export class SyncEngine {
       !/^\d+\s+\d+$/.test(counts) ||
       (await git.raw(['rev-parse', target.tracking])).trim() !== snapshot.remoteOid
     )
-      return;
+      return false;
     const diverged = counts.split(/\s+/).every((v) => Number(v) > 0);
     tx.assertHeld();
     const evidence = JSON.stringify(snapshot);
-    for (const i of gitIncidents) {
-      if (i.code === 'DIVERGED' && diverged) continue;
-      diagnostics.resolve(root, i.incidentId, evidence);
-    }
-    if (diverged && !diagnostics.open(root).some((i) => i.code === 'DIVERGED'))
-      diagnostics.detect(root, 'git-integration', 'HEAD', 'DIVERGED', evidence, {
-        operationId: tx.operationId,
-        vaultGeneration: this.generation,
-      });
-    if (resume && !diagnostics.open(root).length) {
-      this.scheduler.manualSuccess();
+    if (diagnostics) {
+      for (const i of gitIncidents) {
+        if (i.code === 'DIVERGED' && diverged) continue;
+        diagnostics.resolve(root, i.incidentId, evidence);
+      }
+      if (diverged && !diagnostics.open(root).some((i) => i.code === 'DIVERGED'))
+        diagnostics.detect(root, 'git-integration', 'HEAD', 'DIVERGED', evidence, {
+          operationId: tx.operationId,
+          vaultGeneration: this.generation,
+        });
+    } else if (diverged) return false;
+    if (diagnostics?.open(root).length) return false;
+    this.scheduler.manualSuccess();
+    if (resume && phase === 'blocked') {
       this.scheduler.trigger('retry');
     }
+    return true;
   }
   private mutate<T>(
     root: string,
@@ -1891,11 +1901,11 @@ export class SyncEngine {
           delete s.push;
         });
       }
-      await this.verifyGitIncidents(tx, false);
-      if (action === 'sync')
-        this.coordinator.schedules.update(root, (s) => {
-          s.lastSuccessAt = Date.now();
-        });
+      const safe = await this.verifyGitIncidents(tx, false);
+      this.coordinator.schedules.update(root, (s) => {
+        s.lastSuccessAt = Date.now();
+      });
+      if (safe) this.scheduler.manualSuccess();
       const final = await this.statusFor(root);
       this.notifyStatus(final);
       emit('done');
@@ -2872,12 +2882,23 @@ export class SyncEngine {
 
   private remoteOperationError(action: 'pull' | 'push' | 'sync', error: unknown): GitServiceError {
     const text = sanitizeRemoteText(errorMessage(error));
-    const conflict = /CONFLICT|Automatic merge failed|UPDATE_NEEDED|unmerged/i.test(text);
+    const kind = classifyRemoteFailure(error);
+    if (kind === 'conflict')
+      return new GitServiceError(
+        tCurrent(`git.service.remoteConflict.${action}`, { message: text }),
+        'MERGE_CONFLICT',
+        { cause: error },
+      );
+    if (kind === 'network')
+      return new GitServiceError(
+        tCurrent(`git.service.remoteNetworkFailed.${action}`, { message: text }),
+        'NETWORK_ERROR',
+        { cause: error },
+      );
     return new GitServiceError(
-      conflict
-        ? tCurrent(`git.service.remoteConflict.${action}`, { message: text })
-        : tCurrent(`git.service.remoteFailed.${action}`, { message: text }),
-      conflict ? 'MERGE_CONFLICT' : 'REMOTE_OPERATION_FAILED',
+      tCurrent(`git.service.remoteFailed.${action}`, { message: text }),
+      kind === 'auth' ? 'AUTH_FAILED' : 'REMOTE_OPERATION_FAILED',
+      { cause: error },
     );
   }
 }

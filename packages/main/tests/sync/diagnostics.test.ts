@@ -89,6 +89,33 @@ it('suppresses repeated failed repairs across restarts until evidence changes', 
   });
 });
 
+it('records network repair failures as transient so the same snapshot can retry', async () => {
+  await scenario('transient-repair', async ({ a }) => {
+    const dir = join(dirname(a), 'profile');
+    const { SyncEngine, GitServiceError } = await import('../../src/git/sync-engine');
+    const { VaultCoordinator } = await import('../../src/sync/coordinator');
+    const coordinator = new VaultCoordinator({ stateDir: dir });
+    const diag = new SyncDiagnostics(dir);
+    const engine = new SyncEngine({ coordinator, diagnostics: diag, useSystemGit: true });
+    engine.setRoot(a);
+    await coordinator.run(a, 'doctor', async (tx) => {
+      await expect(
+        engine.attemptRepair(tx, 'push', 'same-snapshot', async () => {
+          throw new GitServiceError(
+            'fatal: unable to access https://github.com/example/repo.git/: Recv failure: Connection was reset',
+            'REMOTE_OPERATION_FAILED',
+          );
+        }),
+      ).rejects.toMatchObject({ code: 'REMOTE_OPERATION_FAILED' });
+      await expect(
+        engine.attemptRepair(tx, 'push', 'same-snapshot', async () => 'recovered'),
+      ).resolves.toBe('recovered');
+    });
+    const events = (JSON.parse(diag.preview(a)) as { events: Array<{ stage?: string }> }).events;
+    expect(events.some((event) => event.stage === 'transient')).toBe(true);
+  });
+});
+
 it.each([0, 300])(
   'resolves verified manual repairs on restart and respects interval %i',
   async (interval) => {
