@@ -1,7 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultGlobalSettings, type NetworkSettings } from '@nexnote/shared';
-import { deriveAiProxyUrl, deriveNetworkProxy } from '../src/settings/network-proxy';
-import type { SystemProxySnapshot } from '../src/settings/system-proxy';
+import {
+  deriveAiProxyUrl,
+  deriveAiProxyUrlFromCache,
+  deriveNetworkProxy,
+  deriveNetworkProxyFromCache,
+  networkUsesSystemProxy,
+  refreshSystemProxy,
+} from '../src/settings/network-proxy';
+import {
+  CACHE_TTL_MS,
+  detectSystemProxy,
+  type SystemProxySnapshot,
+} from '../src/settings/system-proxy';
 
 const systemProxy: SystemProxySnapshot = {
   http: 'http://sys-proxy.local:3128',
@@ -136,5 +147,89 @@ describe('deriveAiProxyUrl', () => {
   it('自定义模式返回代理 URL，off 返回 null', () => {
     expect(deriveAiProxyUrl(net({ mode: 'https', host: 'h', port: 1 }), null)).toBe('https://h:1');
     expect(deriveAiProxyUrl(net({ mode: 'off' }), systemProxy)).toBeNull();
+  });
+});
+
+describe('system proxy cache lifecycle（DEV-129）', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps Git and AI derivations valid after TTL and applies fresh port/off probes to both', async () => {
+    vi.useFakeTimers();
+    const settings = net();
+    const first: SystemProxySnapshot = {
+      http: 'http://127.0.0.1:7897',
+      https: 'http://127.0.0.1:7897',
+      socks: null,
+    };
+    const second: SystemProxySnapshot = {
+      http: 'http://127.0.0.1:7898',
+      https: 'http://127.0.0.1:7898',
+      socks: null,
+    };
+    await detectSystemProxy(true, async () => first);
+    expect(deriveNetworkProxyFromCache(settings)).toEqual(deriveNetworkProxy(settings, first));
+    expect(deriveAiProxyUrlFromCache(settings)).toBe(first.https);
+
+    vi.advanceTimersByTime(CACHE_TTL_MS + 1);
+    expect(deriveNetworkProxyFromCache(settings)).toEqual(deriveNetworkProxy(settings, first));
+    expect(deriveAiProxyUrlFromCache(settings)).toBe(first.https);
+
+    const applied: ReturnType<typeof deriveNetworkProxy>[] = [];
+    const switched = await refreshSystemProxy(
+      () => settings,
+      (derivation) => applied.push(derivation),
+      () => detectSystemProxy(true, async () => second),
+    );
+    expect(switched).toEqual(deriveNetworkProxy(settings, second));
+    expect(applied.at(-1)).toEqual(deriveNetworkProxy(settings, second));
+    expect(deriveAiProxyUrlFromCache(settings)).toBe(second.https);
+
+    const disabled = await refreshSystemProxy(
+      () => settings,
+      (derivation) => applied.push(derivation),
+      () => detectSystemProxy(true, async () => null),
+    );
+    expect(disabled).toEqual({ env: null, cliConfig: null });
+    expect(applied.at(-1)).toEqual({ env: null, cliConfig: null });
+    expect(deriveAiProxyUrlFromCache(settings)).toBeNull();
+  });
+
+  it('only reports system usage when an enabled Git or AI target follows the OS proxy', () => {
+    expect(networkUsesSystemProxy(net())).toBe(true);
+    expect(networkUsesSystemProxy(net({ applyToGit: false, applyToAi: false }))).toBe(false);
+    expect(
+      networkUsesSystemProxy(
+        net({
+          mode: 'off',
+          gitProxy: {
+            mode: 'http',
+            host: 'git.proxy.local',
+            port: 8080,
+            username: null,
+            password: null,
+            bypass: [],
+          },
+          aiProxy: {
+            mode: 'system',
+            host: null,
+            port: null,
+            username: null,
+            password: null,
+            bypass: [],
+          },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      networkUsesSystemProxy(
+        net({
+          mode: 'http',
+          host: 'proxy.local',
+          port: 8080,
+          gitProxy: null,
+          aiProxy: null,
+        }),
+      ),
+    ).toBe(false);
   });
 });

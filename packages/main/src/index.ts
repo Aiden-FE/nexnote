@@ -32,11 +32,13 @@ import { PluginService } from './plugins/plugin-service';
 import { SkillService } from './skills/skill-service';
 import { SettingsService } from './settings/settings-service';
 import { extractUpdateSettings, syncUpdaterSettings } from './settings/update-settings-sync';
-import { detectSystemProxy } from './settings/system-proxy';
+import { CACHE_TTL_MS } from './settings/system-proxy';
 import {
   deriveAiProxyBypass,
   deriveAiProxyUrlFromCache,
   deriveNetworkProxyFromCache,
+  networkUsesSystemProxy,
+  refreshSystemProxy,
 } from './settings/network-proxy';
 import { getCurrentLanguage, setCurrentLanguage } from '@nexnote/shared';
 import { tCurrent } from '@nexnote/shared';
@@ -194,19 +196,6 @@ async function bootstrap(): Promise<void> {
     allowSystemGitFallback: !app.isPackaged,
     defaultDebounceMs: appStore.getAutoCommitDebounceMs(),
   });
-  const wake = (reason: 'resume' | 'online') => {
-    if (git.scheduler.state.phase === 'blocked') void git.recheckBlocked().catch(() => undefined);
-    else git.scheduler.trigger(reason);
-  };
-  powerMonitor.on('resume', () => wake('resume'));
-  let online = net.isOnline();
-  const networkTimer = setInterval(() => {
-    const next = net.isOnline();
-    if (next && !online) wake('online');
-    online = next;
-  }, 5000);
-  networkTimer.unref();
-  app.once('will-quit', () => clearInterval(networkTimer));
   const fs = new VaultFsService(
     () => vaultSession.getCurrent()?.root ?? null,
     appWrites,
@@ -325,20 +314,32 @@ async function bootstrap(): Promise<void> {
     }
   };
   applyGlobalSettings(settings.get());
-  // DEV-072：启动即探测 OS 代理，完成后立即把系统代理应用到 Git（AI 每次创建 adapter 时读缓存）。
-  void detectSystemProxy().then(() => {
-    git.setNetworkProxy(deriveNetworkProxyFromCache(settings.get().network));
-  });
+  const refreshNetworkProxy = (): void => {
+    if (!networkUsesSystemProxy(settings.get().network)) return;
+    void refreshSystemProxy(
+      () => settings.get().network,
+      (derivation) => git.setNetworkProxy(derivation),
+    ).catch(() => undefined);
+  };
+  // DEV-072/129：启动即探测 OS 代理；AI 每次创建 adapter 时读取同一份缓存。
+  void refreshSystemProxy(
+    () => settings.get().network,
+    (derivation) => git.setNetworkProxy(derivation),
+  ).catch(() => undefined);
+  let previousNetwork = settings.get().network;
   // DEV-016：updater 设置以 SettingsService.updates 为唯一权威，
   // 启动时同步到 updater 运行态 + AppStore 镜像；onChange 持续 diff-apply。
   const updaterSettings = extractUpdateSettings(settings);
   if (!isSmokeMode) syncUpdaterSettings(settings, appStore);
   settings.onChange((global) => {
     const languageChanged = getCurrentLanguage() !== global.appearance.language;
+    const networkChanged = JSON.stringify(previousNetwork) !== JSON.stringify(global.network);
+    previousNetwork = global.network;
     setCurrentLanguage(global.appearance.language);
     if (languageChanged) windows?.buildApplicationMenu();
     if (languageChanged) binaryEditors.applyLanguage(global.appearance.language);
     applyGlobalSettings(global);
+    if (networkChanged) refreshNetworkProxy();
     void (async () => {
       const root = vaultSession.getCurrent()?.root;
       const vault = root ? await readVaultSettings(root) : null;
@@ -351,6 +352,25 @@ async function bootstrap(): Promise<void> {
         }
       }
     })();
+  });
+  const wake = (reason: 'resume' | 'online') => {
+    refreshNetworkProxy();
+    if (git.scheduler.state.phase === 'blocked') void git.recheckBlocked().catch(() => undefined);
+    else git.scheduler.trigger(reason);
+  };
+  powerMonitor.on('resume', () => wake('resume'));
+  let online = net.isOnline();
+  const networkTimer = setInterval(() => {
+    const next = net.isOnline();
+    if (next && !online) wake('online');
+    online = next;
+  }, 5000);
+  const proxyTimer = setInterval(refreshNetworkProxy, CACHE_TTL_MS);
+  networkTimer.unref();
+  proxyTimer.unref();
+  app.once('will-quit', () => {
+    clearInterval(networkTimer);
+    clearInterval(proxyTimer);
   });
 
   // DEV-016：向导操作取消控制器（sender scoped AbortController）。
