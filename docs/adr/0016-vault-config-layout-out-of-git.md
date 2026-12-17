@@ -5,6 +5,10 @@
 - 取代：ADR-0003 中关于 `.nexnote/config.json` 与 `.nexnote/layout.json` 的 allowlist 条款
 - 触发 ticket：DEV-083
 
+## 新内核迁移补充（2026-12-15）
+
+下文记录旧版迁移方式。停止跟踪只能保证执行该命令的设备保留磁盘文件，另一台设备快进时仍可能删除配置。新内核按[旧库接管决策](../../.scratch/nexnote-sync/issues/010-rollout-and-observability.md)逐端保护并验证本机配置和暂存内容。文档 metadata sidecar 继续版本化，禁止整目录强制取消跟踪。
+
 ## 背景
 
 ADR-0003 把 `.nexnote/config.json` 与 `.nexnote/layout.json` 设为「可重建配置」的 allowlist，纳入 git 版本化，目的是跨设备同步用户偏好（快捷键、AI 偏好等）。但实践暴露两个根本缺陷（DEV-082/083 反馈）：
@@ -24,13 +28,13 @@ ADR-0003 把 `.nexnote/config.json` 与 `.nexnote/layout.json` 设为「可重�
 1. `.nexnote/config.json` 与 `.nexnote/layout.json` **完全退出 git 版本化**。每个设备的 vault 打开时按默认值初始化，UI 状态仅在本设备保留。
 2. `VaultConfig.settings` 中的全局语义字段（`git.*`、`editor.*`、`shortcuts`）保留**应用级设置**（`@nexnote/shared` 已在 `SettingsService` 中走主进程 IPC 与独立持久化文件），不再混入 vault 配置——这一点属于 DEV-082/083 的边界外，下一步单独 ADR。
 3. 既有 vault 一次性迁移：检测到已跟踪的 `.nexnote/config.json`/`.nexnote/layout.json`，用 `git rm --cached` 从索引移除（保留磁盘文件），随后 `.gitignore` 默认模板把 `.nexnote/` 整目录 ignore。
-4. doctor 修补 rebase 中止语义：新增动作 `preserve-local-and-abort`，执行前先把 working tree + index 中**非 config.json/layout.json** 的 ahead commits 用 `git format-patch` 导出到 vault 内 `.nexnote/.rebase-recovery/`（受 ignore 保护），`git rebase --abort` 后用 `git am` 按序回放这些 patch。原生 `abort-rebase-or-merge` 降级为「force abort（丢弃本地）」，仅在用户主动确认时调用。
+4. doctor 修补 rebase 中止语义：新增动作 `preserve-local-and-abort`，执行前先把 working tree + index 中**非 config.json/layout.json** 的 ahead commits 用 `git format-patch` 导出到 vault 内 `.nexnote/.rebase-recovery/`（受 ignore 保护）。恢复动作的最终语义由 [ADR-0031 保留本地内容的恢复协议](./0031-content-preserving-recovery-protocol.md) 修订为 recovery ref/bundle 保留为主，默认 abort 后不重复 `git am`；原生 `abort-rebase-or-merge` 仍为「force abort（丢弃本地）」且仅在用户主动确认时调用。
 5. `.nexnote/` 整目录 ignore 后，应用层完全控制 `.nexnote/config.json`/`layout.json` 的存在与默认值；UI 状态不再进入跨设备同步链路。
 
 ## 落地位置
 
 - `packages/main/src/git/git-service.ts`：`VERSIONED_NEXNOTE_FILES` 改空数组；`writeDefaultGitignore` 模板去掉 `config.json`/`layout.json` 的 allowlist，改为完整 `.nexnote/` ignore；`commit()` 不再有任何特殊路径保留逻辑；新增 `migrateUntrackedVaultConfig(root)`：检测 + 一次性 `git rm --cached`。
-- `packages/main/src/git/git-sync-doctor.ts`：新增 `preserve-local-and-abort` action；`planFor` 在 rebaseInProgress 时默认指向该 action；新增 `force-abort-rebase-or-merge` 作为危险降级；`execute` 拆分为「export ahead commits → rebase --abort → replay via git am」三步。
+- `packages/main/src/git/git-sync-doctor.ts`：新增 `preserve-local-and-abort` action；`planFor` 在 rebaseInProgress 时默认指向该 action；新增 `force-abort-rebase-or-merge` 作为危险降级；恢复动作后续语义由 ADR-0031 统一。
 - `packages/main/src/vault/vault-manager.ts`：`saveVaultLayout` 行为不变（仍写本地文件），但删除任何 git 相关副作用；`ensureSyncGuard` 调用新增迁移函数。
 - `packages/renderer/src/features/git/index.tsx`：DoctorDialog 文案区分两个 action；新增「保留笔记 + 中止」按钮的次要选项。
 - 文档：docs/tickets/DEV-083-no-config-sync.md 与本 ADR 同步落地。
