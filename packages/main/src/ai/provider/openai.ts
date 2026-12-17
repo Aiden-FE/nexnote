@@ -10,7 +10,7 @@ import {
   type EmbedResponse,
   type ProviderAdapter,
 } from './types';
-import { createProxyFetch } from './proxy-fetch';
+import { createDynamicProxyFetch, createProxyFetch } from './proxy-fetch';
 import { tCurrent } from '@nexnote/shared';
 
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -28,10 +28,7 @@ function normalizeBase(baseUrl: string): string {
     throw new ProviderError(tCurrent('ai.error.BAD_BASE_URL'), 'BAD_BASE_URL');
   }
   if (url.username || url.password) {
-    throw new ProviderError(
-      tCurrent('ai.error.BASE_URL_PASSWORD'),
-      'BAD_BASE_URL',
-    );
+    throw new ProviderError(tCurrent('ai.error.BASE_URL_PASSWORD'), 'BAD_BASE_URL');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new ProviderError(tCurrent('ai.error.BASE_URL_PROTOCOL'), 'BAD_BASE_URL');
@@ -98,10 +95,14 @@ export class OpenAIProtocolAdapter implements ProviderAdapter {
     this.base = normalizeBase(opts.baseUrl);
     this.apiKey = opts.apiKey.trim();
     this.apiVersion = opts.apiVersion ?? '2024-10-21';
-    // DEV-072：自定义代理时构造 undici.EnvHttpProxyAgent；system/off 沿用全局 fetch。
+    // Resolve proxy per request when a product-level resolver is supplied.
     this.fetchImpl =
       opts.fetchImpl ??
-      (opts.proxyUrl ? createProxyFetch(opts.proxyUrl, opts.proxyBypass) : globalThis.fetch);
+      (opts.proxyResolver
+        ? createDynamicProxyFetch(opts.proxyResolver, opts.proxyBypass)
+        : opts.proxyUrl
+          ? createProxyFetch(opts.proxyUrl, opts.proxyBypass)
+          : globalThis.fetch);
   }
 
   private headers(json: boolean): Record<string, string> {

@@ -8,6 +8,8 @@
 - 范围：packages/shared, packages/main, packages/renderer
 - 来源：用户反馈 2026-09-21（同步链路需正确识别网络环境）
 
+> 2026-12-17 更新：网络设置已升级为产品级共享策略，分场景控制 AI、Git、应用更新与应用会话，四个场景开关默认关闭；`system` 统一改由 Chromium `session.resolveProxy` 解析（覆盖 PAC、自动发现与系统例外），并移除旧的平台手工探测与 30 秒缓存。下文保留原始 DEV-072 实现记录。
+
 ## 背景
 应用目前没有任何代理/网络配置。两类网络出口：
 - **AI 请求**：`packages/main/src/ai/provider/openai.ts:97` 默认走 Node 全局 fetch（undici），不读取 macOS 系统代理。

@@ -49,8 +49,10 @@ export interface AiServiceDeps {
   sendEvent<C extends IpcEventChannel>(channel: C, payload: IpcEventMap[C]): void;
   /** 注入 fetch（mock 服务器测试）。缺省用全局 fetch。 */
   fetchImpl?: typeof fetch;
-  /** DEV-072：动态获取当前 AI 请求应使用的代理 URL。null = 跟随系统/全局。 */
+  /** Legacy static proxy URL provider; null means direct. */
   getProxyUrl?: () => string | null;
+  /** Product-level runtime resolver for the effective AI proxy of a target URL. */
+  resolveProxyUrl?: (targetUrl: string) => Promise<string | null>;
   getProxyBypass?: () => string[];
   /** embedding token 估算器（按模型 token limit 分批；可注入真实 tokenizer）。 */
   embedTokenEstimator?: (text: string) => number;
@@ -102,6 +104,18 @@ export class AiService {
 
   constructor(private readonly deps: AiServiceDeps) {}
 
+  private proxyOptions(): {
+    proxyUrl?: string | null;
+    proxyResolver?: (targetUrl: string) => Promise<string | null>;
+    proxyBypass: string[];
+  } {
+    const proxyBypass = this.deps.getProxyBypass?.() ?? [];
+    if (this.deps.resolveProxyUrl) {
+      return { proxyResolver: this.deps.resolveProxyUrl, proxyBypass };
+    }
+    return { proxyUrl: this.deps.getProxyUrl ? this.deps.getProxyUrl() : null, proxyBypass };
+  }
+
   private createAdapter(profile: AiStoredProfile): ProviderAdapter {
     if (profile.kind === 'local-embedding') return new LocalEmbeddingAdapter();
     return new OpenAIProtocolAdapter({
@@ -109,8 +123,7 @@ export class AiService {
       apiKey: this.deps.store.getApiKey(profile.id),
       kind: profile.kind,
       fetchImpl: this.deps.fetchImpl,
-      proxyUrl: this.deps.getProxyUrl ? this.deps.getProxyUrl() : null,
-      proxyBypass: this.deps.getProxyBypass?.() ?? [],
+      ...this.proxyOptions(),
     });
   }
 
@@ -136,10 +149,7 @@ export class AiService {
       if (options.feature === 'chat' && profile?.kind === 'local-embedding') profile = undefined;
     }
     if (!profile) {
-      throw new ProviderError(
-        tCurrent('ai.error.AI_NOT_CONFIGURED'),
-        'AI_NOT_CONFIGURED',
-      );
+      throw new ProviderError(tCurrent('ai.error.AI_NOT_CONFIGURED'), 'AI_NOT_CONFIGURED');
     }
 
     let model = options.model?.trim();
@@ -159,7 +169,8 @@ export class AiService {
   // ── 配置 ────────────────────────────────────────────
 
   submitCredential(secret: string, baseUrl: string): string {
-    if (!secret.trim()) throw new ProviderError(tCurrent('ai.error.EMPTY_CREDENTIAL'), 'BAD_REQUEST');
+    if (!secret.trim())
+      throw new ProviderError(tCurrent('ai.error.EMPTY_CREDENTIAL'), 'BAD_REQUEST');
     this.sweepCredentials();
     const token = randomUUID();
     this.pendingCredentials.set(token, {
@@ -180,7 +191,10 @@ export class AiService {
     if (!pending)
       throw new ProviderError(tCurrent('ai.error.CREDENTIAL_EXPIRED'), 'CREDENTIAL_EXPIRED');
     if (pending.origin !== context.origin) {
-      throw new ProviderError(tCurrent('ai.error.CREDENTIAL_SCOPE_MISMATCH'), 'CREDENTIAL_SCOPE_MISMATCH');
+      throw new ProviderError(
+        tCurrent('ai.error.CREDENTIAL_SCOPE_MISMATCH'),
+        'CREDENTIAL_SCOPE_MISMATCH',
+      );
     }
     if (context.consume) this.pendingCredentials.delete(token);
     return pending.secret;
@@ -291,8 +305,7 @@ export class AiService {
                     : ''),
                 kind: c.kind,
                 fetchImpl: this.deps.fetchImpl,
-                proxyUrl: this.deps.getProxyUrl ? this.deps.getProxyUrl() : null,
-                proxyBypass: this.deps.getProxyBypass?.() ?? [],
+                ...this.proxyOptions(),
               }),
         defaultModel: c.defaultModel ?? saved?.defaultModel ?? '',
       };

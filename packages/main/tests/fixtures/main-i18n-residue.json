@@ -446,6 +446,16 @@
   },
   {
     "file": "settings/settings-service.ts",
+    "text": "keywords: ['git', 'commit', 'identity', 'email', 'user', '提交身份', '用户名', '邮箱'],",
+    "reason": "设置搜索索引的中英关键词数组：ADR-0023 决策③要求双语互通，属数据"
+  },
+  {
+    "file": "settings/settings-service.ts",
+    "text": "keywords: ['git', 'commit', 'identity', 'name', 'user', '提交身份', '用户名', '作者'],",
+    "reason": "设置搜索索引的中英关键词数组：ADR-0023 决策③要求双语互通，属数据"
+  },
+  {
+    "file": "settings/settings-service.ts",
     "text": "keywords: ['git', 'interval', '间隔'],",
     "reason": "设置搜索索引的中英关键词数组：ADR-0023 决策③要求双语互通，属数据"
   },

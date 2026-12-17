@@ -52,6 +52,26 @@ describe('normalizeStoredGlobal', () => {
     expect(normalizeStoredGlobal({})).toEqual(defaultGlobalSettings());
   });
 
+  it('旧设置缺少分场景开关时全部归一化为关闭', () => {
+    const legacy = normalizeStoredGlobal({
+      network: { mode: 'http', host: 'proxy.local', port: 8080 },
+    });
+    expect(legacy.network.applyToAi).toBe(false);
+    expect(legacy.network.applyToGit).toBe(false);
+    expect(legacy.network.applyToUpdates).toBe(false);
+    expect(legacy.network.applyToApp).toBe(false);
+  });
+
+  it('已持久化的旧 AI/Git 开关保持原值，新增开关默认关闭', () => {
+    const existing = normalizeStoredGlobal({
+      network: { applyToAi: true, applyToGit: true },
+    });
+    expect(existing.network.applyToAi).toBe(true);
+    expect(existing.network.applyToGit).toBe(true);
+    expect(existing.network.applyToUpdates).toBe(false);
+    expect(existing.network.applyToApp).toBe(false);
+  });
+
   it('对非法字段值回退默认并保留合法字段', () => {
     const base = defaultGlobalSettings();
     expect(
@@ -125,6 +145,8 @@ describe('SettingsService', () => {
     const validation = validatePayload('settings:setGlobal', {
       patch: {
         network: {
+          applyToUpdates: true,
+          applyToApp: true,
           aiProxy: {
             mode: 'https',
             host: 'ai.proxy.local',
@@ -145,6 +167,12 @@ describe('SettingsService', () => {
   it('无文件时返回默认值', () => {
     const service = new SettingsService(filePath, 'zh-CN');
     expect(service.get()).toEqual(defaultGlobalSettings());
+    expect(service.get().network).toMatchObject({
+      applyToAi: false,
+      applyToGit: false,
+      applyToUpdates: false,
+      applyToApp: false,
+    });
   });
 
   it('update 持久化并保留到磁盘', () => {
@@ -189,6 +217,20 @@ describe('SettingsService', () => {
     expect(reloaded.get().network.gitProxy).toEqual(gitProxy);
   });
 
+  it('更新与应用会话开关可独立持久化并从磁盘恢复', () => {
+    const service = new SettingsService(filePath, 'zh-CN');
+    service.update({ network: { applyToUpdates: true, applyToApp: true } });
+    const reloaded = new SettingsService(filePath, 'zh-CN');
+    expect(reloaded.get().network).toMatchObject({
+      applyToAi: false,
+      applyToGit: false,
+      applyToUpdates: true,
+      applyToApp: true,
+    });
+    service.update({ network: { applyToUpdates: false } });
+    expect(new SettingsService(filePath, 'zh-CN').get().network.applyToUpdates).toBe(false);
+  });
+
   it('setShortcuts 规范化并持久化', () => {
     const service = new SettingsService(filePath, 'zh-CN');
     const result = service.setShortcuts([
@@ -227,6 +269,8 @@ describe('SettingsService', () => {
     const service = new SettingsService(filePath, 'zh-CN');
     expect(service.search('主题').length).toBeGreaterThan(0);
     expect(service.search('autosave').some((e) => e.id === 'editor.autoSaveMs')).toBe(true);
+    expect(service.search('用户名').some((e) => e.id === 'git.commitUserName')).toBe(true);
+    expect(service.search('邮箱').some((e) => e.id === 'git.commitUserEmail')).toBe(true);
     expect(service.search('').length).toBe(0);
   });
 
@@ -289,6 +333,24 @@ describe('shared 设置工具函数', () => {
     expect(mergeVaultPatch(base, { git: { defaultBranch: 'main-v2' } }).git.defaultBranch).toBe(
       'main-v2',
     );
+  });
+
+  it('mergeVaultPatch 保留合法提交身份并拒绝控制字符与非字符串', () => {
+    const base = defaultVaultSettings();
+    expect(base.git.commitUserName).toBe('');
+    expect(base.git.commitUserEmail).toBe('');
+    const merged = mergeVaultPatch(base, {
+      git: { commitUserName: 'Alice', commitUserEmail: 'alice@example.com' },
+    });
+    expect(merged.git.commitUserName).toBe('Alice');
+    expect(merged.git.commitUserEmail).toBe('alice@example.com');
+    expect(
+      mergeVaultPatch(base, { git: { commitUserName: 'Alice\nMallory' } }).git.commitUserName,
+    ).toBe('');
+    expect(
+      mergeVaultPatch(base, { git: { commitUserEmail: 42 as unknown as string } }).git
+        .commitUserEmail,
+    ).toBe('');
   });
 
   it('mergeGlobalPatch 保留合法多级字段', () => {

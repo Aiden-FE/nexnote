@@ -6,9 +6,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultGlobalSettings } from '@nexnote/shared';
-import { deriveNetworkProxy, deriveNetworkProxyFromCache } from '../src/settings/network-proxy';
-import { CACHE_TTL_MS, detectSystemProxy } from '../src/settings/system-proxy';
+import { deriveGitProxyFromUrl } from '../src/settings/network-proxy';
 import { SyncEngine } from '../src/git/sync-engine';
 
 const roots: string[] = [];
@@ -156,25 +154,11 @@ describe('Git proxy request path', () => {
       const service = new SyncEngine({ useSystemGit: true });
       services.push(service);
       service.setRoot(root);
-      const proxy = new URL(proxyUrl);
-      service.setNetworkProxy(
-        deriveNetworkProxy(
-          {
-            ...defaultGlobalSettings().network,
-            mode: 'http',
-            host: proxy.hostname,
-            port: Number(proxy.port),
-            bypass: ['origin.test'],
-          },
-          null,
-        ),
-      );
+      service.setNetworkProxy(deriveGitProxyFromUrl(proxyUrl, ['origin.test']));
       await expect(service.addRemote('bypass', 'http://origin.test/repo.git')).rejects.toThrow();
       expect(requests).toEqual([]);
 
-      service.setNetworkProxy(
-        deriveNetworkProxy({ ...defaultGlobalSettings().network, applyToGit: false }, null),
-      );
+      service.setNetworkProxy(deriveGitProxyFromUrl(null));
       await expect(service.addRemote('origin', 'http://origin.test/repo.git')).rejects.toThrow();
       expect(requests).toEqual([]);
     },
@@ -209,13 +193,7 @@ describe('Git proxy request path', () => {
       const service = new SyncEngine({ useSystemGit: true, minCommitIntervalMs: 0 });
       services.push(service);
       service.setRoot(working);
-      service.setNetworkProxy(
-        deriveNetworkProxy(defaultGlobalSettings().network, {
-          http: proxyUrl,
-          https: proxyUrl,
-          socks: null,
-        }),
-      );
+      service.setNetworkProxy(deriveGitProxyFromUrl(proxyUrl));
       await service.addRemote('origin', remoteUrl);
       await service.pull();
 
@@ -256,7 +234,7 @@ describe('Git proxy request path', () => {
     },
   );
 
-  it('keeps the system proxy after TTL expiry and clears it after a fresh no-proxy probe', async () => {
+  it('resolves the Git proxy per remote call and switches between proxy and direct', async () => {
     vi.stubEnv('GIT_EDITOR', undefined);
     for (const key of [
       'HTTP_PROXY',
@@ -294,28 +272,22 @@ describe('Git proxy request path', () => {
       proxy.listen(0, '127.0.0.1', resolve);
     });
     const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
-    await detectSystemProxy(true, async () => ({
-      http: proxyUrl,
-      https: proxyUrl,
-      socks: null,
-    }));
     const service = new SyncEngine({ useSystemGit: true });
     services.push(service);
     service.setRoot(working);
-    const network = defaultGlobalSettings().network;
-    service.setNetworkProxy(deriveNetworkProxyFromCache(network));
-
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Date.now() + CACHE_TTL_MS + 1_000);
-    // Simulate an unrelated settings change after the snapshot TTL expired.
-    service.setNetworkProxy(deriveNetworkProxyFromCache(network));
+    const resolvedUrls: string[] = [];
+    let currentProxy: string | null = proxyUrl;
+    service.setNetworkProxyResolver(async (remoteUrl) => {
+      resolvedUrls.push(remoteUrl);
+      return deriveGitProxyFromUrl(currentProxy);
+    });
     await expect(service.pull()).rejects.toThrow();
     expect(requests.length).toBeGreaterThan(0);
 
-    await detectSystemProxy(true, async () => null);
-    service.setNetworkProxy(deriveNetworkProxyFromCache(network));
+    currentProxy = null;
     const proxied = requests.length;
     await expect(service.pull()).rejects.toThrow();
     expect(requests.length).toBe(proxied);
+    expect(resolvedUrls).toEqual(['http://127.0.0.1:9/repo.git', 'http://127.0.0.1:9/repo.git']);
   });
 });

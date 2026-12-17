@@ -280,6 +280,20 @@ export const SEARCH_ENTRIES: SettingSearchEntry[] = [
     scope: 'vault',
   },
   {
+    id: 'git.commitUserName',
+    sectionId: 'git',
+    titleKey: 'settings.search.git.commitUserName',
+    keywords: ['git', 'commit', 'identity', 'name', 'user', '提交身份', '用户名', '作者'],
+    scope: 'vault',
+  },
+  {
+    id: 'git.commitUserEmail',
+    sectionId: 'git',
+    titleKey: 'settings.search.git.commitUserEmail',
+    keywords: ['git', 'commit', 'identity', 'email', 'user', '提交身份', '用户名', '邮箱'],
+    scope: 'vault',
+  },
+  {
     id: 'git.defaultBranch',
     sectionId: 'git',
     titleKey: 'settings.search.git.defaultBranch',
@@ -343,10 +357,31 @@ export const SEARCH_ENTRIES: SettingSearchEntry[] = [
     scope: 'global',
   },
   {
+    id: 'network.applyToAi',
+    sectionId: 'network',
+    titleKey: 'settings.search.network.applyToAi',
+    keywords: ['network', 'ai', 'proxy'],
+    scope: 'global',
+  },
+  {
     id: 'network.applyToGit',
     sectionId: 'network',
     titleKey: 'settings.search.network.applyToGit',
     keywords: ['network', 'git', 'proxy', '代理'],
+    scope: 'global',
+  },
+  {
+    id: 'network.applyToUpdates',
+    sectionId: 'network',
+    titleKey: 'settings.search.network.applyToUpdates',
+    keywords: ['network', 'updates', 'proxy'],
+    scope: 'global',
+  },
+  {
+    id: 'network.applyToApp',
+    sectionId: 'network',
+    titleKey: 'settings.search.network.applyToApp',
+    keywords: ['network', 'app', 'session', 'proxy'],
     scope: 'global',
   },
   {
@@ -501,6 +536,12 @@ export function normalizeStoredGlobal(
       applyToGit: hasKey(network, 'applyToGit')
         ? network.applyToGit === true
         : base.network.applyToGit,
+      applyToUpdates: hasKey(network, 'applyToUpdates')
+        ? network.applyToUpdates === true
+        : base.network.applyToUpdates,
+      applyToApp: hasKey(network, 'applyToApp')
+        ? network.applyToApp === true
+        : base.network.applyToApp,
       aiProxy: normalizeStoredProxyConfig(network.aiProxy),
       gitProxy: normalizeStoredProxyConfig(network.gitProxy),
     },

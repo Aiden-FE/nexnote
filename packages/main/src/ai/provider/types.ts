@@ -106,5 +106,7 @@ export interface AdapterOptions {
   fetchImpl?: typeof fetch;
   /** DEV-072：自定义 HTTP(S)/SOCKS5 代理 URL；null 跟随系统/全局。 */
   proxyUrl?: string | null;
+  /** Resolve a proxy URL per request; preferred for system/PAC and scoped settings. */
+  proxyResolver?: (targetUrl: string) => Promise<string | null>;
   proxyBypass?: string[];
 }

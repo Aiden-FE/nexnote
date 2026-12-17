@@ -29,6 +29,8 @@ When sync stalls or a commit fails, click the status-bar badge to read the diagn
 | Authentication fails | Credentials expired | Update Git credentials |
 | Network timeout | Proxy or network unavailable | Check network / Git proxy settings |
 
+Per-surface network switches are off by default. If update checks or downloads fail, enable "Proxy app updates" and verify the proxy mode and bypass list. For PAC or auto-discovered system proxies, keep "Follow system" so Chromium resolves the active proxy.
+
 ## Binary editor problems
 
 If a spreadsheet or mindmap fails to open, make sure another program has not locked the file and that it is not read-only. On save failure, do not repeatedly force-save — read the error first and confirm which file the active tab points to.

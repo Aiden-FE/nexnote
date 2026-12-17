@@ -22,6 +22,7 @@ import * as path from 'node:path';
 import { tmpdir } from 'node:os';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { resolveInstalledGitRuntime, type GitRuntimeResolution } from './git-runtime';
+import type { NetworkProxyDerivation } from '../settings/network-proxy';
 import { isDocumentPath } from '../document/document-domain';
 import { safeVaultPath } from '../vault/vault-manager';
 import type {
@@ -46,6 +47,19 @@ export function normalizeDebounceMs(raw: unknown): number {
   const n = typeof raw === 'number' ? raw : Number(raw);
   if (!Number.isFinite(n)) return DEFAULT_DEBOUNCE_MS;
   return Math.min(DEBOUNCE_RANGE_MS.max, Math.max(DEBOUNCE_RANGE_MS.min, Math.round(n)));
+}
+
+export interface GitCommitIdentity {
+  name?: string | null;
+  email?: string | null;
+}
+
+function normalizeCommitIdentityValue(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return trimmed.includes('\u0000') || trimmed.includes('\n') || trimmed.includes('\r')
+    ? ''
+    : trimmed;
 }
 
 const OS_METADATA_FILES = ['.DS_Store', 'Thumbs.db', 'desktop.ini'] as const;
@@ -197,6 +211,10 @@ export class SyncEngine {
   /** DEV-072：本进程生命周期内的网络代理配置；从 SettingsService 注入。 */
   private networkProxyEnv: NodeJS.ProcessEnv | null = null;
   private networkCliConfig: string[] | null = null;
+  private networkProxyResolver: ((remoteUrl: string) => Promise<NetworkProxyDerivation>) | null =
+    null;
+  /** Optional Git identity for app-created commits; empty fields inherit Git config. */
+  private commitIdentity: { name: string; email: string } = { name: '', email: '' };
   readonly scheduler: AutoSyncScheduler;
   private strategy: 'merge' | 'rebase' = 'rebase';
 
@@ -409,10 +427,25 @@ export class SyncEngine {
     this.systemFallbackWarned = false;
   }
 
-  /** DEV-072：注入代理配置。applyToGit=false 或 mode=off 时传 null 清空。 */
+  /** Apply the vault's optional user.name/user.email override to Git subprocesses. */
+  setCommitIdentity(identity: GitCommitIdentity = {}): void {
+    this.commitIdentity = {
+      name: normalizeCommitIdentityValue(identity.name),
+      email: normalizeCommitIdentityValue(identity.email),
+    };
+  }
+
+  /** Legacy fixed derivation; production resolves proxy per remote URL below. */
   setNetworkProxy(input: { env: NodeJS.ProcessEnv | null; cliConfig: string[] | null }): void {
     this.networkProxyEnv = input.env;
     this.networkCliConfig = input.cliConfig;
+  }
+
+  /** Product-level resolver: select proxy per remote URL (including PAC/system exceptions). */
+  setNetworkProxyResolver(
+    resolver: ((remoteUrl: string) => Promise<NetworkProxyDerivation>) | null,
+  ): void {
+    this.networkProxyResolver = resolver;
   }
 
   /** DEV-073：注册同步进度事件监听。 */
@@ -1329,7 +1362,8 @@ export class SyncEngine {
       // Preflight against the URL before touching repository state: a failed
       // check must not leave a newly-added remote or an overwritten URL behind.
       try {
-        await git.raw(['ls-remote', '--heads', url]);
+        const networkGit = await this.gitForNetwork(root, url);
+        await networkGit.raw(['ls-remote', '--heads', url]);
       } catch (error) {
         await this.notifyCurrentStatus();
         throw new GitServiceError(
@@ -1598,7 +1632,7 @@ export class SyncEngine {
         state.transfer = { ...plan, owner: tx.ownerToken! };
       });
       const git = this.git(root);
-      const adapter = new GitAdapter(git, tx);
+      const adapter = new GitAdapter(git, tx, (url) => this.gitForNetwork(root, url));
       const explicit = plan.phase === 'merge' || plan.phase === 'rebase';
       if (explicit && (await this.hasPendingGitOperation(root))) {
         const ref = 'refs/nexnote/recovery/' + plan.operationId;
@@ -1719,7 +1753,7 @@ export class SyncEngine {
   ): Promise<SyncResult> {
     const { root } = tx;
     const git = this.git(root);
-    const adapter = new GitAdapter(git, tx);
+    const adapter = new GitAdapter(git, tx, (url) => this.gitForNetwork(root, url));
     const fetchChecked = async (target: Awaited<ReturnType<GitAdapter['bind']>>) => {
       tx.assertHeld();
       const prior = (await git.raw(['rev-parse', '--verify', target.tracking])).trim();
@@ -1951,7 +1985,8 @@ export class SyncEngine {
     }
     const safeParent = await safeVaultPath(parentDir);
     const safeTarget = await safeVaultPath(path.join(safeParent, name));
-    await this.git(safeParent).clone(url, safeTarget);
+    const git = await this.gitForNetwork(safeParent, url);
+    await git.clone(url, safeTarget);
 
     return this.notified({ message: tCurrent('git.service.cloneSuccess'), root: safeTarget });
   }
@@ -1964,7 +1999,8 @@ export class SyncEngine {
     // 使用 Node 的跨平台临时目录，避免 Windows 上不存在 `/tmp` 导致预检恒失败。
     const baseDir = tmpdir();
     mkdirSync(baseDir, { recursive: true });
-    await this.git(baseDir).raw(['ls-remote', '--heads', '--exit-code', url]);
+    const git = await this.gitForNetwork(baseDir, url);
+    await git.raw(['ls-remote', '--heads', '--exit-code', url]);
   }
 
   async previewRestore(file: string, commit: string): Promise<GitRestorePreview> {
@@ -2413,8 +2449,9 @@ export class SyncEngine {
       git.raw(['config', '--get', 'user.name']).catch(() => ''),
       git.raw(['config', '--get', 'user.email']).catch(() => ''),
     ]);
-    if (!name.trim()) await git.addConfig('user.name', 'NexNote');
-    if (!email.trim()) await git.addConfig('user.email', 'noreply@nexnote.local');
+    if (!name.trim() && !this.commitIdentity.name) await git.addConfig('user.name', 'NexNote');
+    if (!email.trim() && !this.commitIdentity.email)
+      await git.addConfig('user.email', 'noreply@nexnote.local');
   }
 
   /**
@@ -2750,7 +2787,7 @@ export class SyncEngine {
     runtime: GitRuntimeResolution = this.resolveRuntime(),
     extraEnv: NodeJS.ProcessEnv = {},
     /** DEV-090：仅 `rebase --continue` 需要；编辑器固定为 no-op，不接受用户输入。 */
-    options: { unsafeEditor?: boolean } = {},
+    options: { unsafeEditor?: boolean; networkProxy?: NetworkProxyDerivation } = {},
   ): SimpleGit {
     if (runtime.source === 'missing') {
       throw new GitServiceError(tCurrent('git.service.GIT_BINARY_MISSING'), 'GIT_BINARY_MISSING');
@@ -2766,7 +2803,11 @@ export class SyncEngine {
     // In that development fallback, preserve the user's normal Git environment.
     const binary = runtime.binary;
     const env = sanitizeGitProcessEnv(runtime.environment ?? process.env);
-    if (this.networkCliConfig !== null) {
+    const networkProxy = options.networkProxy ?? {
+      env: this.networkProxyEnv,
+      cliConfig: this.networkCliConfig,
+    };
+    if (networkProxy.cliConfig !== null) {
       for (const key of [
         'HTTP_PROXY',
         'HTTPS_PROXY',
@@ -2778,10 +2819,10 @@ export class SyncEngine {
         delete env[key];
       }
     }
-    Object.assign(env, this.networkProxyEnv ?? {}, extraEnv);
-    if (this.networkCliConfig !== null) {
-      env.GIT_CONFIG_COUNT = String(this.networkCliConfig.length);
-      this.networkCliConfig.forEach((entry, index) => {
+    Object.assign(env, networkProxy.env ?? {}, this.commitIdentityEnv(), extraEnv);
+    if (networkProxy.cliConfig !== null) {
+      env.GIT_CONFIG_COUNT = String(networkProxy.cliConfig.length);
+      networkProxy.cliConfig.forEach((entry, index) => {
         const separator = entry.indexOf('=');
         env[`GIT_CONFIG_KEY_${index}`] = entry.slice(0, separator);
         env[`GIT_CONFIG_VALUE_${index}`] = entry.slice(separator + 1);
@@ -2808,6 +2849,31 @@ export class SyncEngine {
       },
     }).env(env);
     return instance;
+  }
+
+  private commitIdentityEnv(): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {};
+    if (this.commitIdentity.name) {
+      env.GIT_AUTHOR_NAME = this.commitIdentity.name;
+      env.GIT_COMMITTER_NAME = this.commitIdentity.name;
+    }
+    if (this.commitIdentity.email) {
+      env.GIT_AUTHOR_EMAIL = this.commitIdentity.email;
+      env.GIT_COMMITTER_EMAIL = this.commitIdentity.email;
+    }
+    return env;
+  }
+
+  private async gitForNetwork(
+    baseDir: string,
+    remoteUrl: string,
+    runtime: GitRuntimeResolution = this.resolveRuntime(),
+    extraEnv: NodeJS.ProcessEnv = {},
+  ): Promise<SimpleGit> {
+    const networkProxy = this.networkProxyResolver
+      ? await this.networkProxyResolver(remoteUrl)
+      : { env: this.networkProxyEnv, cliConfig: this.networkCliConfig };
+    return this.git(baseDir, runtime, extraEnv, { networkProxy });
   }
 
   private resolveRuntime(): GitRuntimeResolution {

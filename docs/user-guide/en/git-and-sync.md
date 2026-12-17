@@ -18,6 +18,10 @@ Content is first **autosaved** to disk (1.5 seconds after you stop typing by def
 
 The two intervals live in different sections: the **autosave** interval is under **Settings → Editor**, and the **auto-commit** interval under **Settings → Git**.
 
+## Commit identity
+
+Configure a commit username and email under **Settings → Git → Current vault**. Commits created by NexNote use them as `user.name` and `user.email`, overriding repository or global Git configuration. NexNote injects these values only into the Git processes it starts and never edits the repository's `.git/config`. Leave either field blank to inherit Git configuration; when a value is still missing, NexNote falls back to `NexNote <noreply@nexnote.local>`. Changes affect future commits only and do not rewrite existing history.
+
 ## The version timeline
 
 Every page has a version timeline listing the commits that touched it. From there you can:

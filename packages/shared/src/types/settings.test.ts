@@ -25,3 +25,16 @@ describe('DEFAULT_SHORTCUTS 文档打印（codex/print-docs）', () => {
     expect(DEFAULT_SHORTCUTS.find((s) => s.commandId === 'document.print')?.key).toBe('Mod+P');
   });
 });
+
+describe('产品级网络配置默认值', () => {
+  it('所有分场景开关默认关闭，代理策略保留 system 作为显式启用的默认值', () => {
+    const network = defaultGlobalSettings().network;
+    expect(network.mode).toBe('system');
+    expect(network.applyToAi).toBe(false);
+    expect(network.applyToGit).toBe(false);
+    expect(network.applyToUpdates).toBe(false);
+    expect(network.applyToApp).toBe(false);
+    expect(network.aiProxy).toBeNull();
+    expect(network.gitProxy).toBeNull();
+  });
+});

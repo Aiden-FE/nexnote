@@ -1,4 +1,14 @@
-import { realpath, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  realpath,
+  mkdtemp,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -253,12 +263,20 @@ describe('vault 设置持久化（DEV-016）', () => {
     expect(saved.editor.autoSaveMs).toBe(10_000);
     // git interval 超上限 → clamp
     const saved2 = await saveVaultSettings(root, {
-      git: { autoCommitIntervalMs: 0 },
+      git: {
+        autoCommitIntervalMs: 0,
+        commitUserName: 'Vault Author',
+        commitUserEmail: 'author@example.com',
+      },
     });
     expect(saved2.git.autoCommitIntervalMs).toBe(2_000);
+    expect(saved2.git.commitUserName).toBe('Vault Author');
+    expect(saved2.git.commitUserEmail).toBe('author@example.com');
     // 重新读取持久化结果
     const reread = await readVaultConfig(root);
     expect(reread.settings.editor.autoSaveMs).toBe(10_000);
+    expect(reread.settings.git.commitUserName).toBe('Vault Author');
+    expect(reread.settings.git.commitUserEmail).toBe('author@example.com');
   });
 
   it('读取损坏的 vault 设置时回退默认', async () => {

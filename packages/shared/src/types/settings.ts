@@ -26,8 +26,11 @@ export interface NetworkProxyConfig {
 }
 
 export interface NetworkSettings extends NetworkProxyConfig {
+  /** Per-surface opt-in switches. Every scope is disabled by default. */
   applyToAi: boolean;
   applyToGit: boolean;
+  applyToUpdates: boolean;
+  applyToApp: boolean;
   /** DEV-072：为空时继承全局共享代理；覆盖后 AI 与 Git 可分别使用不同代理。 */
   aiProxy: NetworkProxyConfig | null;
   gitProxy: NetworkProxyConfig | null;
@@ -56,7 +59,7 @@ export interface GlobalSettings {
     /** The bundled Git remains the safe default. */
     useSystemGit: boolean;
   };
-  /** DEV-072：网络/代理设置。默认 mode=system，AI + Git 自动跟随系统代理。 */
+  /** 产品级网络配置：共享代理策略，各网络场景默认关闭接管。 */
   network: NetworkSettings;
   shortcuts: ShortcutOverride[];
 }
@@ -73,6 +76,10 @@ export interface VaultSettings {
   git: {
     autoCommit: boolean;
     autoCommitIntervalMs: number;
+    /** Optional Git user.name override for commits created by NexNote. Empty inherits Git config. */
+    commitUserName: string;
+    /** Optional Git user.email override for commits created by NexNote. Empty inherits Git config. */
+    commitUserEmail: string;
     commitMessageTemplate: string;
     defaultBranch: string;
     /** DEV-073：自动同步间隔（秒）。0 = 关闭。默认 5 分钟。 */
@@ -183,8 +190,10 @@ export function defaultGlobalSettings(language: UiLanguage = 'zh-CN'): GlobalSet
       username: null,
       password: null,
       bypass: [],
-      applyToAi: true,
-      applyToGit: true,
+      applyToAi: false,
+      applyToGit: false,
+      applyToUpdates: false,
+      applyToApp: false,
       aiProxy: null,
       gitProxy: null,
     },
@@ -204,6 +213,8 @@ export function defaultVaultSettings(): VaultSettings {
     git: {
       autoCommit: true,
       autoCommitIntervalMs: 30_000,
+      commitUserName: '',
+      commitUserEmail: '',
       commitMessageTemplate: '保存 {summary}',
       defaultBranch: 'main',
       autoSyncIntervalSec: 300,
