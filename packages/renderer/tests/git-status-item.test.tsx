@@ -41,6 +41,7 @@ function installBridge(options: {
   repairError?: { code: string; message: string };
   repairPrepareError?: { code: string; message: string };
   repairExecuteError?: { code: string; message: string };
+  gitTimeline?: unknown | ((payload?: unknown) => unknown);
   throwDiagnose?: boolean;
 }) {
   const calls: CallLog[] = [];
@@ -63,6 +64,13 @@ function installBridge(options: {
     if (channel === 'git:doctor:diagnostics') return { ok: true, data: options.diagnostics };
     if (channel === 'git:doctor:previewExplanation')
       return { ok: true, data: { ticket: 'ask', content: 'preview only' } };
+    if (channel === 'git:doctor:timeline') {
+      const timeline =
+        typeof options.gitTimeline === 'function'
+          ? (options.gitTimeline as (payload?: unknown) => unknown)(payload)
+          : options.gitTimeline;
+      return { ok: true, data: timeline ?? null };
+    }
     if (channel === 'git:getTimeline') return { ok: true, data: [] };
     if (channel === 'git:listRemotes') return { ok: true, data: [] };
     if (channel === 'git:doctor:repairPrepare') {
@@ -335,9 +343,9 @@ describe('DEV-076 GitStatusItem 真实组件行为', () => {
     }
     const dialog = document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]');
     expect(dialog).not.toBeNull();
-    // 找到「忽略」按钮并点击
+    // 找到「收起提示」按钮并点击
     const dismissBtn = [...dialog!.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('忽略'),
+      b.textContent?.includes('收起提示'),
     );
     expect(dismissBtn).toBeDefined();
     act(() => dismissBtn!.click());
@@ -584,6 +592,292 @@ describe('DEV-128 doctor commit flow and stale plan refresh', () => {
   });
 });
 
+describe('DEV-126 auto-sync status and doctor dialog polish', () => {
+  it('renders the healthy scheduled state as an icon-only button with accessible copy', async () => {
+    const bridge = installBridge({
+      gitStatus: {
+        ...baseStatus,
+        remote: 'origin',
+        runtime: { phase: 'scheduled', retries: 0, incidents: [] },
+      },
+      gitDiagnose: diagnosis,
+    });
+    renderGitStatusItem();
+    await flushAsync();
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!;
+    expect(button).not.toBeNull();
+    expect(button.textContent?.trim()).toBe('');
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(button.getAttribute('title')).toContain('自动同步已开启');
+    expect(button.getAttribute('aria-label')).toContain('自动同步已开启');
+    act(() => button.click());
+    await flushAsync();
+    expect(bridge.calls.filter((call) => call.channel === 'git:doctor:diagnose')).toHaveLength(1);
+  });
+
+  it.each([
+    ['blocked', '同步受阻'],
+    ['backoff', '等待重试'],
+    ['pending', '同步排队中'],
+    ['running', '正在同步'],
+    ['paused', '已暂停自动同步'],
+  ] as const)('keeps a visible health label for %s', async (phase, label) => {
+    installBridge({
+      gitStatus: {
+        ...baseStatus,
+        remote: 'origin',
+        runtime: { phase, retries: 0, incidents: [] },
+      },
+    });
+    renderGitStatusItem();
+    await flushAsync();
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!;
+    expect(button.textContent).toContain(label);
+  });
+
+  it('provides close icon and hide-reminder actions that only dismiss the dialog', async () => {
+    const bridge = installBridge({
+      gitStatus: {
+        ...baseStatus,
+        runtime: {
+          phase: 'blocked',
+          code: 'DIVERGED',
+          retries: 1,
+          incidents: [
+            {
+              kind: 'git-integration',
+              code: 'DIVERGED',
+              phase: 'blocked',
+              incidentId: 'incident-1',
+              dismissed: true,
+            },
+          ],
+        },
+      },
+      gitDiagnose: diagnosis,
+    });
+    renderGitStatusItem();
+    await flushAsync();
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!.click(),
+    );
+    await flushAsync();
+    await flushAsync();
+
+    const closeButton = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="关闭同步诊断"]',
+    );
+    expect(closeButton).not.toBeNull();
+    expect(closeButton!.querySelector('svg')).not.toBeNull();
+    expect(closeButton!.getAttribute('title')).toContain('只收起提醒');
+    act(() => closeButton!.click());
+    await flushAsync();
+    expect(document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]')).toBeNull();
+    let dismissCalls = bridge.calls.filter((call) => call.channel === 'git:doctor:dismiss');
+    expect(dismissCalls).toHaveLength(1);
+    expect(dismissCalls[0]!.payload).toEqual({ ids: ['incident-1'] });
+    expect(document.querySelector('[data-testid="status-git-health"]')?.textContent).toContain(
+      '同步受阻',
+    );
+
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!.click(),
+    );
+    await flushAsync();
+    await flushAsync();
+    const hideButton = buttonByText('收起提示');
+    expect(hideButton).toBeDefined();
+    expect(hideButton!.getAttribute('title')).toContain('只收起提醒');
+    act(() => hideButton!.click());
+    await flushAsync();
+    expect(document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]')).toBeNull();
+    dismissCalls = bridge.calls.filter((call) => call.channel === 'git:doctor:dismiss');
+    expect(dismissCalls).toHaveLength(2);
+  });
+
+  it.each([
+    {
+      code: 'WORKTREE_DIRTY',
+      category: 'dirty',
+      counts: { changed: 1, ahead: 0, behind: 0 },
+      zh: '工作区有 1 个未提交变更',
+      en: 'The worktree has 1 uncommitted changes',
+    },
+    {
+      code: 'WORKTREE_DIRTY',
+      category: 'dirty',
+      counts: { changed: 4, ahead: 0, behind: 0 },
+      zh: '工作区有 4 个未提交变更',
+      en: 'The worktree has 4 uncommitted changes',
+    },
+    {
+      code: 'AHEAD_REMOTE',
+      category: 'non-fast-forward',
+      counts: { changed: 0, ahead: 2, behind: 0 },
+      zh: '本地有 2 个提交待推送',
+      en: '2 local commits are waiting to push',
+    },
+    {
+      code: 'BEHIND_REMOTE',
+      category: 'non-fast-forward',
+      counts: { changed: 0, ahead: 0, behind: 3 },
+      zh: '远程有 3 个提交待拉取',
+      en: '3 remote commits are waiting to pull',
+    },
+  ])(
+    'interpolates $code counts in both languages without repeating the issue text',
+    async ({ code, category, counts, zh, en }) => {
+      const parameterized = {
+        issue: { category, code, message: zh },
+        plan: {
+          action: null,
+          commandPreview: null,
+          requiresConfirmation: false,
+          safe: false,
+          manualGuidance: 'Context guidance',
+        },
+        conflictFiles: [],
+        explanation: 'Context',
+        explanationSource: 'rules',
+        status: {
+          branch: 'main',
+          remote: 'origin',
+          conflict: false,
+          rebaseInProgress: false,
+          ...counts,
+        },
+      };
+      installBridge({
+        gitStatus: {
+          ...baseStatus,
+          remote: 'origin',
+          ...counts,
+          runtime: { phase: 'blocked', retries: 0, incidents: [] },
+        },
+        gitDiagnose: parameterized,
+      });
+      renderGitStatusItem();
+      await flushAsync();
+      act(() =>
+        document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!.click(),
+      );
+      await flushAsync();
+      await flushAsync();
+
+      let dialog = document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]');
+      expect(dialog?.textContent).toContain(zh);
+      expect(dialog?.textContent).not.toContain('{count}');
+      expect((dialog?.textContent ?? '').split(zh)).toHaveLength(2);
+
+      act(() => setLanguage('en-US'));
+      await flushAsync();
+      dialog = document.querySelector('[role="dialog"][aria-label="Git sync diagnosis"]');
+      expect(dialog?.textContent).toContain(en);
+      expect(dialog?.textContent).not.toContain('{count}');
+      expect((dialog?.textContent ?? '').split(en)).toHaveLength(2);
+    },
+  );
+
+  it('toggles the event timeline, preserves pages, and resets on dismiss or re-diagnosis', async () => {
+    const timelineMock = vi.fn((payload?: unknown) => {
+      const before = (payload as { before?: number } | undefined)?.before;
+      if (before === 42)
+        return {
+          events: [{ at: 1_699_999_999_000, stage: 'older', operationId: 'evt-2' }],
+        };
+      return {
+        events: [{ at: 1_700_000_000_000, stage: 'fetched', operationId: 'evt-1' }],
+        before: 42,
+      };
+    });
+    const bridge = installBridge({
+      gitStatus: {
+        ...baseStatus,
+        runtime: { phase: 'blocked', retries: 1, incidents: [] },
+      },
+      gitDiagnose: () => ({ ...diagnosis }),
+      gitTimeline: timelineMock,
+    });
+    renderGitStatusItem();
+    await flushAsync();
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!.click(),
+    );
+    await flushAsync();
+    await flushAsync();
+
+    const timelineButton = () =>
+      document.querySelector<HTMLButtonElement>('[data-testid="timeline-toggle"]')!;
+    expect(timelineButton().getAttribute('aria-expanded')).toBe('false');
+    expect(timelineButton().querySelector('svg')?.classList.contains('lucide-chevron-down')).toBe(
+      true,
+    );
+
+    act(() => timelineButton().click());
+    await flushAsync();
+    await flushAsync();
+    expect(timelineButton().getAttribute('aria-expanded')).toBe('true');
+    expect(timelineButton().querySelector('svg')?.classList.contains('lucide-chevron-up')).toBe(
+      true,
+    );
+    expect(timelineMock).toHaveBeenCalledTimes(1);
+    expect(timelineMock.mock.calls[0]![0]).toEqual({ before: undefined });
+    expect(document.body.textContent).toContain('evt-1');
+
+    act(() => buttonByText('更早的事件')!.click());
+    await flushAsync();
+    await flushAsync();
+    expect(timelineMock).toHaveBeenCalledTimes(2);
+    expect(timelineMock.mock.calls[1]![0]).toEqual({ before: 42 });
+    expect(document.body.textContent).toContain('evt-1');
+    expect(document.body.textContent).toContain('evt-2');
+    expect(buttonByText('更早的事件')).toBeUndefined();
+
+    act(() => timelineButton().click());
+    await flushAsync();
+    expect(timelineButton().getAttribute('aria-expanded')).toBe('false');
+    expect(timelineButton().querySelector('svg')?.classList.contains('lucide-chevron-down')).toBe(
+      true,
+    );
+    expect(document.body.textContent).not.toContain('evt-1');
+    expect(timelineMock).toHaveBeenCalledTimes(2);
+
+    act(() => timelineButton().click());
+    await flushAsync();
+    expect(timelineButton().getAttribute('aria-expanded')).toBe('true');
+    expect(timelineMock).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain('evt-1');
+    expect(document.body.textContent).toContain('evt-2');
+
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!.click(),
+    );
+    await flushAsync();
+    await flushAsync();
+    expect(document.querySelectorAll('[data-testid="timeline-toggle"]')).toHaveLength(1);
+    expect(timelineButton().getAttribute('aria-expanded')).toBe('false');
+    expect(document.body.textContent).not.toContain('evt-1');
+
+    act(() => timelineButton().click());
+    await flushAsync();
+    await flushAsync();
+    expect(timelineMock).toHaveBeenCalledTimes(3);
+    expect(timelineButton().getAttribute('aria-expanded')).toBe('true');
+    act(() => buttonByText('收起提示')!.click());
+    await flushAsync();
+    expect(document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]')).toBeNull();
+
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!.click(),
+    );
+    await flushAsync();
+    await flushAsync();
+    expect(timelineButton().getAttribute('aria-expanded')).toBe('false');
+    expect(document.body.textContent).not.toContain('evt-1');
+    expect(bridge.calls.filter((call) => call.channel === 'git:doctor:timeline')).toHaveLength(3);
+  });
+});
+
 describe('ADR-0023 Git 面板 en-US 残留检查', () => {
   it('状态栏与时间线本应用 UI 无中文残留', async () => {
     setLanguage('en-US');
@@ -711,6 +1005,8 @@ it('中止后展示备份目录并提醒核对冲突期间编辑', async () => {
   await flushAsync();
   expect(document.body.textContent).toContain('.nexnote/sync-runtime/recovery/case-1');
   expect(document.body.textContent).toContain('冲突期间');
+  expect(buttonByText('关闭')).toBeDefined();
+  expect(buttonByText('忽略')).toBeUndefined();
 });
 
 it('导出字节与预览一致，预览 AI 后取消不调用模型', async () => {

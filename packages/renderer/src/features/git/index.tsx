@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownUp,
+  ChevronDown,
+  ChevronUp,
+  CloudCheck,
   GitBranch,
   GitCommit,
   History,
@@ -8,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings2,
+  X,
 } from 'lucide-react';
 import type {
   GitCommit as TimelineCommit,
@@ -56,10 +60,21 @@ function doctorErrorText(error: unknown): string {
   return !raw || raw === code ? text : raw;
 }
 
-/** 已知 issue code 直接成文；服务端新 code / 测试注入 message 保留原文边界。 */
-function doctorIssueText(issue: { code: string; message: string }): string {
+/** 已知 issue code 直接成文；参数化 code 从诊断快照取计数，未知 code 保留原文边界。 */
+function doctorIssueText(
+  issue: { code: string; message: string },
+  status?: { changed: number; ahead: number; behind: number },
+): string {
   const key = `git.doctor.issue.${issue.code}`;
-  const text = t(key);
+  const params =
+    issue.code === 'WORKTREE_DIRTY'
+      ? { count: status?.changed ?? 0 }
+      : issue.code === 'AHEAD_REMOTE'
+        ? { count: status?.ahead ?? 0 }
+        : issue.code === 'BEHIND_REMOTE'
+          ? { count: status?.behind ?? 0 }
+          : undefined;
+  const text = t(key, params);
   return text === key ? issue.message : text;
 }
 
@@ -292,11 +307,21 @@ function GitStatusItem() {
       {status.runtime && (
         <button
           type="button"
-          className="hover:underline"
+          className={
+            status.runtime.phase === 'scheduled'
+              ? 'rounded p-0.5 hover:bg-accent'
+              : 'hover:underline'
+          }
           data-testid="status-git-health"
+          title={status.runtime.phase === 'scheduled' ? tr('git.health.scheduled') : undefined}
+          aria-label={status.runtime.phase === 'scheduled' ? tr('git.health.scheduled') : undefined}
           onClick={() => void diagnose()}
         >
-          {tr(`git.health.${status.runtime.phase}`)}
+          {status.runtime.phase === 'scheduled' ? (
+            <CloudCheck className="size-3.5" aria-hidden="true" />
+          ) : (
+            tr(`git.health.${status.runtime.phase}`)
+          )}
         </button>
       )}
       {status.conflict && (
@@ -349,7 +374,7 @@ function GitStatusItem() {
         >
           {tr('git.doctor.recoveryNotice', { dir: recovery.dir })}
           <button type="button" className="ml-2 underline" onClick={() => setRecovery(null)}>
-            {tr('git.doctor.dismiss')}
+            {tr('git.doctor.closeNotice')}
           </button>
         </section>
       )}
@@ -695,10 +720,14 @@ function DoctorDialog({
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const [timeline, setTimeline] = useState<{
+  const [timelineState, setTimelineState] = useState<{
+    diagnosis: GitDoctorDiagnosis;
     events: Record<string, unknown>[];
     before?: number;
+    open: boolean;
   } | null>(null);
+  const timeline = timelineState?.diagnosis === diagnosis ? timelineState : null;
+  const timelineOpen = timeline?.open ?? false;
   const [changesView, setChangesView] = useState<{
     diagnosis: GitDoctorDiagnosis;
     open: boolean;
@@ -707,7 +736,34 @@ function DoctorDialog({
   const porcelain = diagnosis.status.porcelain?.split('\0').filter(Boolean) ?? [];
   const canShowChanges = diagnosis.plan.action === 'commit' || porcelain.length > 0;
   const getEvents = (before?: number) =>
-    void invoke('git:doctor:timeline', { before }).then(setTimeline).catch(failed);
+    void invoke('git:doctor:timeline', { before })
+      .then((page) => {
+        setTimelineState((current) => {
+          if (current && current.diagnosis !== diagnosis) return current;
+          const base = current ?? { diagnosis, events: [], open: true };
+          return {
+            diagnosis,
+            events: [...(before !== undefined ? base.events : []), ...page.events],
+            before: page.before,
+            open: base.open,
+          };
+        });
+      })
+      .catch(failed);
+  const toggleTimeline = () => {
+    if (timelineOpen) {
+      setTimelineState((current) =>
+        current?.diagnosis === diagnosis ? { ...current, open: false } : current,
+      );
+      return;
+    }
+    if (timeline) {
+      setTimelineState({ ...timeline, open: true });
+      return;
+    }
+    setTimelineState({ diagnosis, events: [], open: true });
+    getEvents();
+  };
   const health = status.runtime;
   const editorBlocked = health?.incidents.some((i) => i.kind !== 'git-integration');
   const canRepair =
@@ -716,14 +772,25 @@ function DoctorDialog({
   // DEV-090：应用自有文件冲突可自动收敛并继续同步——这是「真正解决」，作为首选。
   const isContinueRepair = diagnosis.plan.action === 'resolve-conflict-and-continue';
   const isCommitRepair = diagnosis.plan.action === 'commit';
-  const issueText = doctorIssueText(diagnosis.issue);
+  const issueText = doctorIssueText(diagnosis.issue, diagnosis.status);
   return (
     <div
       role="dialog"
       aria-label={tr('git.doctor.title')}
       className="fixed bottom-10 left-4 z-20 max-h-[80vh] w-80 overflow-auto rounded border bg-card p-3 shadow"
     >
-      <p className="font-medium">{tr('git.doctor.heading', { message: issueText })}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="font-medium">{tr('git.doctor.heading', { message: issueText })}</p>
+        <button
+          type="button"
+          aria-label={tr('git.doctor.close')}
+          title={tr('git.doctor.dismissHint')}
+          onClick={onDismiss}
+          className="-mr-1 -mt-1 shrink-0 rounded p-1 hover:bg-accent"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
       <p className="mt-1 text-xs">{diagnosis.explanation}</p>
       {health && (
         <section data-testid="sync-health" className="my-2 grid gap-1 border-y py-2 text-xs">
@@ -750,12 +817,19 @@ function DoctorDialog({
           {editorBlocked && <p>{tr('git.health.resolveEditor')}</p>}
           <button
             type="button"
-            className="justify-self-start underline"
-            onClick={() => getEvents()}
+            data-testid="timeline-toggle"
+            aria-expanded={timelineOpen}
+            className="flex items-center gap-1 justify-self-start underline"
+            onClick={toggleTimeline}
           >
             {tr('git.health.history')}
+            {timelineOpen ? (
+              <ChevronUp className="size-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="size-3.5" aria-hidden="true" />
+            )}
           </button>
-          {timeline && (
+          {timelineOpen && timeline && (
             <div className="max-h-44 overflow-auto break-words">
               {timeline.events.map((e, n) => (
                 <p className="mb-1 text-[11px]" key={n}>
@@ -932,7 +1006,12 @@ function DoctorDialog({
                 : tr('git.doctor.repair')}
           </button>
         ) : null}
-        <button type="button" onClick={onDismiss} className="rounded border px-2 py-1 text-xs">
+        <button
+          type="button"
+          title={tr('git.doctor.dismissHint')}
+          onClick={onDismiss}
+          className="rounded border px-2 py-1 text-xs"
+        >
           {tr('git.doctor.dismiss')}
         </button>
       </div>
