@@ -202,6 +202,32 @@ describe('classifySyncError（异常分类兜底）', () => {
   });
 });
 
+describe('DEV-128 actionable error copy', () => {
+  afterEach(() => setCurrentLanguage('zh-CN'));
+
+  it.each([
+    ['zh-CN', '当前同步状态已变化', '本地与远端历史已分叉'],
+    ['en-US', 'The sync state changed', 'Local and remote histories have diverged'],
+  ] as const)(
+    'ACTION_NOT_ALLOWED uses localized issue prose without raw Git tokens (%s)',
+    async (language, prefix, guidance) => {
+      setCurrentLanguage(language);
+      const git = fakeGit({ ahead: 2 });
+      const { doctor } = doctorWith(git);
+      const error = (await doctor.prepare('commit').catch((caught) => caught)) as Error & {
+        code?: string;
+      };
+      expect(error.code).toBe('ACTION_NOT_ALLOWED');
+      expect(error.message).toContain(prefix);
+      expect(error.message).toContain(guidance);
+      expect(error.message).not.toContain('non-fast-forward');
+      expect(error.message).not.toContain('commit');
+      expect(error.message).not.toContain('{category}');
+      expect(error.message).not.toContain('{action}');
+    },
+  );
+});
+
 describe('runtime-aware diagnose（DEV-127）', () => {
   it.each([
     ['REMOTE_OPERATION_FAILED', 'network', 'NETWORK_ERROR'],

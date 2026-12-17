@@ -35,14 +35,20 @@ interface CallLog {
 /** 安装 mock bridge：invoke 按通道返回模拟响应；on 返回事件触发器集合，测试可主动派发。 */
 function installBridge(options: {
   gitStatus?: GitStatus;
-  gitDiagnose?: unknown; // 返回 GitDoctorDiagnosis | null | throw
+  gitDiagnose?: unknown | (() => unknown); // 返回 GitDoctorDiagnosis | null | throw
   diagnostics?: string;
   recoveryDir?: string;
   repairError?: { code: string; message: string };
+  repairPrepareError?: { code: string; message: string };
+  repairExecuteError?: { code: string; message: string };
   throwDiagnose?: boolean;
 }) {
   const calls: CallLog[] = [];
   const eventCallbacks = new Map<string, Array<(payload: unknown) => void>>();
+  const currentDiagnose = () =>
+    typeof options.gitDiagnose === 'function'
+      ? (options.gitDiagnose as () => unknown)()
+      : options.gitDiagnose;
   const invokeFn = vi.fn(async (channel: string, payload?: unknown) => {
     calls.push({ channel, payload });
     if (channel === 'git:getStatus') {
@@ -52,7 +58,7 @@ function installBridge(options: {
       if (options.throwDiagnose) {
         return { ok: false, error: { code: 'NO_DOCTOR', message: 'doctor 不可用' } };
       }
-      return { ok: true, data: options.gitDiagnose ?? null };
+      return { ok: true, data: currentDiagnose() ?? null };
     }
     if (channel === 'git:doctor:diagnostics') return { ok: true, data: options.diagnostics };
     if (channel === 'git:doctor:previewExplanation')
@@ -60,14 +66,22 @@ function installBridge(options: {
     if (channel === 'git:getTimeline') return { ok: true, data: [] };
     if (channel === 'git:listRemotes') return { ok: true, data: [] };
     if (channel === 'git:doctor:repairPrepare') {
-      return { ok: true, data: { ticket: 'doctor-ticket', diagnosis: options.gitDiagnose } };
-    }
-    if (channel === 'git:doctor:repairExecute') {
-      if (options.repairError) {
+      if (options.repairPrepareError) {
         return {
           ok: false,
-          error: options.repairError.message,
-          code: options.repairError.code,
+          error: options.repairPrepareError.message,
+          code: options.repairPrepareError.code,
+        };
+      }
+      return { ok: true, data: { ticket: 'doctor-ticket', diagnosis: currentDiagnose() } };
+    }
+    if (channel === 'git:doctor:repairExecute') {
+      const error = options.repairExecuteError ?? options.repairError;
+      if (error) {
+        return {
+          ok: false,
+          error: error.message,
+          code: error.code,
         };
       }
       return {
@@ -132,6 +146,12 @@ const flushAsync = () =>
   act(async () => {
     await new Promise((r) => setTimeout(r, 0));
   });
+
+function buttonByText(label: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes(label),
+  );
+}
 
 beforeEach(() => {
   document.body.innerHTML = '';
@@ -380,6 +400,187 @@ describe('DEV-076 GitStatusItem 真实组件行为', () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(bridge.calls.some((c) => c.channel === 'git:doctor:diagnose')).toBe(false);
+  });
+});
+
+describe('DEV-128 doctor commit flow and stale plan refresh', () => {
+  const blockedStatus: GitStatus = {
+    ...baseStatus,
+    changed: 1,
+    remote: 'origin',
+    runtime: { phase: 'blocked', code: 'WORKTREE_DIRTY', retries: 0, incidents: [] },
+  };
+  const commitDiagnosis = {
+    issue: {
+      category: 'dirty',
+      code: 'WORKTREE_DIRTY',
+      message: '工作区有 1 个未提交变更',
+    },
+    plan: {
+      action: 'commit',
+      commandPreview: '提交本地变更',
+      requiresConfirmation: true,
+      safe: true,
+      manualGuidance: '工作区有未提交变更，请核对并保存后再同步。',
+    },
+    conflictFiles: [],
+    explanation: '当前分支 main；1 个未提交文件。',
+    explanationSource: 'rules',
+    status: {
+      branch: 'main',
+      changed: 1,
+      ahead: 0,
+      behind: 0,
+      remote: 'origin',
+      conflict: false,
+      rebaseInProgress: false,
+      porcelain: ' M note.md\0',
+      headOid: 'head-1',
+      remoteOid: 'remote-1',
+      files: [{ path: 'note.md', sha256: 'hash-1' }],
+    },
+  };
+  const divergedDiagnosis = {
+    ...commitDiagnosis,
+    issue: {
+      category: 'non-fast-forward',
+      code: 'DIVERGED',
+      message: '本地与远程分支已分叉',
+    },
+    plan: {
+      action: null,
+      commandPreview: null,
+      requiresConfirmation: false,
+      safe: false,
+      manualGuidance: '本地与远端历史已分叉，请核对双方提交后选择整合方式。',
+    },
+    explanation: '当前分支 main；领先远程 1 个提交；落后远程 1 个提交。',
+    status: {
+      ...commitDiagnosis.status,
+      changed: 0,
+      ahead: 1,
+      behind: 1,
+      porcelain: '',
+      files: [],
+    },
+  };
+
+  async function openDoctor() {
+    renderGitStatusItem();
+    await flushAsync();
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-testid="status-git-health"]')!.click(),
+    );
+    await flushAsync();
+    await flushAsync();
+  }
+
+  it('keeps review read-only and uses a concise two-step local commit action', async () => {
+    const bridge = installBridge({ gitStatus: blockedStatus, gitDiagnose: commitDiagnosis });
+    await openDoctor();
+
+    let reviewButton = buttonByText('查看待提交变更');
+    expect(reviewButton).toBeDefined();
+    expect(reviewButton!.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[data-testid="pending-changes"]')).toBeNull();
+
+    act(() => reviewButton!.click());
+    await flushAsync();
+    expect(document.querySelector('[data-testid="pending-changes"]')?.textContent).toContain(
+      'M note.md',
+    );
+    reviewButton = buttonByText('收起待提交变更');
+    expect(reviewButton!.getAttribute('aria-expanded')).toBe('true');
+    expect(bridge.calls.some((call) => call.channel === 'git:doctor:repairPrepare')).toBe(false);
+    expect(bridge.calls.some((call) => call.channel === 'git:doctor:repairExecute')).toBe(false);
+
+    act(() => reviewButton!.click());
+    await flushAsync();
+    expect(document.querySelector('[data-testid="pending-changes"]')).toBeNull();
+    expect(bridge.calls.some((call) => call.channel === 'git:doctor:repairPrepare')).toBe(false);
+
+    const commitButton = buttonByText('提交本地变更');
+    expect(commitButton).toBeDefined();
+    expect(commitButton!.getAttribute('title')).toContain('不会推送');
+    act(() => commitButton!.click());
+    await flushAsync();
+    await flushAsync();
+
+    expect(bridge.calls.filter((call) => call.channel === 'git:doctor:repairPrepare')).toHaveLength(
+      1,
+    );
+    expect(bridge.calls.filter((call) => call.channel === 'git:doctor:repairExecute')).toHaveLength(
+      0,
+    );
+    expect(document.body.textContent).toContain('只创建本地提交，不会推送');
+    const confirmButton = buttonByText('确认提交本地变更');
+    expect(confirmButton).toBeDefined();
+    expect(confirmButton!.getAttribute('title')).toContain('不会推送');
+    act(() => confirmButton!.click());
+    await flushAsync();
+    await flushAsync();
+
+    const executeCalls = bridge.calls.filter((call) => call.channel === 'git:doctor:repairExecute');
+    expect(executeCalls).toHaveLength(1);
+    expect(executeCalls[0]!.payload).toEqual({ ticket: 'doctor-ticket' });
+    expect(document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]')).toBeNull();
+  });
+
+  it('refreshes the diagnosis after ACTION_NOT_ALLOWED and removes the stale commit CTA', async () => {
+    let diagnosisIndex = 0;
+    const bridge = installBridge({
+      gitStatus: blockedStatus,
+      gitDiagnose: () =>
+        [commitDiagnosis, divergedDiagnosis][diagnosisIndex++] ?? divergedDiagnosis,
+      repairPrepareError: {
+        code: 'ACTION_NOT_ALLOWED',
+        message:
+          '当前同步状态已变化，不能执行该修复操作；本地与远端历史已分叉，请核对双方提交后选择整合方式。',
+      },
+    });
+    await openDoctor();
+    act(() => buttonByText('提交本地变更')!.click());
+    await flushAsync();
+    await flushAsync();
+    await flushAsync();
+
+    expect(bridge.calls.filter((call) => call.channel === 'git:doctor:repairPrepare')).toHaveLength(
+      1,
+    );
+    expect(bridge.calls.filter((call) => call.channel === 'git:doctor:diagnose')).toHaveLength(2);
+    const dialog = document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]');
+    expect(dialog?.textContent).toContain('本地与远程分支已分叉');
+    expect(buttonByText('合并双方提交（merge）')).toBeDefined();
+    expect(buttonByText('在远端版本上重放本地提交（rebase）')).toBeDefined();
+    expect(buttonByText('提交本地变更')).toBeUndefined();
+    expect(buttonByText('查看待提交变更')).toBeUndefined();
+    expect(dialog?.textContent).not.toContain('ACTION_NOT_ALLOWED');
+    expect(dialog?.textContent).not.toContain('non-fast-forward');
+    expect(dialog?.textContent).not.toContain('当前同步状态已变化');
+  });
+
+  it('localizes REPAIR_ALREADY_FAILED and refreshes the diagnosis', async () => {
+    const bridge = installBridge({
+      gitStatus: blockedStatus,
+      gitDiagnose: divergedDiagnosis,
+      repairExecuteError: {
+        code: 'REPAIR_ALREADY_FAILED',
+        message: 'REPAIR_ALREADY_FAILED',
+      },
+    });
+    await openDoctor();
+    act(() => buttonByText('合并双方提交（merge）')!.click());
+    await flushAsync();
+    await flushAsync();
+    await flushAsync();
+
+    expect(bridge.calls.filter((call) => call.channel === 'git:doctor:repairExecute')).toHaveLength(
+      1,
+    );
+    expect(bridge.calls.filter((call) => call.channel === 'git:doctor:diagnose')).toHaveLength(2);
+    const dialog = document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]');
+    expect(dialog?.textContent).toContain('同一状态的修复刚刚失败');
+    expect(dialog?.textContent).not.toContain('REPAIR_ALREADY_FAILED');
   });
 });
 

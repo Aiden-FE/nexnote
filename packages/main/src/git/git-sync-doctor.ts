@@ -540,8 +540,6 @@ export class GitSyncDoctor {
     if (!actionAllowed)
       throw new GitSyncDoctorError(
         tCurrent('git.doctor.error.ACTION_NOT_ALLOWED', {
-          category,
-          action,
           guidance: diagnosis.plan.manualGuidance,
         }),
         'ACTION_NOT_ALLOWED',

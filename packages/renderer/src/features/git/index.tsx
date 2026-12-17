@@ -51,7 +51,9 @@ function doctorErrorText(error: unknown): string {
   const code = (error as { code?: string } | null)?.code;
   const key = code ? `git.doctor.error.${code}` : null;
   const text = key ? t(key) : '';
-  return text === key ? (error instanceof Error ? error.message : String(error)) : text;
+  const raw = error instanceof Error ? error.message : String(error);
+  if (text === key) return raw;
+  return !raw || raw === code ? text : raw;
 }
 
 /** 已知 issue code 直接成文；服务端新 code / 测试注入 message 保留原文边界。 */
@@ -133,11 +135,18 @@ function GitStatusItem() {
   const shownIds = useRef<string[]>([]);
   const diagnose = async (failureMessage?: string) => {
     if (failureMessage) setError(failureMessage);
+    else setError(null);
     try {
       shownIds.current = (status?.runtime?.incidents ?? []).flatMap((i) =>
         i.incidentId ? [i.incidentId] : [],
       );
       const diagnosis = await invoke('git:doctor:diagnose');
+      setReview(null);
+      if (diagnosis?.issue.code === 'SYNC_OK') {
+        setDoctor(null);
+        setError(null);
+        return diagnosis;
+      }
       setDoctor(diagnosis);
       return diagnosis;
     } catch (caught) {
@@ -221,17 +230,27 @@ function GitStatusItem() {
         setRecovery({ root: vault.root, dir: result.preserve.recoveryDir });
       setDoctor(null);
     } catch (e) {
-      const text = e instanceof Error ? e.message : String(e);
+      const text = doctorErrorText(e);
+      const code = (e as { code?: string }).code ?? '';
       setError(text);
+      setReview(null);
       // NO_OPERATION 表示计划依据的状态已经消失（例如用户在终端里中止了
       // rebase）。此时继续展示旧诊断只会让用户反复点击一个永远失败的按钮；
       // 重新诊断让弹窗回到当前真实状态。
       if (
-        ['NO_OPERATION', 'REMOTE_MERGE_CONFLICT', 'STATE_DRIFT', 'TARGET_DRIFT'].includes(
-          (e as { code?: string }).code ?? '',
-        )
+        [
+          'NO_OPERATION',
+          'REMOTE_MERGE_CONFLICT',
+          'STATE_DRIFT',
+          'TARGET_DRIFT',
+          'ACTION_NOT_ALLOWED',
+          'REPAIR_ALREADY_FAILED',
+        ].includes(code)
       ) {
-        await diagnose(text);
+        const previousCode = doctor?.issue.code;
+        const next = await diagnose(text);
+        if (next && next.issue.code !== 'SYNC_OK' && next.issue.code !== previousCode)
+          setError(null);
       }
     } finally {
       setDoctorBusy(false);
@@ -340,7 +359,7 @@ function GitStatusItem() {
           diagnosis={doctor}
           busy={doctorBusy}
           error={error}
-          reviewing={review?.diagnosis === doctor}
+          commitPrepared={review?.diagnosis === doctor}
           onOneClickRepair={() =>
             review?.diagnosis === doctor
               ? void runRepair('commit', review.ticket)
@@ -647,7 +666,7 @@ function CommitRow({
 }
 function DoctorDialog({
   status,
-  reviewing,
+  commitPrepared,
   diagnosis,
   busy,
   error,
@@ -659,7 +678,7 @@ function DoctorDialog({
   busy: boolean;
   error: string | null;
   status: GitStatus;
-  reviewing: boolean;
+  commitPrepared: boolean;
   onOneClickRepair(): void;
   onRepairAction(action: GitRepairAction): void;
   onDismiss(): void;
@@ -680,6 +699,13 @@ function DoctorDialog({
     events: Record<string, unknown>[];
     before?: number;
   } | null>(null);
+  const [changesView, setChangesView] = useState<{
+    diagnosis: GitDoctorDiagnosis;
+    open: boolean;
+  } | null>(null);
+  const showChanges = changesView?.diagnosis === diagnosis && changesView.open;
+  const porcelain = diagnosis.status.porcelain?.split('\0').filter(Boolean) ?? [];
+  const canShowChanges = diagnosis.plan.action === 'commit' || porcelain.length > 0;
   const getEvents = (before?: number) =>
     void invoke('git:doctor:timeline', { before }).then(setTimeline).catch(failed);
   const health = status.runtime;
@@ -689,6 +715,7 @@ function DoctorDialog({
   const isRebaseRepair = diagnosis.plan.action === 'preserve-local-and-abort';
   // DEV-090：应用自有文件冲突可自动收敛并继续同步——这是「真正解决」，作为首选。
   const isContinueRepair = diagnosis.plan.action === 'resolve-conflict-and-continue';
+  const isCommitRepair = diagnosis.plan.action === 'commit';
   const issueText = doctorIssueText(diagnosis.issue);
   return (
     <div
@@ -805,10 +832,25 @@ function DoctorDialog({
         )}
         {response && <p role="status">{response}</p>}
       </div>
-      {reviewing && (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">
-          {diagnosis.status.porcelain?.split('\0').filter(Boolean).join('\n')}
-        </pre>
+      {canShowChanges && (
+        <div className="mt-2">
+          <button
+            type="button"
+            className="text-xs underline"
+            aria-expanded={showChanges}
+            onClick={() => setChangesView({ diagnosis, open: !showChanges })}
+          >
+            {tr(showChanges ? 'git.doctor.hideReview' : 'git.doctor.review')}
+          </button>
+          {showChanges && (
+            <pre
+              data-testid="pending-changes"
+              className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs"
+            >
+              {porcelain.join('\n')}
+            </pre>
+          )}
+        </div>
       )}
       {!editorBlocked && diagnosis.issue.code === 'DIVERGED' && (
         <div className="my-2 flex flex-wrap gap-2 text-xs">
@@ -837,6 +879,11 @@ function DoctorDialog({
       <p className="mt-1 text-[10px] text-muted-foreground">
         {doctorManualGuidance(diagnosis.issue.category)}
       </p>
+      {isCommitRepair && (
+        <p data-testid="commit-hint" className="mt-1 text-[10px] text-muted-foreground">
+          {tr(commitPrepared ? 'git.doctor.confirmCommitHint' : 'git.doctor.commitHint')}
+        </p>
+      )}
       {error && <p className="mt-1 text-[10px] text-destructive">{error}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
         {isContinueRepair ? (
@@ -876,14 +923,13 @@ function DoctorDialog({
             disabled={busy}
             onClick={onOneClickRepair}
             className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
+            title={isCommitRepair ? tr('git.doctor.action.commitDetail') : undefined}
           >
             {busy
               ? tr('git.doctor.busy.repairing')
-              : reviewing
-                ? tr('git.doctor.action.commit')
-                : diagnosis.plan.action === 'commit'
-                  ? tr('git.doctor.review')
-                  : tr('git.doctor.repair')}
+              : isCommitRepair
+                ? tr(commitPrepared ? 'git.doctor.confirmCommit' : 'git.doctor.action.commit')
+                : tr('git.doctor.repair')}
           </button>
         ) : null}
         <button type="button" onClick={onDismiss} className="rounded border px-2 py-1 text-xs">
