@@ -185,6 +185,20 @@ it('E9: respects stable NETWORK_ERROR and AUTH_FAILED codes without guessing fro
   expect(auth.state).toMatchObject({ phase: 'blocked', code: 'AUTH_FAILED' });
 });
 
+it.each(['ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH'])(
+  'E9: treats Node network code %s as a retryable transport failure',
+  async (code) => {
+    vi.useFakeTimers();
+    const scheduler = new AutoSyncScheduler(async () => {
+      throw Object.assign(Error('transport aborted'), { code });
+    });
+    scheduler.configure();
+    scheduler.trigger('resume');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(scheduler.state).toMatchObject({ phase: 'backoff', code: 'NETWORK' });
+  },
+);
+
 it('coalesces a 500-file watcher burst without 500 persistent schedule and status writes', async () => {
   const observe = vi.fn();
   let release!: () => void;

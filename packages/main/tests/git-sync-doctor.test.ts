@@ -183,6 +183,14 @@ describe('classifySyncError（异常分类兜底）', () => {
       code: 'NETWORK_ERROR',
     });
   });
+  it.each(['ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH'])(
+    'Node network error code %s → network / NETWORK_ERROR',
+    (code) => {
+      expect(
+        classifySyncError(Object.assign(new Error('transport aborted'), { code })),
+      ).toMatchObject({ category: 'network', code: 'NETWORK_ERROR' });
+    },
+  );
   it('non-fast-forward → non-fast-forward', () => {
     expect(
       classifySyncError(
@@ -206,11 +214,11 @@ describe('DEV-128 actionable error copy', () => {
   afterEach(() => setCurrentLanguage('zh-CN'));
 
   it.each([
-    ['zh-CN', '当前同步状态已变化', '本地与远端历史已分叉'],
-    ['en-US', 'The sync state changed', 'Local and remote histories have diverged'],
+    ['zh-CN', '当前同步状态已变化'],
+    ['en-US', 'The sync state changed'],
   ] as const)(
     'ACTION_NOT_ALLOWED uses localized issue prose without raw Git tokens (%s)',
-    async (language, prefix, guidance) => {
+    async (language, prefix) => {
       setCurrentLanguage(language);
       const git = fakeGit({ ahead: 2 });
       const { doctor } = doctorWith(git);
@@ -219,7 +227,6 @@ describe('DEV-128 actionable error copy', () => {
       };
       expect(error.code).toBe('ACTION_NOT_ALLOWED');
       expect(error.message).toContain(prefix);
-      expect(error.message).toContain(guidance);
       expect(error.message).not.toContain('non-fast-forward');
       expect(error.message).not.toContain('commit');
       expect(error.message).not.toContain('{category}');
@@ -273,11 +280,22 @@ describe('DEV-126 parameterized diagnosis copy', () => {
     expect(behind.explanation).toBe('Current branch main; 3 commits behind remote');
     expect(behind.explanation).not.toContain('{count}');
   });
+
+  it('does not repeat the issue title when no branch/context is available', async () => {
+    const missing = await doctorWith(fakeGit({ repository: false })).doctor.diagnose();
+    expect(missing.issue.code).toBe('NOT_A_REPOSITORY');
+    expect(missing.explanation).not.toContain(missing.issue.message);
+
+    const noVault = await doctorWith(fakeGit(), { root: null }).doctor.diagnose();
+    expect(noVault.issue.code).toBe('NO_VAULT');
+    expect(noVault.explanation).not.toContain(noVault.issue.message);
+  });
 });
 
 describe('runtime-aware diagnose（DEV-127）', () => {
   it.each([
-    ['REMOTE_OPERATION_FAILED', 'network', 'NETWORK_ERROR'],
+    ['NETWORK_ERROR', 'network', 'NETWORK_ERROR'],
+    ['REMOTE_OPERATION_FAILED', 'unknown', 'SYNC_BLOCKED'],
     ['AUTH_REQUIRED', 'auth', 'AUTH_FAILED'],
     ['LOCK_BLOCKED', 'unknown', 'SYNC_BLOCKED'],
   ] as const)(

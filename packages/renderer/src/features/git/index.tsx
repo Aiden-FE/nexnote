@@ -21,6 +21,7 @@ import type {
   GitDoctorDiagnosis,
   GitRepairAction,
 } from '@nexnote/shared';
+import { gitIssueCountParams } from '@nexnote/shared';
 import { dockPanelRegistry, statusBarRegistry } from '../../registries';
 import { invoke, onEvent } from '../../lib/ipc';
 import { t, useI18n } from '../../lib/i18n';
@@ -57,7 +58,7 @@ function doctorErrorText(error: unknown): string {
   const text = key ? t(key) : '';
   const raw = error instanceof Error ? error.message : String(error);
   if (text === key) return raw;
-  return !raw || raw === code ? text : raw;
+  return /\{\w+\}/.test(text) ? raw : text;
 }
 
 /** 已知 issue code 直接成文；参数化 code 从诊断快照取计数，未知 code 保留原文边界。 */
@@ -66,14 +67,7 @@ function doctorIssueText(
   status?: { changed: number; ahead: number; behind: number },
 ): string {
   const key = `git.doctor.issue.${issue.code}`;
-  const params =
-    issue.code === 'WORKTREE_DIRTY'
-      ? { count: status?.changed ?? 0 }
-      : issue.code === 'AHEAD_REMOTE'
-        ? { count: status?.ahead ?? 0 }
-        : issue.code === 'BEHIND_REMOTE'
-          ? { count: status?.behind ?? 0 }
-          : undefined;
+  const params = gitIssueCountParams(issue.code, status);
   const text = t(key, params);
   return text === key ? issue.message : text;
 }
@@ -791,7 +785,7 @@ function DoctorDialog({
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
-      <p className="mt-1 text-xs">{diagnosis.explanation}</p>
+      {diagnosis.explanation && <p className="mt-1 text-xs">{diagnosis.explanation}</p>}
       {health && (
         <section data-testid="sync-health" className="my-2 grid gap-1 border-y py-2 text-xs">
           <strong>

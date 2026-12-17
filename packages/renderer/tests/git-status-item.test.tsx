@@ -297,7 +297,8 @@ describe('DEV-076 GitStatusItem 真实组件行为', () => {
 
     // 错误必须显示出来，不能“点了没效果”。
     const dialogAfter = document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]');
-    expect(dialogAfter?.textContent).toContain('当前没有进行中的 rebase 或 merge');
+    expect(dialogAfter?.textContent).toContain('无需中止');
+    expect(dialogAfter?.textContent).not.toContain('当前没有进行中的 rebase 或 merge');
     // NO_OPERATION 是状态过期，必须自动重新诊断，不能让旧按钮循环失败。
     const diagnoseCalls = bridge.calls.filter((call) => call.channel === 'git:doctor:diagnose');
     expect(diagnoseCalls.length).toBeGreaterThan(1);
