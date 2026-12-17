@@ -691,13 +691,7 @@ export class SyncEngine {
   runDoctor<T>(root: string, action: (tx: Transaction) => Promise<T>): Promise<T> {
     return this.coordinator.run(root, 'doctor', async (tx) => {
       const result = await action(tx);
-      const safe = await this.verifyGitIncidents(tx, true);
-      if (safe && this.root === root) {
-        this.coordinator.schedules.update(root, (state) => {
-          state.lastSuccessAt = Date.now();
-        });
-        this.publishRuntime();
-      }
+      await this.verifyGitIncidents(tx, true);
       return result;
     });
   }

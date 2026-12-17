@@ -1,7 +1,22 @@
 export type RemoteFailureKind = 'auth' | 'network' | 'conflict' | 'unknown';
 
-const AUTH_CODES = new Set(['AUTH_FAILED', 'AUTH_REQUIRED', 'REMOTE_AUTH_FAILED']);
-const NETWORK_CODES = new Set(['NETWORK_ERROR', 'NETWORK', 'OPERATION_TIMEOUT']);
+export const AUTH_FAILURE_CODES = ['AUTH_FAILED', 'AUTH_REQUIRED', 'REMOTE_AUTH_FAILED'] as const;
+const AUTH_CODES = new Set<string>(AUTH_FAILURE_CODES);
+const NETWORK_CODES = new Set([
+  'NETWORK_ERROR',
+  'NETWORK',
+  'OPERATION_TIMEOUT',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'EPIPE',
+  'ERR_SOCKET_CLOSED',
+]);
 const CONFLICT_CODES = new Set(['MERGE_CONFLICT', 'REMOTE_MERGE_CONFLICT']);
 const WRAPPER_CODES = new Set(['REMOTE_OPERATION_FAILED', 'SYNC_FAILED']);
 
@@ -10,6 +25,10 @@ const AUTH_TEXT =
 const NETWORK_TEXT =
   /network|remote end hung up|unexpected disconnect|could not resolve|couldn't connect|failed to connect|connection (?:was )?(?:reset|refused)|recv failure|schannel|server closed abruptly|missing close_notify|ssl[_ ]?connect|tls|openssl|timed? ?out|timeout|ECONN(?:RESET|REFUSED|ABORTED)|ENETUNREACH|EAI_AGAIN|ENOTFOUND|offline|(?:HTTP(?:\/\d(?:\.\d)?)?|returned error:|status(?: code)?:?)\s*50[234]\b/i;
 const CONFLICT_TEXT = /\bCONFLICT\b|Automatic merge failed|UPDATE_NEEDED|unmerged/i;
+
+export function isAuthFailureCode(code: string | undefined): boolean {
+  return !!code && (AUTH_FAILURE_CODES as readonly string[]).includes(code);
+}
 
 function failureText(error: unknown, depth = 0): string {
   if (depth > 4 || error === null || error === undefined) return '';

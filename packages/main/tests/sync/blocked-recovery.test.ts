@@ -129,3 +129,46 @@ it('rechecks a persisted remote block on restart and resumes automatic commit an
     engine.stopAutoSync();
   });
 }, 30000);
+
+it('does not mark lastSuccessAt until a pending local commit reaches the remote', async () => {
+  await scenario('doctor-commit-last-success', async ({ a, git }) => {
+    const dir = join(dirname(a), 'profile');
+    const coordinator = new VaultCoordinator({ stateDir: dir });
+    coordinator.schedules.update(a, (state) => {
+      state.schedule = {
+        phase: 'blocked',
+        code: 'REMOTE_OPERATION_FAILED',
+        sources: ['timer'],
+        retries: 1,
+        rerunRequested: false,
+      };
+    });
+    const engine = new SyncEngine({
+      coordinator,
+      diagnostics: new SyncDiagnostics(dir),
+      useSystemGit: true,
+    });
+    engine.setRoot(a);
+    engine.configureAutoSync(300, 'rebase', true);
+    writeFileSync(join(a, 'doc.md'), 'local doctor commit\n');
+    const doctor = new GitSyncDoctor({ git: engine, getRoot: () => a });
+    expect((await doctor.diagnose()).plan.action).toBe('commit');
+    const prepared = await doctor.prepare('commit');
+    const spy = vi
+      .spyOn(GitAdapter.prototype, 'fetch')
+      .mockRejectedValue(Object.assign(new Error('Connection was reset'), { code: 'ECONNRESET' }));
+    try {
+      await doctor.execute(prepared.ticket);
+      await vi.waitFor(() => expect(engine.scheduler.state.phase).toBe('backoff'), {
+        timeout: 15000,
+      });
+      const status = await engine.status();
+      expect(status.ahead).toBe(1);
+      expect(status.runtime?.lastSuccessAt).toBeUndefined();
+      expect(git(a, 'show', 'HEAD:doc.md')).toBe('local doctor commit');
+    } finally {
+      spy.mockRestore();
+      engine.stopAutoSync();
+    }
+  });
+}, 30000);

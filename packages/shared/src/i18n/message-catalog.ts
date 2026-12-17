@@ -54,6 +54,23 @@ export function translate(
   );
 }
 
+export interface GitIssueCounts {
+  changed?: number;
+  ahead?: number;
+  behind?: number;
+}
+
+/** Shared count-parameter mapping so main and renderer never drift on issue codes. */
+export function gitIssueCountParams(
+  code: string,
+  counts?: GitIssueCounts,
+): Record<string, number> | undefined {
+  if (code === 'WORKTREE_DIRTY') return { count: counts?.changed ?? 0 };
+  if (code === 'AHEAD_REMOTE') return { count: counts?.ahead ?? 0 };
+  if (code === 'BEHIND_REMOTE') return { count: counts?.behind ?? 0 };
+  return undefined;
+}
+
 /** 简体中文词典（兜底与术语基线）。 */
 export const MESSAGES_ZH_CN = {
   // —— 通用
@@ -699,7 +716,8 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.status.noRemote': '未配置远程',
   'git.doctor.status.separator': '；',
   'git.doctor.error.INVALID_ACTION': '不支持的修复操作: {action}',
-  'git.doctor.error.ACTION_NOT_ALLOWED': '当前同步状态已变化，不能执行该修复操作；{guidance}',
+  'git.doctor.error.ACTION_NOT_ALLOWED':
+    '当前同步状态已变化，不能执行该修复操作，请重新核对当前诊断后继续。',
   'git.doctor.error.REPAIR_ALREADY_FAILED': '同一状态的修复刚刚失败，请刷新诊断或处理原因后再试',
   'git.doctor.error.INVALID_TICKET': '修复票据无效或已被使用',
   'git.doctor.error.TICKET_EXPIRED': '修复票据已过期，请重新诊断并确认',
@@ -2475,7 +2493,7 @@ export const MESSAGES_EN_US = {
   'git.doctor.status.separator': '; ',
   'git.doctor.error.INVALID_ACTION': 'Unsupported repair action: {action}',
   'git.doctor.error.ACTION_NOT_ALLOWED':
-    'The sync state changed and this repair action is no longer allowed; {guidance}',
+    'The sync state changed and this repair action is no longer allowed. Review the latest diagnosis and continue.',
   'git.doctor.error.REPAIR_ALREADY_FAILED':
     'A repair for this same state just failed; refresh the diagnosis or address the cause before retrying',
   'git.doctor.error.INVALID_TICKET': 'The repair ticket is invalid or has already been used',

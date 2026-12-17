@@ -13,8 +13,8 @@ import type {
 import type { SyncEngine } from './sync-engine';
 import { GitServiceError, SELF_RESOLVABLE_CONFLICT_FILES, sanitizeRemoteText } from './sync-engine';
 import type { AiService } from '../ai/ai-service';
-import { tCurrent } from '@nexnote/shared';
-import { classifyRemoteFailure } from './remote-error';
+import { gitIssueCountParams, tCurrent, type GitIssueCounts } from '@nexnote/shared';
+import { classifyRemoteFailure, isAuthFailureCode } from './remote-error';
 
 /** 修复票据 TTL：预览到显式确认执行之间的最大窗口。 */
 export const GIT_DOCTOR_TICKET_TTL_MS = 5 * 60_000;
@@ -67,21 +67,12 @@ const REPAIR_ACTION_KEYS: Record<GitRepairAction, string> = {
   'preserve-local-and-abort': 'git.doctor.action.preserve-local-and-abort',
 };
 
-type IssueCounts = { changed?: number; ahead?: number; behind?: number };
-
 /** 分类 / 修复命令预览这类用户可读服务状态在主进程按当前语言成文。 */
-function issueText(code: string, counts?: IssueCounts): string {
+function issueText(code: string, counts?: GitIssueCounts): string {
   const key = ISSUE_MESSAGE_KEYS[code];
   // 未登记的 code 不应产生空消息：回退成 code 本身，保持可诊断而不是静默空白。
   if (!key) return code;
-  const params =
-    code === 'WORKTREE_DIRTY'
-      ? { count: counts?.changed ?? 0 }
-      : code === 'AHEAD_REMOTE'
-        ? { count: counts?.ahead ?? 0 }
-        : code === 'BEHIND_REMOTE'
-          ? { count: counts?.behind ?? 0 }
-          : undefined;
+  const params = gitIssueCountParams(code, counts);
   return params ? tCurrent(key, params) : tCurrent(key);
 }
 
@@ -292,16 +283,12 @@ export function classifySyncError(error: unknown): {
   return { category: 'unknown', code: code ?? 'UNKNOWN', message: text };
 }
 
-function classifyRuntime(runtime: GitStatus['runtime'] | undefined): {
-  category: GitSyncIssueCategory;
-  code: string;
-  message: string;
-} | null {
+function classifyRuntime(runtime: GitStatus['runtime'] | undefined): GitSyncIssue | null {
   if (!runtime || (runtime.phase !== 'blocked' && runtime.phase !== 'backoff')) return null;
   const code = runtime.code ?? '';
-  if (['AUTH_FAILED', 'AUTH_REQUIRED', 'REMOTE_AUTH_FAILED'].includes(code))
+  if (isAuthFailureCode(code))
     return { category: 'auth', code: 'AUTH_FAILED', message: issueText('AUTH_FAILED') };
-  if (['NETWORK_ERROR', 'NETWORK', 'REMOTE_OPERATION_FAILED', 'OPERATION_TIMEOUT'].includes(code))
+  if (['NETWORK_ERROR', 'NETWORK', 'OPERATION_TIMEOUT'].includes(code))
     return { category: 'network', code: 'NETWORK_ERROR', message: issueText('NETWORK_ERROR') };
   return { category: 'unknown', code: 'SYNC_BLOCKED', message: issueText('SYNC_BLOCKED') };
 }
@@ -419,7 +406,7 @@ function ruleExplanation(issue: GitSyncIssue, snapshot: GitDoctorStatusSnapshot)
       : []),
     ...(!snapshot.remote && snapshot.branch ? [tCurrent('git.doctor.status.noRemote')] : []),
   ];
-  return detail.length ? detail.join(tCurrent('git.doctor.status.separator')) : issue.message;
+  return detail.length ? detail.join(tCurrent('git.doctor.status.separator')) : '';
 }
 
 /**
@@ -465,7 +452,7 @@ export class GitSyncDoctor {
           manualGuidance: tCurrent(MANUAL_GUIDANCE_KEYS.unknown),
         },
         conflictFiles: [],
-        explanation: issue.message,
+        explanation: '',
         explanationSource: 'rules',
         status: snapshot,
       };
@@ -541,9 +528,7 @@ export class GitSyncDoctor {
       (code === 'REBASE_IN_PROGRESS' && action === 'preserve-local-and-abort');
     if (!actionAllowed)
       throw new GitSyncDoctorError(
-        tCurrent('git.doctor.error.ACTION_NOT_ALLOWED', {
-          guidance: diagnosis.plan.manualGuidance,
-        }),
+        tCurrent('git.doctor.error.ACTION_NOT_ALLOWED'),
         'ACTION_NOT_ALLOWED',
       );
     const root = this.deps.getRoot();

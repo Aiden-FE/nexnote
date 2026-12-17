@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { classifyRemoteFailure } from '../git/remote-error';
+import { classifyRemoteFailure, isAuthFailureCode } from '../git/remote-error';
 type Trigger = 'timer' | 'online' | 'resume' | 'external' | 'write' | 'retry' | 'restart';
 export interface ScheduleState {
   phase: 'idle' | 'scheduled' | 'pending' | 'running' | 'backoff' | 'blocked' | 'paused';
@@ -21,10 +21,7 @@ function initial(phase: ScheduleState['phase']): ScheduleState {
 function failure(error: unknown) {
   const code = (error as { code?: string })?.code;
   const kind = classifyRemoteFailure(error);
-  if (kind === 'auth')
-    return code && ['AUTH_FAILED', 'AUTH_REQUIRED', 'REMOTE_AUTH_FAILED'].includes(code)
-      ? code
-      : 'AUTH_REQUIRED';
+  if (kind === 'auth') return isAuthFailureCode(code) ? code : 'AUTH_REQUIRED';
   if (kind === 'network') return 'NETWORK';
   if (kind === 'conflict') return 'MERGE_CONFLICT';
   return code ?? 'SYNC_FAILED';
