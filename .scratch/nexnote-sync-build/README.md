@@ -13,6 +13,7 @@
 | P4 | [自动同步状态机与请求调度](issues/P4-scheduler.md) | P3 | verified | [Codex 2026-12-15](issues/P4-scheduler.md#测试证据) |
 | P5 | [冲突、自愈、诊断与旧库迁移](issues/P5-recovery.md) | P4 | verified | [阶段记录](issues/P5-recovery.md#测试证据) |
 | P6 | [旧路径清除、成品验收与发布](issues/P6-release.md) | P5 | verified | [同步验收与发布限制](issues/P6-release.md#测试证据) |
+| P7 | [正式包模型凭据存储不可用](issues/P7-keyring-packaging.md) | P6 发布 | in_progress | [正式包根因与验证](issues/P7-keyring-packaging.md) |
 
 ## 更新规则
 
