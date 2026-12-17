@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" role="img" aria-labelledby="title desc">
+  <title id="title">NexNote Option B horizontal lockup</title>
+  <desc id="desc">Open Folio app mark paired with the NexNote wordmark.</desc>
+  <defs>
+    <style>
+      @font-face { font-family: Manrope; src: url('./assets/Manrope-Bold.ttf') format('truetype'); font-weight: 700; }
+      .wordmark { font: 700 112px Manrope, 'Segoe UI', Arial, sans-serif; fill: #1A1A1F; }
+    </style>
+  </defs>
+  <svg x="20" y="20" width="160" height="160" viewBox="0 0 512 512">
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="#DF6842"/>
+    <circle cx="256" cy="114" r="22" fill="#24235E"/>
+    <path d="M88 172C142 138 204 136 248 166V370C203 346 148 345 92 376Z" fill="#FFF7E8"/>
+    <path d="M424 172C370 138 308 136 264 166V370C309 346 364 345 420 376Z" fill="#FFF7E8"/>
+    <path d="M112 204C154 183 193 181 224 195" fill="none" stroke="#DF6842" stroke-width="12" stroke-linecap="round" opacity=".72"/>
+    <path d="M400 204C358 183 319 181 288 195" fill="none" stroke="#DF6842" stroke-width="12" stroke-linecap="round" opacity=".72"/>
+  </svg>
+  <text class="wordmark" x="210" y="138">NexNote</text>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">NexNote Option B: Open Folio</title>
+  <desc id="desc">A warm coral rounded app tile with two cream pages, an indigo spark, and a quiet open-book silhouette.</desc>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#DF6842"/>
+  <circle cx="256" cy="114" r="22" fill="#24235E"/>
+  <path d="M88 172C142 138 204 136 248 166V370C203 346 148 345 92 376Z" fill="#FFF7E8"/>
+  <path d="M424 172C370 138 308 136 264 166V370C309 346 364 345 420 376Z" fill="#FFF7E8"/>
+  <path d="M112 204C154 183 193 181 224 195" fill="none" stroke="#DF6842" stroke-width="12" stroke-linecap="round" opacity=".72"/>
+  <path d="M400 204C358 183 319 181 288 195" fill="none" stroke="#DF6842" stroke-width="12" stroke-linecap="round" opacity=".72"/>
+</svg>
