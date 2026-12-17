@@ -1,0 +1,90 @@
+diff --git a/dist/index.esm.js b/dist/index.esm.js
+index 5c9820b1a261305d500e69eeaf350821872beaf4..90e74aaad13759a8a435789512e7b7d80ad3b788 100644
+--- a/dist/index.esm.js
++++ b/dist/index.esm.js
+@@ -65770,7 +65770,7 @@ function insertRowCol(ctx, op) {
+     }
+     var arr = [];
+     var _loop = function _loop(r) {
+-      arr.push(JSON.stringify(row));
++      arr.push(JSON.parse(JSON.stringify(row)));
+       if (cellBorderConfig.length) {
+         var _cfg$borderInfo;
+         var cellBorderConfigCopy = _.cloneDeep(cellBorderConfig);
+@@ -65789,12 +65789,12 @@ function insertRowCol(ctx, op) {
+     }
+     if (direction === "lefttop") {
+       if (index === 0) {
+-        new Function("d", "return d.unshift(".concat(arr.join(","), ")"))(d);
++        d.unshift.apply(d, arr);
+       } else {
+-        new Function("d", "return d.splice(".concat(index, ", 0, ").concat(arr.join(","), ")"))(d);
++        d.splice.apply(d, [index, 0].concat(arr));
+       }
+     } else {
+-      new Function("d", "return d.splice(".concat(index + 1, ", 0, ").concat(arr.join(","), ")"))(d);
++      d.splice.apply(d, [index + 1, 0].concat(arr));
+     }
+   } else {
+     if (cfg.columnlen != null) {
+@@ -66046,6 +66046,7 @@ function insertRowCol(ctx, op) {
+   }
+   refreshLocalMergeData(merge_new, file);
+   ctx.formulaCache.formulaCellInfoMap = null;
++  calculateFormula(ctx, null);
+ }
+ function deleteRowCol(ctx, op) {
+   var type = op.type;
+@@ -66774,6 +66775,7 @@ function deleteRowCol(ctx, op) {
+   file.hyperlink = newHyperlink;
+   refreshLocalMergeData(merge_new, file);
+   ctx.formulaCache.formulaCellInfoMap = null;
++  calculateFormula(ctx, null);
+   if (file.id === ctx.currentSheetId) {
+     ctx.config = cfg;
+   }
+diff --git a/dist/index.js b/dist/index.js
+index 04113a18dee9feee28e9434ee3023626c800e7d3..484d1b90845c3d5246c71d636c808731730466b2 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -65780,7 +65780,7 @@ function insertRowCol(ctx, op) {
+     }
+     var arr = [];
+     var _loop = function _loop(r) {
+-      arr.push(JSON.stringify(row));
++      arr.push(JSON.parse(JSON.stringify(row)));
+       if (cellBorderConfig.length) {
+         var _cfg$borderInfo;
+         var cellBorderConfigCopy = ___default['default'].cloneDeep(cellBorderConfig);
+@@ -65799,12 +65799,12 @@ function insertRowCol(ctx, op) {
+     }
+     if (direction === "lefttop") {
+       if (index === 0) {
+-        new Function("d", "return d.unshift(".concat(arr.join(","), ")"))(d);
++        d.unshift.apply(d, arr);
+       } else {
+-        new Function("d", "return d.splice(".concat(index, ", 0, ").concat(arr.join(","), ")"))(d);
++        d.splice.apply(d, [index, 0].concat(arr));
+       }
+     } else {
+-      new Function("d", "return d.splice(".concat(index + 1, ", 0, ").concat(arr.join(","), ")"))(d);
++      d.splice.apply(d, [index + 1, 0].concat(arr));
+     }
+   } else {
+     if (cfg.columnlen != null) {
+@@ -66056,6 +66056,7 @@ function insertRowCol(ctx, op) {
+   }
+   refreshLocalMergeData(merge_new, file);
+   ctx.formulaCache.formulaCellInfoMap = null;
++  calculateFormula(ctx, null);
+ }
+ function deleteRowCol(ctx, op) {
+   var type = op.type;
+@@ -66784,6 +66785,7 @@ function deleteRowCol(ctx, op) {
+   file.hyperlink = newHyperlink;
+   refreshLocalMergeData(merge_new, file);
+   ctx.formulaCache.formulaCellInfoMap = null;
++  calculateFormula(ctx, null);
+   if (file.id === ctx.currentSheetId) {
+     ctx.config = cfg;
+   }

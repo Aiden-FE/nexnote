@@ -175,6 +175,11 @@ export function registerBinaryHandlers(registrar: IpcRegistrar): void {
     return ok({ applied: true as const });
   });
 
+  registrar.register('binary:host:setOccluded', async ({ occluded }, services) => {
+    services.binaryEditors.setOccluded(occluded);
+    return ok({ applied: true as const });
+  });
+
   registrar.register('binary:editorTheme', async ({ theme }, services) => {
     services.binaryEditors.applyTheme(theme);
     return ok({ applied: true as const });

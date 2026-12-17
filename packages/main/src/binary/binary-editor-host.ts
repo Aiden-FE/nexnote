@@ -58,6 +58,7 @@ export class BinaryEditorHostManager {
 
   attach(mainWindow: BrowserWindow): void {
     this.mainWindow = mainWindow;
+    this.occluded = false;
     const refresh = (): void => this.layoutVisible();
     mainWindow.on('resize', refresh);
     mainWindow.on('maximize', refresh);
@@ -84,7 +85,7 @@ export class BinaryEditorHostManager {
         rect.height > 0 &&
         rect.x < contentBounds.width &&
         rect.y < contentBounds.height;
-      const shouldShow = key === activeKey && hasRoom;
+      const shouldShow = !this.occluded && key === activeKey && hasRoom;
       const isAttached = win.contentView.children.includes(entry.view);
       if (shouldShow && !isAttached) {
         win.contentView.addChildView(entry.view);
@@ -97,6 +98,8 @@ export class BinaryEditorHostManager {
 
   /** 由渲染层在激活 tab 变化时设置（二进制 tab 的 key）或 null（非二进制 tab）。 */
   private activeKey: string | null = null;
+  /** 主窗口 DOM 浮层打开时临时摘除原生视图，避免 WebContentsView 盖住菜单。 */
+  private occluded = false;
 
   setActive(kind: BinaryKind, path: string): void {
     this.activeKey = hostKey(kind, path);
@@ -121,6 +124,12 @@ export class BinaryEditorHostManager {
 
   clearActive(): void {
     this.activeKey = null;
+    this.layoutVisible();
+  }
+
+  setOccluded(occluded: boolean): void {
+    if (this.occluded === occluded) return;
+    this.occluded = occluded;
     this.layoutVisible();
   }
 
@@ -346,9 +355,7 @@ export class BinaryEditorHostManager {
         entry.readyWaiters.push(onAck);
       });
       if (!ack) {
-        throw new Error(
-          tCurrent('binary.error.HOST_ACK_TIMEOUT', { ms: FLUSH_READY_TIMEOUT_MS }),
-        );
+        throw new Error(tCurrent('binary.error.HOST_ACK_TIMEOUT', { ms: FLUSH_READY_TIMEOUT_MS }));
       }
     }
     if (entry.view.webContents.isDestroyed()) return;
