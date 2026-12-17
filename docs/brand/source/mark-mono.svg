@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">NexNote monochrome mark</title>
+  <desc id="desc">A single-ink N whose diagonal stroke represents a link between two notes.</desc>
+  <path d="M154 356V156" fill="none" stroke="#1A1A1F" stroke-width="64" stroke-linecap="round"/>
+  <path d="M358 156V356" fill="none" stroke="#1A1A1F" stroke-width="64" stroke-linecap="round"/>
+  <path d="M154 156L358 356" fill="none" stroke="#1A1A1F" stroke-width="64" stroke-linecap="round"/>
+</svg>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AppInfo } from '@nexnote/shared';
 import { Command, FileCode2, GraduationCap, Link2, Moon, Sparkles, Sun } from 'lucide-react';
 import { Button } from '../components/ui/button';
+import { BrandMark } from '../components/BrandMark';
 import { invoke } from '../lib/ipc';
 import { gettingStartedDocsUrl } from '../lib/product-docs';
 import { usePaletteStore } from '../stores/palette-store';
@@ -39,9 +40,7 @@ export function WelcomePage() {
     <div className="mx-auto flex h-full max-w-3xl flex-col justify-center gap-10 px-8">
       <header className="text-center">
         <div className="flex min-w-0 items-center justify-center gap-2.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
-            N
-          </div>
+          <BrandMark className="size-9 shrink-0" />
           <div className="min-w-0">
             <p className="truncate text-xs font-medium">NexNote</p>
             <p className="truncate text-[11px] text-muted-foreground">

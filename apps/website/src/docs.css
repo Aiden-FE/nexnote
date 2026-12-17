@@ -55,12 +55,12 @@
 }
 
 .docs-cards .docs-link:hover {
-  border-color: #312e81;
+  border-color: #24235e;
   transform: translateY(-1px);
 }
 
 .docs-card-order {
-  color: #312e81;
+  color: #24235e;
   font-family: 'DM Mono', ui-monospace, monospace;
   font-size: 12px;
 }
@@ -77,7 +77,7 @@
 }
 
 .docs-card-go {
-  color: #312e81;
+  color: #24235e;
   font-size: 13px;
   font-weight: 500;
   margin-top: 4px;
@@ -115,7 +115,7 @@
 }
 
 .docs-sidebar .docs-link:hover {
-  color: #312e81;
+  color: #24235e;
 }
 
 .docs-toc {
@@ -132,7 +132,7 @@
 }
 
 .docs-toc a:hover {
-  color: #312e81;
+  color: #24235e;
 }
 
 .docs-toc li[data-level='3'] {
@@ -236,13 +236,13 @@
 }
 
 .docs-body .wiki {
-  color: #312e81;
+  color: #24235e;
   font-family: 'DM Mono', ui-monospace, monospace;
   font-size: 0.92em;
 }
 
 .docs-body a {
-  color: #312e81;
+  color: #24235e;
 }
 
 .docs-body .docs-figure {
@@ -275,7 +275,7 @@
 }
 
 .docs-pager .docs-link {
-  color: #312e81;
+  color: #24235e;
   font-size: 14px;
 }
 

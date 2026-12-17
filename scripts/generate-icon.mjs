@@ -1,103 +1,371 @@
 /* eslint-disable no-console */
 /**
- * Generate placeholder icon assets into build/ (solid rounded color).
- * Real brand icons should replace these files; the script only guarantees
- * the build never blocks on missing icon assets.
+ * Generate the canonical NexNote Linked N SVG family and all platform assets.
  *
- * Node-only (zlib + manual PNG chunks) — no native image dependency.
+ * Run with `pnpm brand:generate`. Geometry and palette live here so every
+ * source SVG, favicon, OG image, desktop icon, and iOS icon stays in sync.
  */
-import { deflateSync } from 'node:zlib';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import opentype from 'opentype.js';
+import sharp from 'sharp';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = resolve(root, 'build');
-mkdirSync(outDir, { recursive: true });
+const sourceDir = resolve(root, 'docs/brand/source');
+const fontPath = resolve(root, 'docs/brand/fonts/Manrope-Bold.ttf');
 
-function crc32(buf) {
-  let c;
-  const table = [];
-  for (let n = 0; n < 256; n++) {
-    c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
+const COLOR = {
+  indigo: '#24235E',
+  ink: '#1A1A1F',
+  cream: '#FFF8EA',
+  coral: '#F4774F',
+};
+
+const fontBuffer = readFileSync(fontPath);
+const font = opentype.parse(
+  fontBuffer.buffer.slice(fontBuffer.byteOffset, fontBuffer.byteOffset + fontBuffer.byteLength),
+);
+
+const outputs = [];
+
+function round(value, digits = 2) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function writeText(relativePath, content) {
+  const target = resolve(root, relativePath);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content);
+  outputs.push(relativePath);
+}
+
+function writeBuffer(relativePath, content) {
+  const target = resolve(root, relativePath);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content);
+  outputs.push(relativePath);
+}
+
+function svgDocument(viewBox, title, desc, body, defs = '') {
+  const defsBlock = defs ? `  <defs>\n${defs}\n  </defs>\n` : '';
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" role="img" aria-labelledby="title desc">`,
+    `  <title id="title">${title}</title>`,
+    `  <desc id="desc">${desc}</desc>`,
+    ...(defsBlock ? defsBlock.trimEnd().split('\n') : []),
+    ...body.trimEnd().split('\n'),
+    '</svg>',
+    '',
+  ].join('\n');
+}
+
+function linkedNArtwork(vertical = COLOR.cream, diagonal = COLOR.coral, indent = '  ') {
+  return [
+    `${indent}<path d="M154 356V156" fill="none" stroke="${vertical}" stroke-width="64" stroke-linecap="round"/>`,
+    `${indent}<path d="M358 156V356" fill="none" stroke="${vertical}" stroke-width="64" stroke-linecap="round"/>`,
+    `${indent}<path d="M154 156L358 356" fill="none" stroke="${diagonal}" stroke-width="64" stroke-linecap="round"/>`,
+  ].join('\n');
+}
+
+function buildMarkSvg() {
+  const body = [
+    `  <rect x="16" y="16" width="480" height="480" rx="112" fill="${COLOR.indigo}"/>`,
+    linkedNArtwork(),
+  ].join('\n');
+  return svgDocument(
+    '0 0 512 512',
+    'NexNote mark',
+    'A deep indigo rounded tile containing a warm white N whose coral diagonal forms a link.',
+    body,
+  );
+}
+
+function buildAppIconSvg() {
+  const body = [`  <rect width="512" height="512" fill="${COLOR.indigo}"/>`, linkedNArtwork()].join(
+    '\n',
+  );
+  return svgDocument(
+    '0 0 512 512',
+    'NexNote app icon',
+    'A full-bleed deep indigo app icon with a warm white N and coral link diagonal.',
+    body,
+  );
+}
+
+function buildMonoMarkSvg() {
+  return svgDocument(
+    '0 0 512 512',
+    'NexNote monochrome mark',
+    'A single-ink N whose diagonal stroke represents a link between two notes.',
+    linkedNArtwork(COLOR.ink, COLOR.ink),
+  );
+}
+
+function buildReverseMarkSvg() {
+  return svgDocument(
+    '0 0 512 512',
+    'NexNote reverse mark',
+    'A transparent mark for dark surfaces with warm white vertical strokes and a coral link diagonal.',
+    linkedNArtwork(COLOR.cream, COLOR.coral),
+  );
+}
+
+function textPath(text, x, baseline, fontSize, fill) {
+  const path = font.getPath(text, x, baseline, fontSize);
+  return `<path fill="${fill}" d="${path.toPathData(1)}"/>`;
+}
+
+function rightAlignedTextPath(text, right, baseline, fontSize, fill) {
+  const probe = font.getPath(text, 0, baseline, fontSize);
+  const bounds = probe.getBoundingBox();
+  return textPath(text, right - bounds.x2, baseline, fontSize, fill);
+}
+
+function buildWordmarkSvg() {
+  const pad = 4;
+  const raw = font.getPath('NexNote', 0, 0, 112).getBoundingBox();
+  const shifted = font.getPath('NexNote', pad - raw.x1, pad - raw.y1, 112);
+  const width = round(raw.x2 - raw.x1 + pad * 2);
+  const height = round(raw.y2 - raw.y1 + pad * 2);
+  return svgDocument(
+    `0 0 ${width} ${height}`,
+    'NexNote wordmark',
+    'The outlined NexNote wordmark set in Manrope Bold.',
+    `  <path fill="${COLOR.ink}" d="${shifted.toPathData(1)}"/>`,
+  );
+}
+
+function buildLockupSvg({ reverse = false } = {}) {
+  const nestedMark = reverse
+    ? [
+        '  <svg x="20" y="20" width="160" height="160" viewBox="0 0 512 512" aria-hidden="true">',
+        linkedNArtwork(COLOR.cream, COLOR.coral, '    '),
+        '  </svg>',
+      ].join('\n')
+    : [
+        '  <svg x="20" y="20" width="160" height="160" viewBox="0 0 512 512" aria-hidden="true">',
+        `    <rect x="16" y="16" width="480" height="480" rx="112" fill="${COLOR.indigo}"/>`,
+        linkedNArtwork(COLOR.cream, COLOR.coral, '    '),
+        '  </svg>',
+      ].join('\n');
+  const word = textPath('NexNote', 210, 138, 112, reverse ? COLOR.cream : COLOR.ink);
+  return svgDocument(
+    '0 0 720 200',
+    reverse ? 'NexNote reverse horizontal lockup' : 'NexNote horizontal lockup',
+    reverse
+      ? 'The Linked N symbol and outlined wordmark in warm white for dark surfaces.'
+      : 'The Linked N app mark paired with the outlined NexNote wordmark.',
+    `${nestedMark}\n  ${word}`,
+  );
+}
+
+function buildOgSvg() {
+  const defs = [
+    '    <pattern id="og-grid" width="48" height="48" patternUnits="userSpaceOnUse">',
+    `      <path d="M48 0H0V48" fill="none" stroke="${COLOR.cream}" stroke-opacity=".055" stroke-width="1"/>`,
+    '    </pattern>',
+  ].join('\n');
+  const symbol = [
+    '  <g transform="translate(76 52) scale(0.2)">',
+    linkedNArtwork(COLOR.cream, COLOR.coral, '    '),
+    '  </g>',
+    `  ${textPath('NexNote', 194, 130, 62, COLOR.cream)}`,
+  ].join('\n');
+  const headline = [
+    `  ${textPath('Local-first', 76, 316, 82, COLOR.cream)}`,
+    `  ${textPath('knowledge.', 76, 402, 82, COLOR.cream)}`,
+    `  ${textPath('Block editor · wikilinks · Git · native AI', 80, 472, 25, '#D8D4F0')}`,
+  ].join('\n');
+  const network = [
+    '  <g fill="none" stroke-linecap="round" stroke-linejoin="round">',
+    `    <path d="M734 474 858 246 992 392 1118 176" stroke="${COLOR.cream}" stroke-opacity=".18" stroke-width="6"/>`,
+    `    <path d="M696 168 816 344 956 132 1092 466" stroke="${COLOR.coral}" stroke-width="9"/>`,
+    `    <path d="M858 246 956 132M816 344 992 392" stroke="${COLOR.cream}" stroke-opacity=".34" stroke-width="4"/>`,
+    '  </g>',
+    `  <g fill="${COLOR.cream}">`,
+    '    <circle cx="734" cy="474" r="9"/>',
+    '    <circle cx="992" cy="392" r="11"/>',
+    '    <circle cx="696" cy="168" r="7"/>',
+    '    <circle cx="816" cy="344" r="9"/>',
+    '    <circle cx="1092" cy="466" r="8"/>',
+    '  </g>',
+    `  <g fill="${COLOR.coral}">`,
+    '    <circle cx="858" cy="246" r="15"/>',
+    '    <circle cx="1118" cy="176" r="18"/>',
+    '    <circle cx="956" cy="132" r="11"/>',
+    '  </g>',
+  ].join('\n');
+  const footer = [
+    `  <path d="M76 522H1124" fill="none" stroke="${COLOR.cream}" stroke-opacity=".2"/>`,
+    `  ${textPath('MACOS  /  WINDOWS  /  LINUX', 80, 566, 17, '#D8D4F0')}`,
+    `  ${rightAlignedTextPath('LOCAL-FIRST KNOWLEDGE BASE', 1124, 566, 16, '#D8D4F0')}`,
+  ].join('\n');
+  const body = [
+    `  <rect width="1200" height="630" fill="${COLOR.indigo}"/>`,
+    '  <rect width="1200" height="630" fill="url(#og-grid)"/>',
+    symbol,
+    headline,
+    network,
+    footer,
+  ].join('\n');
+  return svgDocument(
+    '0 0 1200 630',
+    'NexNote — local-first knowledge',
+    'A local-first knowledge base for pages, wikilinks, Git, and explicit AI.',
+    body,
+    defs,
+  );
+}
+
+async function renderPng(svg, width, height, { opaque = false } = {}) {
+  let pipeline = sharp(Buffer.from(svg), { density: 144 }).resize({
+    width,
+    height,
+    fit: 'fill',
+    kernel: 'lanczos3',
+  });
+  if (opaque) pipeline = pipeline.flatten({ background: COLOR.indigo }).removeAlpha();
+  return pipeline.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+}
+
+function buildIco(images) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(images.length, 4);
+
+  const entries = [];
+  const payloads = [];
+  let offset = 6 + images.length * 16;
+  for (const { size, data } of images) {
+    const entry = Buffer.alloc(16);
+    entry[0] = size >= 256 ? 0 : size;
+    entry[1] = size >= 256 ? 0 : size;
+    entry[2] = 0;
+    entry[3] = 0;
+    entry.writeUInt16LE(1, 4);
+    entry.writeUInt16LE(32, 6);
+    entry.writeUInt32LE(data.length, 8);
+    entry.writeUInt32LE(offset, 12);
+    entries.push(entry);
+    payloads.push(data);
+    offset += data.length;
   }
-  let crc = 0xffffffff;
-  for (const byte of buf) crc = table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+  return Buffer.concat([header, ...entries, ...payloads]);
 }
 
-function chunk(type, data) {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([len, body, crc]);
+function buildIcns(chunks) {
+  const encoded = chunks.map(({ type, data }) => {
+    const header = Buffer.alloc(8);
+    header.write(type, 0, 4, 'ascii');
+    header.writeUInt32BE(data.length + 8, 4);
+    return Buffer.concat([header, data]);
+  });
+  const header = Buffer.alloc(8);
+  header.write('icns', 0, 4, 'ascii');
+  const total = 8 + encoded.reduce((sum, chunk) => sum + chunk.length, 0);
+  header.writeUInt32BE(total, 4);
+  return Buffer.concat([header, ...encoded]);
 }
 
-/** Solid-color PNG with a simple centered square motif. */
-function makePng(size, { r, g, b }) {
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // color type RGB
-  const rows = [];
-  const half = size / 2;
-  const inner = size * 0.28;
-  for (let y = 0; y < size; y++) {
-    const row = Buffer.alloc(1 + size * 3); // filter byte 0
-    for (let x = 0; x < size; x++) {
-      const dx = Math.abs(x - half);
-      const dy = Math.abs(y - half);
-      const inside = dx < inner && dy < inner;
-      const o = 1 + x * 3;
-      row[o] = inside ? Math.min(255, r + 60) : r;
-      row[o + 1] = inside ? Math.min(255, g + 60) : g;
-      row[o + 2] = inside ? Math.min(255, b + 60) : b;
-    }
-    rows.push(row);
+async function main() {
+  const markSvg = buildMarkSvg();
+  const appIconSvg = buildAppIconSvg();
+  const monoMarkSvg = buildMonoMarkSvg();
+  const reverseMarkSvg = buildReverseMarkSvg();
+  const wordmarkSvg = buildWordmarkSvg();
+  const lockupSvg = buildLockupSvg();
+  const reverseLockupSvg = buildLockupSvg({ reverse: true });
+  const ogSvg = buildOgSvg();
+
+  const sourceFiles = {
+    'mark.svg': markSvg,
+    'app-icon.svg': appIconSvg,
+    'mark-mono.svg': monoMarkSvg,
+    'mark-reverse.svg': reverseMarkSvg,
+    'wordmark.svg': wordmarkSvg,
+    'lockup-horizontal.svg': lockupSvg,
+    'lockup-horizontal-reverse.svg': reverseLockupSvg,
+    'og.svg': ogSvg,
+  };
+  for (const [name, content] of Object.entries(sourceFiles)) {
+    writeText(relative(root, resolve(sourceDir, name)), content);
   }
-  const raw = Buffer.concat(rows);
-  const png = Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-  return png;
+
+  writeText('apps/website/public/brand/mark.svg', markSvg);
+  writeText('apps/website/public/brand/wordmark.svg', lockupSvg);
+  writeText('apps/website/public/favicon.svg', markSvg);
+  writeText('apps/website/public/og.svg', ogSvg);
+
+  const desktopSizes = [16, 24, 32, 48, 64, 128, 256];
+  const desktopImages = [];
+  for (const size of desktopSizes) {
+    desktopImages.push({ size, data: await renderPng(markSvg, size, size) });
+  }
+  writeBuffer('build/icon.ico', buildIco(desktopImages));
+  writeBuffer('build/icon.png', await renderPng(markSvg, 1024, 1024));
+  writeBuffer('build/linux-icon.png', await renderPng(markSvg, 512, 512));
+
+  const icnsSizes = [
+    ['icp4', 16],
+    ['icp5', 32],
+    ['icp6', 64],
+    ['ic07', 128],
+    ['ic08', 256],
+    ['ic09', 512],
+    ['ic10', 1024],
+  ];
+  const icnsChunks = [];
+  for (const [type, size] of icnsSizes) {
+    const cached = desktopImages.find((image) => image.size === size);
+    const data = cached?.data ?? (await renderPng(markSvg, size, size));
+    icnsChunks.push({ type, data });
+  }
+  writeBuffer('build/icon.icns', buildIcns(icnsChunks));
+
+  const faviconSizes = [16, 32, 48];
+  const faviconImages = [];
+  for (const size of faviconSizes) {
+    faviconImages.push({ size, data: await renderPng(markSvg, size, size) });
+  }
+  writeBuffer('apps/website/public/favicon.ico', buildIco(faviconImages));
+  writeBuffer('apps/website/public/favicon.png', await renderPng(markSvg, 64, 64));
+  writeBuffer(
+    'apps/website/public/apple-touch-icon.png',
+    await renderPng(appIconSvg, 180, 180, { opaque: true }),
+  );
+  writeBuffer('apps/website/public/og.png', await renderPng(ogSvg, 1200, 630, { opaque: true }));
+
+  const appIconSet = 'apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset';
+  const appIconManifest = JSON.parse(
+    readFileSync(resolve(root, appIconSet, 'Contents.json'), 'utf8'),
+  );
+  const iosTargets = new Map();
+  for (const image of appIconManifest.images) {
+    const logicalSize = Number.parseFloat(image.size);
+    const scale = Number.parseFloat(image.scale);
+    iosTargets.set(image.filename, Math.round(logicalSize * scale));
+  }
+  for (const [filename, size] of iosTargets) {
+    writeBuffer(
+      `${appIconSet}/${filename}`,
+      await renderPng(appIconSvg, size, size, { opaque: true }),
+    );
+  }
+
+  const launchDir = 'apps/mobile/ios/Runner/Assets.xcassets/LaunchImage.imageset';
+  for (const [filename, size] of [
+    ['LaunchImage.png', 168],
+    ['LaunchImage@2x.png', 336],
+    ['LaunchImage@3x.png', 504],
+  ]) {
+    writeBuffer(`${launchDir}/${filename}`, await renderPng(markSvg, size, size));
+  }
+
+  console.log(`Generated ${outputs.length} brand assets from docs/brand/source:`);
+  for (const output of outputs) console.log(`  ${output}`);
 }
 
-// NexNote placeholder: deep indigo square with lighter inner block
-const color = { r: 49, g: 46, b: 129 };
-const png512 = makePng(512, color);
-const png256 = makePng(256, color);
-writeFileSync(resolve(outDir, 'icon.png'), png512);
-writeFileSync(resolve(outDir, 'linux-icon.png'), png256);
-// Native containers embed PNG payloads: ICO supports PNG since Vista; ICNS `ic08` is 256px PNG.
-const icoHeader = Buffer.alloc(22);
-icoHeader.writeUInt16LE(0, 0);
-icoHeader.writeUInt16LE(1, 2);
-icoHeader.writeUInt16LE(1, 4);
-icoHeader[6] = 0;
-icoHeader[7] = 0;
-icoHeader[8] = 0;
-icoHeader[9] = 0;
-icoHeader.writeUInt16LE(1, 10);
-icoHeader.writeUInt16LE(32, 12);
-icoHeader.writeUInt32LE(png256.length, 14);
-icoHeader.writeUInt32LE(22, 18);
-writeFileSync(resolve(outDir, 'icon.ico'), Buffer.concat([icoHeader, png256]));
-const icnsChunk = Buffer.concat([Buffer.from('ic08'), Buffer.alloc(4), png256]);
-icnsChunk.writeUInt32BE(icnsChunk.length, 4);
-const icns = Buffer.concat([Buffer.from('icns'), Buffer.alloc(4), icnsChunk]);
-icns.writeUInt32BE(icns.length, 4);
-writeFileSync(resolve(outDir, 'icon.icns'), icns);
-
-const files = ['icon.png', 'linux-icon.png', 'icon.ico', 'icon.icns'];
-for (const f of files) {
-  console.log(`${f}: written ${resolve(outDir, f)}`);
-}
-console.log('placeholder icons generated (512px + 256px PNG)');
+await main();

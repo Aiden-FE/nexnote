@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">NexNote Option A: Linked N</title>
+  <desc id="desc">A deep indigo rounded app tile containing a warm white N whose diagonal stroke is a coral link.</desc>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#24235E"/>
+  <path d="M154 356V156" fill="none" stroke="#FFF8EA" stroke-width="64" stroke-linecap="round"/>
+  <path d="M358 156V356" fill="none" stroke="#FFF8EA" stroke-width="64" stroke-linecap="round"/>
+  <path d="M154 156L358 356" fill="none" stroke="#F4774F" stroke-width="64" stroke-linecap="round"/>
+</svg>

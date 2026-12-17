@@ -35,7 +35,7 @@ extraResources:
 #   macOS: build/icon.icns (必) + build/icon.png (可选，备份)
 #   Windows: build/icon.ico (必)
 #   Linux: build/icon.png (必, 256x256+)
-# 占位图标由 scripts/generate-icon.mjs 生成；正式品牌图标替换 build/ 下的文件即可。
+# 品牌图标由 `pnpm brand:generate` 从 docs/brand/source 下的 SVG 统一生成。
 icon: build/icon.png
 
 # ── 协议与文件关联 ──────────────────────────────────────

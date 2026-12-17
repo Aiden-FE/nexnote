@@ -21,6 +21,8 @@ minimumReleaseAgeExclude:
 
 overrides:
   '@electron/get': 5.1.0
+  # Vite 7 同时接受 0.27/0.28；0.28.2 在 Windows 会因大输入临时文件删除 EPERM 导致构建失败。
+  'vite>esbuild': 0.27.7
 
 patchedDependencies:
   '@fortune-sheet/core@1.0.4': patches/@fortune-sheet__core@1.0.4.patch
