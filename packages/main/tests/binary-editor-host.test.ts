@@ -47,6 +47,7 @@ vi.mock('electron', () => ({
 }));
 
 import { BinaryEditorHostManager } from '../src/binary/binary-editor-host';
+import { validatePayload } from '../src/ipc/validation';
 
 function windowStub() {
   const children: unknown[] = [];
@@ -134,6 +135,39 @@ describe('binary host lifecycle and bounds (DEV-074)', () => {
     manager.setBounds('xlsx', 'sheet.xlsx', null);
     expect(win.contentView.removeChildView).toHaveBeenCalledTimes(1);
     manager.destroyAll();
+  });
+
+  it('temporarily detaches the active view while a DOM overlay is open', async () => {
+    const manager = new BinaryEditorHostManager();
+    const win = windowStub();
+    manager.attach(win as never);
+
+    await manager.open('xlsx', 'menu.xlsx');
+    const view = createdViews.at(-1)!;
+    manager.setActive('xlsx', 'menu.xlsx');
+    manager.setBounds('xlsx', 'menu.xlsx', { x: 240, y: 82, width: 550, height: 400 });
+    expect(win.contentView.children).toContain(view);
+
+    manager.setOccluded(true);
+    expect(win.contentView.children).not.toContain(view);
+    manager.setOccluded(true);
+    expect(win.contentView.children).not.toContain(view);
+
+    manager.setOccluded(false);
+    expect(win.contentView.children).toContain(view);
+    expect(view.setBounds).toHaveBeenLastCalledWith({ x: 240, y: 82, width: 550, height: 400 });
+    manager.destroyAll();
+  });
+
+  it('validates binary:host:setOccluded payloads', () => {
+    expect(validatePayload('binary:host:setOccluded', { occluded: true })).toBeNull();
+    expect(validatePayload('binary:host:setOccluded', { occluded: false })).toBeNull();
+    expect(validatePayload('binary:host:setOccluded', { occluded: 'yes' })).toMatchObject({
+      code: 'IPC_PAYLOAD_INVALID',
+    });
+    expect(validatePayload('binary:host:setOccluded', {})).toMatchObject({
+      code: 'IPC_PAYLOAD_INVALID',
+    });
   });
 
   it('delayed bootstrap: flush waits for ack, executes flush hook after ack, rejects on timeout', async () => {

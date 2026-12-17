@@ -21,3 +21,6 @@ minimumReleaseAgeExclude:
 
 overrides:
   '@electron/get': 5.1.0
+
+patchedDependencies:
+  '@fortune-sheet/core@1.0.4': patches/@fortune-sheet__core@1.0.4.patch

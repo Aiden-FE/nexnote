@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FileSpreadsheet,
   FileText,
@@ -49,6 +49,23 @@ export function TabStrip() {
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<DropHint | null>(null);
   const stripRef = useRef<HTMLDivElement>(null);
+  const menuOpenRef = useRef(false);
+
+  // Tab 菜单在主窗口 DOM 中渲染，原生 WebContentsView 层级更高；
+  // 菜单打开期间临时摘除宿主，关闭后恢复（不销毁编辑器会话）。
+  const setBinaryHostOccluded = (occluded: boolean): void => {
+    menuOpenRef.current = occluded;
+    void invoke('binary:host:setOccluded', { occluded }).catch(() => undefined);
+  };
+
+  useEffect(
+    () => () => {
+      if (menuOpenRef.current) {
+        void invoke('binary:host:setOccluded', { occluded: false }).catch(() => undefined);
+      }
+    },
+    [],
+  );
 
   const clearDragState = (): void => {
     setDraggingTabId(null);
@@ -103,6 +120,7 @@ export function TabStrip() {
     e.preventDefault();
     const tab = tabs.find((t) => t.id === tabId);
     if (!tab) return;
+    setBinaryHostOccluded(true);
     const store = useTabStore.getState();
     const idx = tabs.findIndex((t) => t.id === tabId);
     const pagePath = tab.pagePath ?? null;
@@ -138,6 +156,11 @@ export function TabStrip() {
       );
     }
     setMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
+  const closeTabMenu = (): void => {
+    setBinaryHostOccluded(false);
+    setMenu(null);
   };
 
   return (
@@ -269,7 +292,7 @@ export function TabStrip() {
         x={menu?.x ?? 0}
         y={menu?.y ?? 0}
         items={menu?.items ?? []}
-        onClose={() => setMenu(null)}
+        onClose={closeTabMenu}
         testId="tab-context-menu"
       />
     </div>
