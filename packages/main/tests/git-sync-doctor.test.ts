@@ -228,6 +228,53 @@ describe('DEV-128 actionable error copy', () => {
   );
 });
 
+describe('DEV-126 parameterized diagnosis copy', () => {
+  afterEach(() => setCurrentLanguage('zh-CN'));
+
+  it('interpolates WORKTREE_DIRTY counts and omits the repeated issue sentence from explanation', async () => {
+    for (const count of [1, 3]) {
+      const { doctor } = doctorWith(fakeGit({ changed: count }));
+      const diagnosis = await doctor.diagnose();
+      expect(diagnosis.issue.message).toBe(`工作区有 ${count} 个未提交变更`);
+      expect(diagnosis.explanation).toBe('当前分支 main');
+      expect(diagnosis.explanation).not.toContain('{count}');
+      expect(diagnosis.explanation).not.toContain('个未提交文件');
+      expect(diagnosis.explanation).not.toContain(diagnosis.issue.message);
+    }
+  });
+
+  it('interpolates ahead/behind counts in zh-CN without literal placeholders', async () => {
+    const ahead = await doctorWith(fakeGit({ ahead: 2 })).doctor.diagnose();
+    expect(ahead.issue.message).toBe('本地有 2 个提交待推送');
+    expect(ahead.explanation).toBe('当前分支 main；领先远程 2 个提交');
+    expect(ahead.explanation).not.toContain('{count}');
+
+    const behind = await doctorWith(fakeGit({ behind: 3 })).doctor.diagnose();
+    expect(behind.issue.message).toBe('远程有 3 个提交待拉取');
+    expect(behind.explanation).toBe('当前分支 main；落后远程 3 个提交');
+    expect(behind.explanation).not.toContain('{count}');
+  });
+
+  it('interpolates parameterized counts in en-US', async () => {
+    setCurrentLanguage('en-US');
+    const dirty = await doctorWith(fakeGit({ changed: 2 })).doctor.diagnose();
+    expect(dirty.issue.message).toBe('The worktree has 2 uncommitted changes');
+    expect(dirty.explanation).toBe('Current branch main');
+    expect(dirty.explanation).not.toContain('{count}');
+    expect(dirty.explanation).not.toContain('uncommitted files');
+
+    const ahead = await doctorWith(fakeGit({ ahead: 2 })).doctor.diagnose();
+    expect(ahead.issue.message).toBe('2 local commits are waiting to push');
+    expect(ahead.explanation).toBe('Current branch main; 2 commits ahead of remote');
+    expect(ahead.explanation).not.toContain('{count}');
+
+    const behind = await doctorWith(fakeGit({ behind: 3 })).doctor.diagnose();
+    expect(behind.issue.message).toBe('3 remote commits are waiting to pull');
+    expect(behind.explanation).toBe('Current branch main; 3 commits behind remote');
+    expect(behind.explanation).not.toContain('{count}');
+  });
+});
+
 describe('runtime-aware diagnose（DEV-127）', () => {
   it.each([
     ['REMOTE_OPERATION_FAILED', 'network', 'NETWORK_ERROR'],

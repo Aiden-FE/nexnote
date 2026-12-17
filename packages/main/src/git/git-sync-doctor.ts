@@ -67,16 +67,22 @@ const REPAIR_ACTION_KEYS: Record<GitRepairAction, string> = {
   'preserve-local-and-abort': 'git.doctor.action.preserve-local-and-abort',
 };
 
+type IssueCounts = { changed?: number; ahead?: number; behind?: number };
+
 /** 分类 / 修复命令预览这类用户可读服务状态在主进程按当前语言成文。 */
-function issueText(code: string): string {
+function issueText(code: string, counts?: IssueCounts): string {
   const key = ISSUE_MESSAGE_KEYS[code];
   // 未登记的 code 不应产生空消息：回退成 code 本身，保持可诊断而不是静默空白。
-  return key ? tCurrent(key) : code;
-}
-
-/** 已知 code 一律查词典成文；未知 code 保留调用方传入的运行时消息（已脱敏）。 */
-function issueMessage(code: string, runtimeMessage: string): string {
-  return ISSUE_MESSAGE_KEYS[code] ? issueText(code) : runtimeMessage;
+  if (!key) return code;
+  const params =
+    code === 'WORKTREE_DIRTY'
+      ? { count: counts?.changed ?? 0 }
+      : code === 'AHEAD_REMOTE'
+        ? { count: counts?.ahead ?? 0 }
+        : code === 'BEHIND_REMOTE'
+          ? { count: counts?.behind ?? 0 }
+          : undefined;
+  return params ? tCurrent(key, params) : tCurrent(key);
 }
 
 export class GitSyncDoctorError extends Error {
@@ -215,7 +221,7 @@ export function classifySyncIssue(input: {
     return {
       category: 'dirty',
       code: 'WORKTREE_DIRTY',
-      message: tCurrent('git.doctor.issue.WORKTREE_DIRTY', { count: input.changed }),
+      message: issueText('WORKTREE_DIRTY', input),
     };
   if (!input.remote)
     return {
@@ -233,10 +239,7 @@ export function classifySyncIssue(input: {
     return {
       category: 'non-fast-forward',
       code: input.behind > 0 ? 'BEHIND_REMOTE' : 'AHEAD_REMOTE',
-      message:
-        input.behind > 0
-          ? tCurrent('git.doctor.issue.BEHIND_REMOTE', { count: input.behind })
-          : tCurrent('git.doctor.issue.AHEAD_REMOTE', { count: input.ahead }),
+      message: issueText(input.behind > 0 ? 'BEHIND_REMOTE' : 'AHEAD_REMOTE', input),
     };
   return {
     category: 'unknown',
@@ -406,9 +409,8 @@ function planFor(
 /** 规则解释（AI 不可用时的降级文案）。 */
 function ruleExplanation(issue: GitSyncIssue, snapshot: GitDoctorStatusSnapshot): string {
   const detail: string[] = [
-    issueMessage(issue.code, issue.message),
     ...(snapshot.branch ? [tCurrent('git.doctor.status.branch', { branch: snapshot.branch })] : []),
-    ...(snapshot.changed > 0
+    ...(snapshot.changed > 0 && issue.code !== 'WORKTREE_DIRTY'
       ? [tCurrent('git.doctor.status.changed', { count: snapshot.changed })]
       : []),
     ...(snapshot.ahead > 0 ? [tCurrent('git.doctor.status.ahead', { count: snapshot.ahead })] : []),
@@ -417,7 +419,7 @@ function ruleExplanation(issue: GitSyncIssue, snapshot: GitDoctorStatusSnapshot)
       : []),
     ...(!snapshot.remote && snapshot.branch ? [tCurrent('git.doctor.status.noRemote')] : []),
   ];
-  return detail.join(tCurrent('git.doctor.status.separator'));
+  return detail.length ? detail.join(tCurrent('git.doctor.status.separator')) : issue.message;
 }
 
 /**
@@ -720,7 +722,7 @@ export class GitSyncDoctor {
     });
   }
 
-  /** 渲染层「忽略」：清空所有未消费票据。 */
+  /** 渲染层「收起提示」：清空所有未消费票据，不解决未恢复的事故。 */
   dismiss(): void {
     this.tickets.clear();
   }
