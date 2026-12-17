@@ -1,0 +1,6 @@
+{"operationId":"f360c5a9-e189-4caf-bca4-ad22b8b0e1cf","stage":"start","at":"2026-12-15T04:24:42.165Z","seed":"20261215","platform":"win32","node":"v22.20.0","git":"git version 2.56.0.windows.2","pid":29688}
+{"operationId":"f360c5a9-e189-4caf-bca4-ad22b8b0e1cf","stage":"scheduled","at":"2026-12-15T04:24:42.687Z","phase":"scheduled","sources":[],"retries":0,"rerunRequested":false,"dueAt":1797308982687}
+{"operationId":"f360c5a9-e189-4caf-bca4-ad22b8b0e1cf","stage":"pending","at":"2026-12-15T04:24:42.687Z","phase":"pending","sources":["resume"],"retries":0,"rerunRequested":false,"requestId":"3b894b08-3f3e-452d-826d-206cdc07fb54","firstAt":1797308682687,"lastAt":1797308682687}
+{"operationId":"650d7772-cb27-4908-a7f9-b26de994b4b7","stage":"running","at":"2026-12-15T04:24:42.692Z","phase":"running","sources":["resume"],"retries":0,"rerunRequested":false,"requestId":"3b894b08-3f3e-452d-826d-206cdc07fb54","firstAt":1797308682687,"lastAt":1797308682687}
+{"operationId":"650d7772-cb27-4908-a7f9-b26de994b4b7","stage":"blocked","at":"2026-12-15T04:24:43.325Z","phase":"blocked","sources":["resume"],"retries":1,"rerunRequested":false,"requestId":"3b894b08-3f3e-452d-826d-206cdc07fb54","firstAt":1797308682687,"lastAt":1797308682687,"code":"DIVERGED"}
+{"operationId":"f360c5a9-e189-4caf-bca4-ad22b8b0e1cf","stage":"passed","at":"2026-12-15T04:24:43.415Z"}

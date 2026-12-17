@@ -1,0 +1,725 @@
+{
+  "commit": "fa0170ebac82b0721bf0b7584ba268e914da3a1e",
+  "purpose": "internal-validation",
+  "matrix": {
+    "ubuntu-24.04": {
+      "desktop-empty": {
+        "runs": 200,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "6e3a4ef0-90cf-47da-a23a-809720170df6",
+        "sha256": "fb29c926964be415cf7bd750ad67c63bbef5c453cdffda5974443bb13f890a8f",
+        "git": "git version 2.56.1"
+      },
+      "minOverlapMs": 306,
+      "E0_E9_orders": [
+        24,
+        24
+      ],
+      "isolation-drill": {
+        "runs": 1,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "2c5f2d16-5bfb-448e-8e56-42c376e34ccc",
+        "sha256": "46ceed545ecb90a675162035149be597a7e5f80ee49a03edfe792e9caaf16620",
+        "git": "git version 2.56.1"
+      },
+      "paired-edits": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "79bdedda-0a73-445a-858f-33aca05bc0bf",
+        "sha256": "60ae1a75bfe711b4059675abf3727c1d4878ec04672e7cf2b3a5739cf6397ace",
+        "git": "git version 2.56.1"
+      },
+      "switch-load": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "eac99908-3a85-463e-aab6-5e3f055c578c",
+        "sha256": "2609df47be568a1d4b433a064b5b0c8a1707786e1fc5524c0b66605ca88ef82a",
+        "git": "git version 2.56.1"
+      },
+      "edited-data": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "869f45bf-61d3-49ba-8ba7-2727e5a698a0",
+        "sha256": "f237efaf91b3fca1d31aa796c5191afe0f47457995437f900670e7cf340005a9",
+        "git": "git version 2.56.1"
+      },
+      "conflict-rounds-merge": {
+        "runs": 50,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "19c4bee1-8557-41d7-8f5a-782e3b3bdd74",
+        "sha256": "e48903b34d739318a11e36a06363ea201a28072b424342599d7d1beb8117eedd",
+        "git": "git version 2.56.1"
+      },
+      "conflict-rounds-rebase": {
+        "runs": 50,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "df8ae0cd-19a6-4d72-9718-0f930baec190",
+        "sha256": "3939c0dbb5c65bcd12fe281d4bcc194f8d6cb0c87437084d60ad02993a9e5186",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-head": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "c3b49ae4-ac85-47ae-9293-59830665f555",
+        "sha256": "253d93a79a638a8906fa1e0a9978453af83d75debff65f4e3b03f7b75f79d2af",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-index": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "6fa683ea-00f8-40ee-9495-b0851d215165",
+        "sha256": "8c3e570af103974dc6b7ed56b72b9a9f9a4ecb404b53b65d37ad475b4f66bdef",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-worktree": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "b7534708-77d3-4652-9a20-a06b2d781dd1",
+        "sha256": "358be7c82df14e2ec781461aa8c2fcde103461bec5f112681f20a12af7de1a9a",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-lease": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "4e41631e-008d-4f16-b5ed-21011edfc715",
+        "sha256": "710acdc677579b3fb1e828adea42a993bf8a67bd3976c4129955c4fc90ffa8a5",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-root": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "04b17406-e9e8-44d2-b64f-0cc98ef63da8",
+        "sha256": "6b6fb2e4bce5268e24b7e1222a82574ce4c0b9a811ec20413e60dceb2c0a34d8",
+        "git": "git version 2.56.1"
+      },
+      "terminate-fetch": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "46b9fe16-5940-4fb7-9f41-d318c1fd76a8",
+        "sha256": "390eb7ba93f27c2e3c0ed707136a3eb56a7a9a3223c1afc67440eeef368fc4a9",
+        "git": "git version 2.56.1"
+      },
+      "terminate-ff-after": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "992121de-8ecb-47db-ae72-f275ff333286",
+        "sha256": "336caaa7ea2273f389282cc21797c884b6632c491dd4e74563f0f5b224cec462",
+        "git": "git version 2.56.1"
+      },
+      "terminate-push": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "b514a636-18ba-4b1d-837f-8feceed1c4b7",
+        "sha256": "a879e685be43aec371970a749a3a9e8c4e1c770e83e12e5797f04f0072638994",
+        "git": "git version 2.56.1"
+      },
+      "terminate-write": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "ddcff767-7df5-47dd-89b0-b7264e3f7361",
+        "sha256": "a8e9effb2350fdad940492495aee03c5dd485316ade911ac09242146b5acb39d",
+        "git": "git version 2.56.1"
+      },
+      "terminate-lease": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "a8a9eb55-d920-4180-ac95-be041c9ce088",
+        "sha256": "db5a2b60b817e00e0bbc11b31d69d2ed54afc4b514c5e05f97383013c3175ecb",
+        "git": "git version 2.56.1"
+      },
+      "mixed": [
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261215",
+          "operationId": "11a6e4bc-c2e3-496d-bc30-0be2d1bc2d52",
+          "sha256": "672b5fc482689a4027ca23dbdab360ae0be7ec52f2710ea587006868b6d1a377",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261216",
+          "operationId": "dafc77e3-bbd9-4f47-a0ae-0fb42777dab9",
+          "sha256": "4eff9b58cca328776060e0ad8f95cf8f5e421a4e49f49e712d9ad735501fa2f7",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261217",
+          "operationId": "571eace8-d176-4c14-a059-10197463e3ed",
+          "sha256": "c867114799b202098795de527c7729378c1a488a507e6f9a444fd0fee4d7610d",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261218",
+          "operationId": "4e7581d9-8263-4747-a369-afaa3cd93851",
+          "sha256": "839ec0b164f99fe8780b3facdfe8eb42f2454b342dc529ae902549aba8f885e6",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261219",
+          "operationId": "a3b85749-53b3-4d6a-9f41-51857c612f7a",
+          "sha256": "157aeefa3b78061272f88376721bde44df62bbcd3e4373f75a881291c202af1a",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261220",
+          "operationId": "f1d34611-4536-4adc-9e2d-9275197b44e2",
+          "sha256": "f8312af363563e61e2abf4050f879d0f87dae3355c83b9547ca64df8a0483540",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261221",
+          "operationId": "99718914-7660-4707-8e0f-10ce31e080de",
+          "sha256": "8a692e525914b9cca21f33f494a19340268af4d3523366b1366e5457ce558f51",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261222",
+          "operationId": "46377fa8-28cb-4413-bc6a-d580a1bd05af",
+          "sha256": "278fdc004fe5f5261ba9b7a1d6b6068eaf213a424f1775d50717c1adf1cbaa2b",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261223",
+          "operationId": "13d7669e-7cf0-43ca-9fb6-ea49327502f6",
+          "sha256": "6738698de61e58fad9b0a67c3d73d3189b5c19e3b33cbe94b8fef145c6791825",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261224",
+          "operationId": "722187a8-1024-461a-bcce-8f553ecbd873",
+          "sha256": "8f9b0cd2dd9868f25fd9d959f924f4b1d306978f7965aa4767adfe05dde0fbbc",
+          "git": "git version 2.56.1"
+        }
+      ]
+    },
+    "windows-2022": {
+      "desktop-empty": {
+        "runs": 200,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "cdb20ef7-38a4-4e43-9ea4-259057f4932f",
+        "sha256": "43f531fbd6e57f312e377051091b6b8a811fcd829a57a573c7ab44cab304dc86",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "minOverlapMs": 1150,
+      "E0_E9_orders": [
+        24,
+        24
+      ],
+      "isolation-drill": {
+        "runs": 1,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "161b2b78-4ef8-411d-8d8c-14026216e85d",
+        "sha256": "06bd65f3237e97fa934d3b93e07eb09987ba70e23f1e5415ac5b1a66a8c8c871",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "paired-edits": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "8c245220-bddd-44cb-8ae2-a392bacafbe9",
+        "sha256": "c0167c25135c79700886343b911b882d559342789a04076cf30d0a0ef655105f",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "switch-load": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "ccef9ffd-192a-4c2d-9e27-601533065959",
+        "sha256": "417dbc557d7517abdbd48e6f27c69b8ae8a4f6161b4cfc7ba220ab7c0bb8f261",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "edited-data": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "073bae04-d0df-4c90-9eed-48003e5e16a7",
+        "sha256": "6108f96f8e6848490386b95460a0df08da7cdbaddaf40cf62291da589bcea786",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "conflict-rounds-merge": {
+        "runs": 50,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "35863dca-e479-424e-952a-401f81a10f54",
+        "sha256": "f2608dd7db42d9826be575de1f10183b76e97b3f38494ca57fddda34196927e4",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "conflict-rounds-rebase": {
+        "runs": 50,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "0336ef20-60c3-4cf7-a14f-c1b14e1da5b3",
+        "sha256": "ab42dbf04f8d05cfbb6e235c8210eb147f46df5b396d5bde69a093950f2e7cb0",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-head": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "eb5670b0-0aac-43c9-adec-0864bc9b90cc",
+        "sha256": "4785994390787df3245f22e4d71885df2d0a05d426223e0e44c9e8aaae9035d7",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-index": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "d260af8f-c1c7-4a64-aa8b-ca9c24160659",
+        "sha256": "2bee226f717f0fa97d2506e6de413809c622240007ac1dfe73e8b4e84aeec930",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-worktree": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "9c686efd-6fc3-44ea-a680-aef7647435af",
+        "sha256": "0772c3c35604e22795e9ac97b6fdf8022ddc32e5af850e8ed5de638624126efa",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-lease": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "9c7a94a4-3874-4b88-93bd-1c309a781205",
+        "sha256": "2a76cca776b0c09ce720df6db99af38e887353bfc7c250596641cecdef62b885",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-root": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "599a2e7c-3078-45ad-9f50-841dbf69b548",
+        "sha256": "14c36c2cc184ad3e1f487b77a7055aa3024c9d6d0eaceb35d51f442cf434428c",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-fetch": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "62194dff-e53a-4677-adc6-1a22116aa627",
+        "sha256": "030dd2034f3ca90cabb0cb08ab43bc440e6648941a9ce58f3a302b0e033db6ce",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-ff-after": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "8a6cdad4-def6-497b-ade0-a06934df0ba8",
+        "sha256": "0c4c4a010badb78b8c5a83f3f44b2396a710da7e12afa708d2a9702ac4f019e7",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-push": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "6add8de1-8874-43de-84ae-346a84f46881",
+        "sha256": "9e53f179f54c75993db7ba0ff6b2c792bb1eb39b18b2927224168256d14b035a",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-write": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "f4554e58-357d-48df-8834-e6156f27064f",
+        "sha256": "dcba7bc8e881164b4a69798a86e93048c781c2437ca5aa51d67b89824b8bfbd4",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-lease": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "7b144ea3-3a70-4b39-bc69-7ea0f1da5946",
+        "sha256": "7c3e31f9fca7c05318198c64ea01e1896e23d7ce8d58d00c7e520c3c436df5b8",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "mixed": [
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261215",
+          "operationId": "d2e58764-3967-44e8-96e6-1a0ad2cac93e",
+          "sha256": "56beda77c9b73a4b8d03dc3ef30ad7e44e2caec8836d956485b6462f0dc50765",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261216",
+          "operationId": "7e08f725-11e6-49bc-88d2-56cebe7b8040",
+          "sha256": "0b7ffacb808d481baeb4faea9bf7482361c87080b131525f97af80063875d9cc",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261217",
+          "operationId": "e5769c74-adbb-409e-9af6-095a4065a84d",
+          "sha256": "cc2d45c76cf677fd344647b76bfdcb0f7cf291116f8edb1006e23c082090f480",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261218",
+          "operationId": "c87a310d-9de2-42c3-a8fe-b42cf9cdd9f9",
+          "sha256": "298a8963f6fbf9e8701c932d8c343181aa2b1f86836df48536eba3b1aa0fbf40",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261219",
+          "operationId": "a2571552-25d2-49b2-949c-1f7b26405667",
+          "sha256": "911b6dbcb230feed3f438bcd3031349e90a4f84f538a7713f4486b963f364e60",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261220",
+          "operationId": "047cba53-87d9-47e5-a7e9-b1d0f65247e4",
+          "sha256": "51099189de628cdcd8ec54c81e252ddf11d7f802bd4bb223293083f43c3ec2c5",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261221",
+          "operationId": "0c0aec1b-ddf1-4d24-82dc-eabc74ede9f7",
+          "sha256": "0380f8326ad3f33f871fbcd95e1612a361f0d73903d33f323205924df8c2f45b",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261222",
+          "operationId": "5c5649db-3741-4bc8-bc02-9e519998f585",
+          "sha256": "6509512c56152553e245a7ab1afebf2581e91253675c004bbf77db8c78ac64b1",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261223",
+          "operationId": "53865f63-e63d-4f34-80e7-16b6e1cb26e7",
+          "sha256": "f571448c15a1e90cb9f0ce5a01331ef4cb9b30e98ae92fb13e015da19785b77d",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261224",
+          "operationId": "3dca2593-e65f-49ef-936f-5786a8522bc4",
+          "sha256": "3ef31a695e9273e11e976a1fef0770c336cb356135872ec066ab4544fb2d6492",
+          "git": "git version 2.56.1.windows.2"
+        }
+      ]
+    }
+  },
+  "smoke": {
+    "windows-2022": {
+      "commit": "fa0170ebac82b0721bf0b7584ba268e914da3a1e",
+      "platform": "win32-x64",
+      "file": "NexNote-0.0.39-win-x64.exe",
+      "installerSha256": "2d8b7f400b05b64b95c9bda60b4a9c8644811862e134465cb1ee1692e1fb18f3",
+      "previous": "1d29ad19c4c03c1b86f89c8567a0aa7b1cd1ba59844492d14074a30b21007155",
+      "head": "cf099e165704545b42cb33262309b46da39953b1",
+      "original": "45f9837b6f3e74bbd2081effda868c5e56bd3decee6cd47cba707cfa4e469222",
+      "before": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "after": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "installedVersion": "0.0.39",
+      "upgrade": true,
+      "installedTrace": "8726a3fd12cdb4e532e70928ec9c79eb7f6a539eea8b3e332d6da61879392931",
+      "uiTrace": "5e6a0c7a2e78bd4b3369001b8c009bbc1d3663aaf0cfc70fb21ea6be718e90e4",
+      "checks": 271,
+      "failures": [],
+      "performance": "fps=62.0 wheels=125 zoomed=true cachedEdges=2002 maxWheelMs=22.9 maxFrameMs=84.8",
+      "firstPid": 4528,
+      "restartPid": 6392,
+      "networkRetryMs": 307991
+    },
+    "macos-26": {
+      "commit": "e85478a65f520859a67bcd195f2a65e2691fe578",
+      "platform": "darwin-arm64",
+      "file": "NexNote-0.0.39-mac-arm64.dmg",
+      "installerSha256": "4adf284dd7d1b203f77e4ecd7aa0be0a8b03457eaa15a4571343cd33020ceb5d",
+      "previous": "f64f9ad37629a0b7ab4b32c349b609e32e4f11f460cd81e54af44381655d4af4",
+      "head": "b9ea31bf4cc8efbf4b54fee2cfe47608f4a48077",
+      "original": "45f9837b6f3e74bbd2081effda868c5e56bd3decee6cd47cba707cfa4e469222",
+      "before": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "after": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "installedVersion": "0.0.39",
+      "upgrade": true,
+      "installedTrace": "7d894d0e50cfb96c305a5a6d82531549ccbd6f1685876278058d6400ad0655c8",
+      "uiTrace": "8c87e96481a98163a7df1177908fe50ccd91d4b5916870de0ea06d5bfde8ee5a",
+      "checks": 271,
+      "failures": [],
+      "performance": "fps=59.5 wheels=120 zoomed=true cachedEdges=2002 maxWheelMs=10.6 maxFrameMs=54.4",
+      "firstPid": 11134,
+      "restartPid": 11221,
+      "networkRetryMs": 302881
+    },
+    "macos-15-intel": {
+      "commit": "fa0170ebac82b0721bf0b7584ba268e914da3a1e",
+      "platform": "darwin-x64",
+      "file": "NexNote-0.0.39-mac-x64.dmg",
+      "installerSha256": "0d0905795729950e239a8bf8c507ae2c473544c09fd7f5c332af94b66a35b481",
+      "previous": "44827b41e50b35956af2a6cc74dafd28ebe83053e61f32293a2b7963589afc53",
+      "head": "09206cc812406d52846354b9a9d2f237aa56a250",
+      "original": "45f9837b6f3e74bbd2081effda868c5e56bd3decee6cd47cba707cfa4e469222",
+      "before": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "after": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "installedVersion": "0.0.39",
+      "upgrade": true,
+      "installedTrace": "d0880e45358109bef481988140ff6613b87eec24e5c158a9617c525a2fd60841",
+      "uiTrace": "77202aa36b538e23dfb25fa7976376d2af6040892fde72b9499f4c71843fed80",
+      "checks": 271,
+      "failures": [],
+      "performance": "fps=38.2 wheels=78 zoomed=true cachedEdges=2002 maxWheelMs=31.4 maxFrameMs=131.0",
+      "firstPid": 15270,
+      "restartPid": 15333,
+      "networkRetryMs": 303527
+    },
+    "ubuntu-24.04": {
+      "commit": "fa0170ebac82b0721bf0b7584ba268e914da3a1e",
+      "platform": "linux-x64",
+      "file": "NexNote-0.0.39-linux-x86_64.AppImage",
+      "installerSha256": "ca4d956ce0ccba717360d1673f699630da419eef80d11c6b3e3677948b1d501d",
+      "previous": "1986b0e19f53e5406164bc090966498a2f815bdba45df5ffecedc431d20583f3",
+      "head": "e9643006e1a178d3b21c4cd808985cccc57ff617",
+      "original": "45f9837b6f3e74bbd2081effda868c5e56bd3decee6cd47cba707cfa4e469222",
+      "before": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "after": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "installedVersion": "0.0.39",
+      "upgrade": true,
+      "installedTrace": "4d9186d17cb111a7d2e5f7bb2c79e69063fba4327851bb1e35856b4ac2e4a9e1",
+      "uiTrace": "a67e86412b9943d98fc2d7bed4959f3abf9b7770f17e1d91abb01b6e7f7e2044",
+      "checks": 271,
+      "failures": [],
+      "performance": "fps=59.0 wheels=118 zoomed=true cachedEdges=2002 maxWheelMs=12.9 maxFrameMs=53.1",
+      "firstPid": 5474,
+      "restartPid": 5605,
+      "networkRetryMs": 301886
+    }
+  },
+  "run": {
+    "conclusion": "failure",
+    "created_at": "2026-12-16T09:24:13Z",
+    "head_branch": "codex/sync-validation",
+    "head_sha": "fa0170ebac82b0721bf0b7584ba268e914da3a1e",
+    "html_url": "https://github.com/Aiden-FE/nexnote/actions/runs/49763422541",
+    "run_attempt": 1,
+    "status": "completed",
+    "updated_at": "2026-12-16T10:19:22Z"
+  },
+  "armRetry": {
+    "cancelled": {
+      "conclusion": "cancelled",
+      "id": 153303743080,
+      "runner_name": "",
+      "steps": []
+    },
+    "jobs": [
+      {
+        "completed_at": "2026-12-16T10:02:13Z",
+        "conclusion": "success",
+        "id": 153314302551,
+        "name": "smoke (macos-26, --mac dmg --arm64, darwin, release/mac-arm64/NexNote.app/Contents/MacOS/NexNote)",
+        "started_at": "2026-12-16T09:46:18Z",
+        "status": "completed"
+      }
+    ],
+    "run": {
+      "conclusion": "success",
+      "created_at": "2026-12-16T09:41:14Z",
+      "head_branch": "codex/sync-validation",
+      "head_sha": "e85478a65f520859a67bcd195f2a65e2691fe578",
+      "html_url": "https://github.com/Aiden-FE/nexnote/actions/runs/49766539278",
+      "run_attempt": 1,
+      "status": "completed",
+      "updated_at": "2026-12-16T10:02:14Z"
+    }
+  },
+  "failedJobs": [],
+  "manifestSha256": "c3d2788cc0f7042ce5d523966da93ff7143468c364ded3ae02a7a6ed57f8dfc9",
+  "files": {
+    "sync-windows-2022-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-lease-7b144ea3-3a70-4b39-bc69-7ea0f1da5946.jsonl": "7c3e31f9fca7c05318198c64ea01e1896e23d7ce8d58d00c7e520c3c436df5b8",
+    "sync-ubuntu-24.04-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-write-ddcff767-7df5-47dd-89b0-b7264e3f7361.jsonl": "a8e9effb2350fdad940492495aee03c5dd485316ade911ac09242146b5acb39d",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/manual-recovery-0-d5d9eb2b-7547-41a8-b194-0168527d5a33.jsonl": "0c70b10927f1b82a36c01d565c9f480f3e01a246b027ae7c6f227c1bac0640cb",
+    "mixed-ubuntu-24.04-20261215-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-11a6e4bc-c2e3-496d-bc30-0be2d1bc2d52.jsonl": "672b5fc482689a4027ca23dbdab360ae0be7ec52f2710ea587006868b6d1a377",
+    "sync-windows-2022-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-fetch-62194dff-e53a-4677-adc6-1a22116aa627.jsonl": "030dd2034f3ca90cabb0cb08ab43bc440e6648941a9ce58f3a302b0e033db6ce",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/debounce-lock-4ba34b32-b843-4336-96ea-5b21ef278fec.jsonl": "ea905a41ffc4e79c0b0152fd678dc7b37df7f60e8a8949a0bfc3966588f41268",
+    "sync-ubuntu-24.04-paired-fa0170ebac82b0721bf0b7584ba268e914da3a1e/paired-edits-79bdedda-0a73-445a-858f-33aca05bc0bf.jsonl": "60ae1a75bfe711b4059675abf3727c1d4878ec04672e7cf2b3a5739cf6397ace",
+    "mixed-ubuntu-24.04-20261223-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-13d7669e-7cf0-43ca-9fb6-ea49327502f6.jsonl": "6738698de61e58fad9b0a67c3d73d3189b5c19e3b33cbe94b8fef145c6791825",
+    "sync-ubuntu-24.04-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-ff-after-992121de-8ecb-47db-ae72-f275ff333286.jsonl": "336caaa7ea2273f389282cc21797c884b6632c491dd4e74563f0f5b224cec462",
+    "sync-windows-2022-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-write-f4554e58-357d-48df-8834-e6156f27064f.jsonl": "dcba7bc8e881164b4a69798a86e93048c781c2437ca5aa51d67b89824b8bfbd4",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-ff-before-068fe445-ff28-4966-b3b1-93ea2acf4220.jsonl": "ec36572140eb71edd7c7b0bb66cb5bcb8221b462c452446ffd4c1d732b625c7e",
+    "mixed-windows-2022-20261221-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-0c0aec1b-ddf1-4d24-82dc-eabc74ede9f7.jsonl": "0380f8326ad3f33f871fbcd95e1612a361f0d73903d33f323205924df8c2f45b",
+    "sync-windows-2022-conflict-fa0170ebac82b0721bf0b7584ba268e914da3a1e/conflict-rounds-rebase-0336ef20-60c3-4cf7-a14f-c1b14e1da5b3.jsonl": "ab42dbf04f8d05cfbb6e235c8210eb147f46df5b396d5bde69a093950f2e7cb0",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/config-staged-1ab3605a-dda1-49b0-b35d-044275c14ba0.jsonl": "611d5cce2dad15e20cfe525390bd9e009a758ef897e145fbd71ee05a98ea7c07",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/visibility-0eec48fe-01ae-4440-85fe-cb27ced90dcb.jsonl": "c2d79d840715c7eda1aa9eba42d02816de14817b14145cd4c5d6be9f664c8c68",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-migrate-after-4f20fc65-3991-4538-9e1d-9631925b5554.jsonl": "5f7f77482e227f023609a7ef8e4c3cb01a105b36c7815739d3dd0836b8054d8b",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/local-commit-after-index-8ebb3720-b5a0-4030-8d39-0187a17299c2.jsonl": "bde5fe4c41d3a9c009aba2635f82679c39bb80e1f27874577c87b28d4c28f0c0",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/sidecar-visible-adf2215c-e72c-4937-8468-0a9d7f985820.jsonl": "630c6c97e657ffe508ec11a2edc74d36e40fd44fdb31a2dffb2644011f556ff2",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/manual-recovery-0-2f18f187-d504-42f7-b5b0-9b98c934b4f8.jsonl": "e9cfbd9fb5c5e91a77a4ee81beffc3128314de1860e4da30de437e344ddeef37",
+    "mixed-windows-2022-20261220-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-047cba53-87d9-47e5-a7e9-b1d0f65247e4.jsonl": "51099189de628cdcd8ec54c81e252ddf11d7f802bd4bb223293083f43c3ec2c5",
+    "mixed-windows-2022-20261218-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-c87a310d-9de2-42c3-a8fe-b42cf9cdd9f9.jsonl": "298a8963f6fbf9e8701c932d8c343181aa2b1f86836df48536eba3b1aa0fbf40",
+    "installed-windows-2022-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade.json": "6c8316408cc3bfad1782a4a7757310832ce356f08f76e349a2fcac5f281bef3a",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-drift-d047b682-1de7-43a6-b2da-36d9cae7451f.jsonl": "d42e7f9f7ac1f98a7ca96117620ff3ca38e9111fd23193bbcb4e1ec89cb87341",
+    "mixed-ubuntu-24.04-20261216-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-dafc77e3-bbd9-4f47-a0ae-0fb42777dab9.jsonl": "4eff9b58cca328776060e0ad8f95cf8f5e421a4e49f49e712d9ad735501fa2f7",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/fetch-anomaly-true-8fe3559b-ae4a-4bf5-bc38-2ba093afdebf.jsonl": "1276e7d6249fb13f0dc4510119fa47f89c1a035bc1885e1db2ab0c9ee7730bb9",
+    "sync-windows-2022-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-ff-after-8a6cdad4-def6-497b-ade0-a06934df0ba8.jsonl": "0c4c4a010badb78b8c5a83f3f44b2396a710da7e12afa708d2a9702ac4f019e7",
+    "mixed-ubuntu-24.04-20261224-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-722187a8-1024-461a-bcce-8f553ecbd873.jsonl": "8f9b0cd2dd9868f25fd9d959f924f4b1d306978f7965aa4767adfe05dde0fbbc",
+    "sync-windows-2022-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-push-6add8de1-8874-43de-84ae-346a84f46881.jsonl": "9e53f179f54c75993db7ba0ff6b2c792bb1eb39b18b2927224168256d14b035a",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/incident-restart-64ad6083-262c-4e44-8e37-4c1f7026d824.jsonl": "b6d29394cc432d6756defef2b24b63359af0b4746e4e68e4da30feee1d6db851",
+    "installed-macos-26-e85478a65f520859a67bcd195f2a65e2691fe578/installed-sync.jsonl": "7d894d0e50cfb96c305a5a6d82531549ccbd6f1685876278058d6400ad0655c8",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/local-commit-after-index-501419db-b7db-4c4c-95e8-cb50bd286331.jsonl": "47fbfdba0c5c093823b30e0eddec2a50bfb1eadb67764cb2138a9feda6c61f00",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade-before-index-1938e3d5-e395-48c9-8bbe-dd45c8ed9740.jsonl": "3401fd9ddb91a3667a9cb5bf8c71bd7669b07c3858fc7203c3328a761ff1b5c0",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/queued-late-lock-975a6024-9d56-4ab1-beda-e6ab4edc0358.jsonl": "c3ede96c0b6512fdccc3793e7a52fad9c083d9cba117ea08676e502a5c6e93f4",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/manual-recovery-300-904740f1-8beb-434a-a8f2-3c97a875e0fd.jsonl": "cffc6f5d81894dd942dbf393e3ead84e304e29dd847cf4bf54f24956d9686e50",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/failed-repair-c9f94cb2-7784-465b-b843-98c90577a345.jsonl": "968b2ddd4c19739640875ad69ecf7b037638e97eb3b6ed470fae5fb6155c53c8",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/local-commit-drift-437185bb-f439-4d8a-89c2-ad218683e060.jsonl": "f14062b73701bb8c87ce768659caab1d83043f2f1688592dc09c0aeb350603e3",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/local-commit-drift-2de40eab-f7df-4550-b031-a5d7f2a10a30.jsonl": "d7220873f5d580cfaff584eec391ba733c5bad87aa405fd04051a3a75671ff6f",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/config-upgrade-modified-97fb45b2-2240-4359-8a8a-5e75372f84a0.jsonl": "a9f9d6348ed5334b42a0b26fd598be317fa76c0e2e1692d205da2c36a4ce0932",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/config-upgrade-clean-dd063174-59d2-4560-95d9-f96793ebf168.jsonl": "2e63e086db24b4550af69dd4981e19d44099f4c964ee97aecc970f78a31d6e86",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/migration-exit-f98f1cdb-2a42-4d46-83ce-4e1e24ac4fcb.jsonl": "b37327b9b5a7a87ccacd4a00a9be9c0ce093fba999e9c6730c28a8f0aeb4f3ae",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/migration-exit-06d5aa64-ddd0-4464-93ab-df2e1dc7dd95.jsonl": "4d999497a4fcd05048840cb3436c68a19472f0cf52247971567fa2ae1a310627",
+    "sync-windows-2022-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-root-599a2e7c-3078-45ad-9f50-841dbf69b548.jsonl": "14c36c2cc184ad3e1f487b77a7055aa3024c9d6d0eaceb35d51f442cf434428c",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-ff-before-43f564ca-c6bd-414d-95d6-047c732520e0.jsonl": "cfa8799e9e793ce395e861574a291daf1bda509e4e59e902043aa40fee75fe07",
+    "mixed-windows-2022-20261216-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-7e08f725-11e6-49bc-88d2-56cebe7b8040.jsonl": "0b7ffacb808d481baeb4faea9bf7482361c87080b131525f97af80063875d9cc",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/incident-unlock-d085189f-013f-491c-bb9f-1ee01dcc4020.jsonl": "d6dfb955c0d515473c8e3821240d481c72d0d75bd77a82be2749509edb14842c",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/failed-repair-0ae986f9-ec7d-4de5-b292-cb4c3f4aae08.jsonl": "384d5ae45be695a84f51e2b47cbcfb977a8350df50b26e4999db27e217f3e234",
+    "sync-ubuntu-24.04-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-worktree-b7534708-77d3-4652-9a20-a06b2d781dd1.jsonl": "358be7c82df14e2ec781461aa8c2fcde103461bec5f112681f20a12af7de1a9a",
+    "sync-windows-2022-conflict-fa0170ebac82b0721bf0b7584ba268e914da3a1e/conflict-rounds-merge-35863dca-e479-424e-952a-401f81a10f54.jsonl": "f2608dd7db42d9826be575de1f10183b76e97b3f38494ca57fddda34196927e4",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/config-upgrade-corrupt-cddb9af9-15ee-4628-a06c-ea5ce2ac8c54.jsonl": "e9e1173a36360b0c6cb998e29fe3d835f989d992a0d9bc875252e598e503fa49",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-ff-after-beab0e9f-6af8-4fd0-964f-d6ea4eeec06c.jsonl": "390572e4066cee6f46588a18877235af125acd283a6ee49ddb2dad66d0b7b271",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-ff-after-77dfc628-2506-4a4d-8699-0abbcfc672cb.jsonl": "adadc5fbb2c2f21ef73e3ac233cac5f3b77840011cb0900a0ef3384fb337fd65",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/local-commit-before-index-c14dfcdf-edee-4e4e-8534-c794202f8391.jsonl": "43b3145cd718bd1e028ac090fc62cc47f0cd1fc471b753410a4456c0884a4a0b",
+    "mixed-windows-2022-20261219-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-a2571552-25d2-49b2-949c-1f7b26405667.jsonl": "911b6dbcb230feed3f438bcd3031349e90a4f84f538a7713f4486b963f364e60",
+    "sync-windows-2022-paired-fa0170ebac82b0721bf0b7584ba268e914da3a1e/paired-edits-8c245220-bddd-44cb-8ae2-a392bacafbe9.jsonl": "c0167c25135c79700886343b911b882d559342789a04076cf30d0a0ef655105f",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/config-staged-6202943c-aecd-4392-925d-7e900ba787c2.jsonl": "64b8fab930fe481ddb3cfc6f060c380d29f52e2bb2d9b8237153c84d07170cb1",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade-backup-c78eded4-9c90-463f-ac33-aff9f8926cbc.jsonl": "e2bc9852da5fe6b65de91165be68fe9580222f8548e61e5704a995b5a516ac83",
+    "installed-macos-15-intel-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade.json": "3b0457cd5a4fae129530b4ecb6d3d3e4e997d47ce085dd654aaf54b9f56dd6a9",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/external-index-lock-16f50e2b-9438-4c44-afea-e7449a470592.jsonl": "c99e066064f77931e7e7d1ed330041b175b2c140f43903b485dc853781c0104d",
+    "sync-ubuntu-24.04-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-fetch-46b9fe16-5940-4fb7-9f41-d318c1fd76a8.jsonl": "390eb7ba93f27c2e3c0ed707136a3eb56a7a9a3223c1afc67440eeef368fc4a9",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/debounce-lock-9ecc7b71-d472-4e86-97e0-8ecfb548f373.jsonl": "e9e88ed12c989b63cde7939fadb39af56893a188190c8be98a0d0e6833eccf00",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/status-index-28dad08f-6a5d-43d9-909e-439c93188d95.jsonl": "326bea9f792a17b24cb38acb26e34504b84812649cafc502eefa7df887c7d626",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-rebase-13ca9ffa-38c5-48ee-9e7c-64197ef9741d.jsonl": "ed62142c00c3bc446b0985f90a6af395f907d0c3e50241508a6de556aed9d5d8",
+    "sync-ubuntu-24.04-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-root-04b17406-e9e8-44d2-b64f-0cc98ef63da8.jsonl": "6b6fb2e4bce5268e24b7e1222a82574ce4c0b9a811ec20413e60dceb2c0a34d8",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-merge-f1591c1a-3803-4a48-8371-1ba316b64ed9.jsonl": "d45093886ccaf16e5b3aec16fa28d6d6478f8cf049e866ab7ac52d3e5c094ae0",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade-after-index-be330658-f6e1-4cc2-bbb0-71fb596df234.jsonl": "fda7a02e84c1b124e737324f40c01c4707632f47c5379f82ae810549f0b26e86",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/capacity-2018225d-1da3-4c97-a4b4-74fa2a87185f.jsonl": "5470341d522cf34aa8e22c723ffb394c4c3d6f06b0d2c751379cc559abd0198a",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade-before-index-df61eca2-18d3-4aa6-9ad3-6943c47af35c.jsonl": "7e34730fe8913de84da7fb3b64cc6ce82e85140a38f54c10d3678b0d9e4cfa0d",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/fetch-anomaly-true-fb7635fa-6867-48da-a107-67ea2b4df716.jsonl": "e08a9d301bf21ebd63ada4fcba8ad7e341d10fd8b25965496990f8731594585d",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/sidecar-visible-72022c78-6c22-43eb-9f71-d254f9631c1f.jsonl": "d38372a06418f810e7382043e70bc46197f67d3db5c58bdf9184d2ed92487a16",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade-backup-601ed904-7977-42bd-973a-608fd36314d7.jsonl": "35b1f1aeb147dd396a9fa5a1510cbe2de253939070808e1f2b5735e03385cc1f",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/identity-693b343d-1651-4c66-98df-746457d1d26a.jsonl": "e406d57cb3d7a85728d550b60a8de41341c722f18acc783c3d593f6eafa1d870",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/config-upgrade-clean-00e46379-e592-41ec-8283-6fde092ce2a9.jsonl": "62093cccb060573c5a6cafd2c0a7c17baa4de477666a4a4ce9ceee581bf2cb63",
+    "mixed-ubuntu-24.04-20261217-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-571eace8-d176-4c14-a059-10197463e3ed.jsonl": "c867114799b202098795de527c7729378c1a488a507e6f9a444fd0fee4d7610d",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-rebase-e0b96839-624a-4969-ace7-88f821677799.jsonl": "17e8003afe4ee42ef8165df647943d6d8d0f5c807bd433b405ccafdc93ae4c40",
+    "sync-ubuntu-24.04-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-lease-4e41631e-008d-4f16-b5ed-21011edfc715.jsonl": "710acdc677579b3fb1e828adea42a993bf8a67bd3976c4129955c4fc90ffa8a5",
+    "mixed-ubuntu-24.04-20261221-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-99718914-7660-4707-8e0f-10ce31e080de.jsonl": "8a692e525914b9cca21f33f494a19340268af4d3523366b1366e5457ce558f51",
+    "sync-windows-2022-switch-fa0170ebac82b0721bf0b7584ba268e914da3a1e/switch-load-ccef9ffd-192a-4c2d-9e27-601533065959.jsonl": "417dbc557d7517abdbd48e6f27c69b8ae8a4f6161b4cfc7ba220ab7c0bb8f261",
+    "mixed-windows-2022-20261217-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-e5769c74-adbb-409e-9af6-095a4065a84d.jsonl": "cc2d45c76cf677fd344647b76bfdcb0f7cf291116f8edb1006e23c082090f480",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/timeline-d4c0296d-b9df-456d-bebc-25bb6ee501c9.jsonl": "3b2d15e84b6fc582d29fed6a7d00e55395ce3821a82c62ceef13ff1cf5de19c0",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/status-index-ac4d2e72-7bfd-4f2a-8453-be05039b579c.jsonl": "f22a7e6a6f5bb4d8ff68cda4012fccecf625837e5580abb89479fab1b761c834",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/timeline-b9a12781-7e27-4c2d-b2d3-cd8f1ea6566f.jsonl": "2bc2a05d37ecab8508e5747d4c2a91dea73c335c2e7b20a06d4b55c17e8f466d",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/desktop-empty-cdb20ef7-38a4-4e43-9ea4-259057f4932f.jsonl": "43f531fbd6e57f312e377051091b6b8a811fcd829a57a573c7ab44cab304dc86",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-drift-d6a4af5e-7e39-44ad-a1af-5d9a84a639a7.jsonl": "849bdea8e7094a8e517b4ef2162e616d54c1da7021ee89fc2476abd49b18bff5",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/external-index-lock-405f8316-178f-4c18-8d37-ab50981428f4.jsonl": "91ca990080ad1d4f608bf18606b51456a832379c5c6f458ccb7501c003c706f8",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade-after-rules-070e2f1b-7fdd-40ea-a68b-30b8395f034d.jsonl": "4a0cc53efd8e1ff2c04b71b5482c2f20e1428a7be36148ad9ae4ee7c68abafdd",
+    "sync-windows-2022-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-lease-9c7a94a4-3874-4b88-93bd-1c309a781205.jsonl": "2a76cca776b0c09ce720df6db99af38e887353bfc7c250596641cecdef62b885",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-merge-9502c6c1-1aa4-4ed1-8905-04699870c359.jsonl": "bf36d360aef3dec1fee8ac5cca1b7318284fbb838d1bed469798deb162ccf5a0",
+    "smoke-macos-15-intel-fa0170ebac82b0721bf0b7584ba268e914da3a1e/results.json": "77202aa36b538e23dfb25fa7976376d2af6040892fde72b9499f4c71843fed80",
+    "installed-ubuntu-24.04-fa0170ebac82b0721bf0b7584ba268e914da3a1e/installed-sync.jsonl": "4d9186d17cb111a7d2e5f7bb2c79e69063fba4327851bb1e35856b4ac2e4a9e1",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/incident-restart-9bf48934-2e55-42de-962d-43e6b6cfc66f.jsonl": "1dd8aa1bbf9dc9e91b2b38ed52f792531a928a2e0453e47b60f403e7e5600a86",
+    "mixed-ubuntu-24.04-20261222-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-46377fa8-28cb-4413-bc6a-d580a1bd05af.jsonl": "278fdc004fe5f5261ba9b7a1d6b6068eaf213a424f1775d50717c1adf1cbaa2b",
+    "mixed-windows-2022-20261215-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-d2e58764-3967-44e8-96e6-1a0ad2cac93e.jsonl": "56beda77c9b73a4b8d03dc3ef30ad7e44e2caec8836d956485b6462f0dc50765",
+    "sync-ubuntu-24.04-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-head-c3b49ae4-ac85-47ae-9293-59830665f555.jsonl": "253d93a79a638a8906fa1e0a9978453af83d75debff65f4e3b03f7b75f79d2af",
+    "sync-ubuntu-24.04-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-index-6fa683ea-00f8-40ee-9495-b0851d215165.jsonl": "8c3e570af103974dc6b7ed56b72b9a9f9a4ecb404b53b65d37ad475b4f66bdef",
+    "mixed-windows-2022-20261222-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-5c5649db-3741-4bc8-bc02-9e519998f585.jsonl": "6509512c56152553e245a7ab1afebf2581e91253675c004bbf77db8c78ac64b1",
+    "installed-macos-15-intel-fa0170ebac82b0721bf0b7584ba268e914da3a1e/installed-sync.jsonl": "d0880e45358109bef481988140ff6613b87eec24e5c158a9617c525a2fd60841",
+    "sync-ubuntu-24.04-edit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/edited-data-869f45bf-61d3-49ba-8ba7-2727e5a698a0.jsonl": "f237efaf91b3fca1d31aa796c5191afe0f47457995437f900670e7cf340005a9",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/local-commit-before-index-4a3a9231-f13c-4017-ba54-c7f3302bb69d.jsonl": "ac30761e105a4a78cf7b707ee4d0886334d3e87b0427a908ae09918346d6b8b6",
+    "sync-windows-2022-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-index-d260af8f-c1c7-4a64-aa8b-ca9c24160659.jsonl": "2bee226f717f0fa97d2506e6de413809c622240007ac1dfe73e8b4e84aeec930",
+    "installed-windows-2022-fa0170ebac82b0721bf0b7584ba268e914da3a1e/installed-sync.jsonl": "8726a3fd12cdb4e532e70928ec9c79eb7f6a539eea8b3e332d6da61879392931",
+    "sync-ubuntu-24.04-switch-fa0170ebac82b0721bf0b7584ba268e914da3a1e/switch-load-eac99908-3a85-463e-aab6-5e3f055c578c.jsonl": "2609df47be568a1d4b433a064b5b0c8a1707786e1fc5524c0b66605ca88ef82a",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/manual-recovery-300-dd93f144-3e01-4611-a5b4-64692bcff0dc.jsonl": "f5228386411b5f868fe3488ab4e3c21d7a18748b3b9559efb87ba8fcc98da5bc",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/isolation-drill-2c5f2d16-5bfb-448e-8e56-42c376e34ccc.jsonl": "46ceed545ecb90a675162035149be597a7e5f80ee49a03edfe792e9caaf16620",
+    "smoke-ubuntu-24.04-fa0170ebac82b0721bf0b7584ba268e914da3a1e/results.json": "a67e86412b9943d98fc2d7bed4959f3abf9b7770f17e1d91abb01b6e7f7e2044",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/visibility-a7077dc7-3ba5-492f-b065-e2bc243a5c65.jsonl": "edb0d62373b3fc989f124ed04c08852137d2e71669b3ebfe6ae5f73577731b05",
+    "mixed-windows-2022-20261223-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-53865f63-e63d-4f34-80e7-16b6e1cb26e7.jsonl": "f571448c15a1e90cb9f0ce5a01331ef4cb9b30e98ae92fb13e015da19785b77d",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade-after-index-9a1ee9d4-1dc1-4ef8-9139-a20ba1f35dd2.jsonl": "b1e389e8535967c37cc132379eee50ca601b4e3ed135a19c211e3ba61e681d7b",
+    "mixed-windows-2022-20261224-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-3dca2593-e65f-49ef-936f-5786a8522bc4.jsonl": "3ef31a695e9273e11e976a1fef0770c336cb356135872ec066ab4544fb2d6492",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/late-index-lock-2bd14082-6dde-4503-8dc1-d1770c495e3a.jsonl": "119ea66ebb2ebe4ea7a7bd842b15fc0fccdd5f8f334010f39ce22403ed12b966",
+    "sync-windows-2022-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-worktree-9c686efd-6fc3-44ea-a680-aef7647435af.jsonl": "0772c3c35604e22795e9ac97b6fdf8022ddc32e5af850e8ed5de638624126efa",
+    "smoke-windows-2022-fa0170ebac82b0721bf0b7584ba268e914da3a1e/results.json": "5e6a0c7a2e78bd4b3369001b8c009bbc1d3663aaf0cfc70fb21ea6be718e90e4",
+    "smoke-macos-26-e85478a65f520859a67bcd195f2a65e2691fe578/results.json": "8c87e96481a98163a7df1177908fe50ccd91d4b5916870de0ea06d5bfde8ee5a",
+    "installed-ubuntu-24.04-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade.json": "1e5ac99a773fcfdb4cfa977bbd75dd188df260ed50fd8e4880d91c70d7d0764d",
+    "installed-macos-26-e85478a65f520859a67bcd195f2a65e2691fe578/upgrade.json": "c01a87cfe328ae114d21d5d6313aad10988bae2c41df23229e48d8bb952ea6de",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/lease-crash-02f68633-4495-4883-9da2-f4bda77442c5.jsonl": "d7c39ebbe32e1a6c23284735a50b1f2f96020bbb2ef9ac446cfd22f927db4c40",
+    "mixed-ubuntu-24.04-20261219-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-a3b85749-53b3-4d6a-9f41-51857c612f7a.jsonl": "157aeefa3b78061272f88376721bde44df62bbcd3e4373f75a881291c202af1a",
+    "sync-ubuntu-24.04-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-lease-a8a9eb55-d920-4180-ac95-be041c9ce088.jsonl": "db5a2b60b817e00e0bbc11b31d69d2ed54afc4b514c5e05f97383013c3175ecb",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/upgrade-after-rules-be27764a-9977-4020-b144-ef86adc12f81.jsonl": "aa1ce168fe3b65317c40af686e7162807e00334c6d853402900c3272b834bd09",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-fetch-5b3c73a8-3976-4428-924d-1c82cc963f6b.jsonl": "318b465df43c36d016177c260265b46041b0c5a146046359b8529a491a296a2c",
+    "sync-ubuntu-24.04-conflict-fa0170ebac82b0721bf0b7584ba268e914da3a1e/conflict-rounds-rebase-df8ae0cd-19a6-4d72-9718-0f930baec190.jsonl": "3939c0dbb5c65bcd12fe281d4bcc194f8d6cb0c87437084d60ad02993a9e5186",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/fetch-anomaly-false-e1dab2a9-88f1-4b1f-8a8f-44ff2b2450b4.jsonl": "6afc3ec23d6feb10194a8bb8b5d4fa590f08b79b74a54fd0c3ad771b6949502a",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/config-upgrade-corrupt-679a79dd-0155-47a1-a13f-f7d2fc4c256b.jsonl": "9ea8a5ff18d23358a08f3f8a775a8568bdf5e6a2110dcadd242d39f91b296975",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/isolation-drill-161b2b78-4ef8-411d-8d8c-14026216e85d.jsonl": "06bd65f3237e97fa934d3b93e07eb09987ba70e23f1e5415ac5b1a66a8c8c871",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/late-index-lock-9c53b7c3-bebf-4509-940b-fcf1f36676dd.jsonl": "f42d03f393cca5cfe6cca45d18f90c2986e48f5c1ff34005dbe74389f3c4eb6a",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/config-upgrade-modified-2cc18243-d340-4aa7-a0cd-4ba072afba5d.jsonl": "d59cb94746d4a6ab8f363af676eac14afc73d90bbb5ec663cabfa6dc56ac73ac",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/capacity-c7de4159-2c1a-4775-806e-8fd1f25bda93.jsonl": "a90fa638595c098710898414a83761a81410dc58c4a9abbdd44890ce08b6b4d5",
+    "sync-windows-2022-edit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/edited-data-073bae04-d0df-4c90-9eed-48003e5e16a7.jsonl": "6108f96f8e6848490386b95460a0df08da7cdbaddaf40cf62291da589bcea786",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/fetch-anomaly-false-cddb025f-acf4-4a25-930b-f4d778489bb3.jsonl": "5ead7073babd8887f9f2aa62055623d7baee454467bec944d0140def4cce2370",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/desktop-empty-6e3a4ef0-90cf-47da-a23a-809720170df6.jsonl": "fb29c926964be415cf7bd750ad67c63bbef5c453cdffda5974443bb13f890a8f",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-fetch-99977284-7a1d-4986-8d6d-ea862b9bdf6d.jsonl": "246bfe3e7d09a6d681b85badccbe392d47d56ee3fed5cb8010418f8f84e106e4",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/incident-unlock-496201b2-47c4-4fd8-9a82-2b438529dadb.jsonl": "5e4fdd95eb7d34ff6094bcc67091c169d0fe3dc0ce14b4815dfa001fda7acdf7",
+    "sync-ubuntu-24.04-conflict-fa0170ebac82b0721bf0b7584ba268e914da3a1e/conflict-rounds-merge-19c4bee1-8557-41d7-8f5a-782e3b3bdd74.jsonl": "e48903b34d739318a11e36a06363ea201a28072b424342599d7d1beb8117eedd",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/lease-crash-b26ae8f5-b9e5-42f9-b582-d8404811c709.jsonl": "94a756823dc603c394174ddee4a92ddd019047101010a627c3da7697b57dd96a",
+    "sync-ubuntu-24.04-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/exit-migrate-after-4d77ad8a-479f-4977-91e6-28e74541216f.jsonl": "36870ea58795e8c01f502e9a4827a9a4f167ae57d099a4057e5b3a7e35390442",
+    "mixed-ubuntu-24.04-20261220-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-f1d34611-4536-4adc-9e2d-9275197b44e2.jsonl": "f8312af363563e61e2abf4050f879d0f87dae3355c83b9547ca64df8a0483540",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/identity-df5d35ba-3675-46f0-9dc5-d0965e61b1b5.jsonl": "76c5eb237b485592ea12f9adc9b8279e2edbbbe999c1842cc14a3e61243bbd4b",
+    "sync-windows-2022-desktop-fa0170ebac82b0721bf0b7584ba268e914da3a1e/queued-late-lock-51781ecc-6277-4424-a5fe-645ddc9a2c32.jsonl": "b1d3b29c5f344b676e555505023b468d3da4c8719895cf9418be8b643a64e8d2",
+    "sync-windows-2022-doctor-fa0170ebac82b0721bf0b7584ba268e914da3a1e/doctor-drift-head-eb5670b0-0aac-43c9-adec-0864bc9b90cc.jsonl": "4785994390787df3245f22e4d71885df2d0a05d426223e0e44c9e8aaae9035d7",
+    "sync-ubuntu-24.04-exit-fa0170ebac82b0721bf0b7584ba268e914da3a1e/terminate-push-b514a636-18ba-4b1d-837f-8feceed1c4b7.jsonl": "a879e685be43aec371970a749a3a9e8c4e1c770e83e12e5797f04f0072638994",
+    "mixed-ubuntu-24.04-20261218-fa0170ebac82b0721bf0b7584ba268e914da3a1e/mixed-events-4e7581d9-8263-4747-a369-afaa3cd93851.jsonl": "839ec0b164f99fe8780b3facdfe8eb42f2454b342dc529ae902549aba8f885e6"
+  },
+  "outcome": "passed"
+}

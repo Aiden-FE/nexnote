@@ -1,0 +1,549 @@
+{
+  "commit": "2d66ceaa538bf95a4c12542ac15f3e8e88ca6c4e",
+  "purpose": "internal-validation",
+  "matrix": {
+    "ubuntu-24.04": {
+      "desktop-empty": {
+        "runs": 200,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "f2e6dc81-ac55-483e-a3f4-5a1106ba26f4",
+        "sha256": "3574bdc4521e289a3b2b75b940ed8f539410cd61f29f0331f9f731ba8b2714ce",
+        "git": "git version 2.56.1"
+      },
+      "minOverlapMs": 322,
+      "E0_E9_orders": [
+        24,
+        24
+      ],
+      "isolation-drill": {
+        "runs": 1,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "a14bc514-e3fe-4d41-8606-cf5a428adce0",
+        "sha256": "d29e781b85ebd2b7050e8d6db5d98af318b353b502196dab55bcdb73818cf13e",
+        "git": "git version 2.56.1"
+      },
+      "paired-edits": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "ec9afe5e-a8d6-4582-acf3-6d57c7687540",
+        "sha256": "a845e236bc78c3f02529b605487fe0f46bcfba3cd7507e7d1c954badf9a77aee",
+        "git": "git version 2.56.1"
+      },
+      "switch-load": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "1ccacd8d-1405-4636-a948-e1a59e116c9a",
+        "sha256": "c2a4e3aeb3f3ace836222379b3c58a8a0261daa6a3d2f5d90b5c4f0bb68fad4b",
+        "git": "git version 2.56.1"
+      },
+      "edited-data": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "6a25d211-3d77-40c4-a7ab-01c3678aa113",
+        "sha256": "6047027bd219511be61e2ad1c0059f8ef5d9e5bcc5f21b4bedee5625addd068f",
+        "git": "git version 2.56.1"
+      },
+      "conflict-rounds-merge": {
+        "runs": 50,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "d0c21d0c-de9a-4503-85c0-ef60a2bea1bb",
+        "sha256": "6beb0d99683f321644fc982d8ff482552bc0902985a8a8351a95e234ac067ba8",
+        "git": "git version 2.56.1"
+      },
+      "conflict-rounds-rebase": {
+        "runs": 50,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "1d2a1312-a790-4fde-9a3f-53bd7b6da6a7",
+        "sha256": "75255eab43ea37a4ebce6ca3e1b135966351396283f323c755ec501fda51673c",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-head": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "b74b11e2-27a2-4965-8b99-2289f266f1e7",
+        "sha256": "d5a881c2ce42b8637ddc7c7e05481cf0d4bb49d9c6dfe9db8e78d7a671bf526f",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-index": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "04405de9-d50f-4838-8f94-9a2b4d45def0",
+        "sha256": "e4f7556f35f696052c66bf43fa546eec152b23f57f31d5547491b86e1243fc3f",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-worktree": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "72106233-e055-4bda-99bd-07cc159ac893",
+        "sha256": "b72ef54d514f7379a5a70a2830a8f0bbd634cb3491d2f8bda8fcce53bd0ed1ea",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-lease": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "e9f23f48-e5ec-41e9-af9e-571a4418c994",
+        "sha256": "c5b9a38c9d4924fe4b19cf5cc2cf3cd24a9137cb483bff61cf0ef81f4a422182",
+        "git": "git version 2.56.1"
+      },
+      "doctor-drift-root": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "7ae8ba34-7141-492f-bfbb-d56d3d5d8c55",
+        "sha256": "061bc6b78c3bbf6d5be3daf54ff83d272a30dfd04172ea13acc19534abac1174",
+        "git": "git version 2.56.1"
+      },
+      "terminate-fetch": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "ca7d676f-52b6-495c-a65b-3cc0696a503d",
+        "sha256": "4719fd63699baff58478733309e9ed984d260d9caf03f39559edd9d7dae7bdbb",
+        "git": "git version 2.56.1"
+      },
+      "terminate-ff-after": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "5f67b87b-85e6-4086-89b2-908557d60910",
+        "sha256": "f92d189369e48d48827092d5fec4985f1e84997287aad57cd775849a04ca02ab",
+        "git": "git version 2.56.1"
+      },
+      "terminate-push": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "93cabe14-41d9-40d3-aa99-3532bf4e432b",
+        "sha256": "a9ab3fd37b07ec4ddc330976df2d7c70162e6cddaa61fdfd4a07703f0ed46bc3",
+        "git": "git version 2.56.1"
+      },
+      "terminate-write": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "994d42c6-6f65-4c52-b3d2-b45b1c84d4bd",
+        "sha256": "20ec502492a5316d5a3271a360a3f28365e8eba6375fb02dd270d938ad0c849e",
+        "git": "git version 2.56.1"
+      },
+      "terminate-lease": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "21a28d00-92ac-42a8-a950-0859e8e4b725",
+        "sha256": "a9152b79b5694dc3b3b8f765cf1f2b203ea47afba955f79119ce7cfd2c65a3b3",
+        "git": "git version 2.56.1"
+      },
+      "mixed": [
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261215",
+          "operationId": "efa1e4d5-f256-4c83-98ef-85dbf5525fd8",
+          "sha256": "29308a7bf9bf6f4b788edffd9cdf244743713de30757a49f770d4c18c41d19fc",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261216",
+          "operationId": "773944f7-62cd-4ca0-a8dd-d2b9be8093db",
+          "sha256": "914b0cfe6a31f47f7e8ff9c3b7591e270c1dab364b7a79e223ac8404acd08c2e",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261217",
+          "operationId": "abad3df7-6956-4db3-a66a-c630bea6bb67",
+          "sha256": "b5eb128248eb70f71abd69c7f8bf96811ecf7a82ec1f0d43fea1e9a998c35d89",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261218",
+          "operationId": "f92d6df0-20a2-4aa1-8091-6fd52f429aa0",
+          "sha256": "f6938200fb343f10039f43cdf97a0610a47d12009b51c7f1afad84792134c67f",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261219",
+          "operationId": "d0822ba2-a948-4a01-857f-877895913ec1",
+          "sha256": "d6445cb90f0a39374aa9620974395c0107b7b8e12735b0619829c8521c2f3307",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261220",
+          "operationId": "5033b416-6593-4cfa-9d0a-7de29695b793",
+          "sha256": "8c36ca78b4fa0d5fb05aa79835c6dbb3c0f8810ccaff56c3d4d09eb1a7bfbb64",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261221",
+          "operationId": "7d83f70f-a526-458b-a8a5-4685c1fb244e",
+          "sha256": "b15f2fed4d43f0e50f040de1f1b210768fe074d02345dc9bcfa6f89dfd36fed1",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261222",
+          "operationId": "683777c2-45ec-4d64-a201-350bc62370ef",
+          "sha256": "b1b123bb7c90c070b0424cae94f606eb91d5bf8c6db46af195dc15bd0aec99fc",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261223",
+          "operationId": "63223486-394d-4b75-b84c-b1c6b6ebed9d",
+          "sha256": "97c3a46f22b32fb07304015232dbbb84044ad244ce7cf862d6539b90d4a7ee13",
+          "git": "git version 2.56.1"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261224",
+          "operationId": "80321945-a20b-42bd-9aa9-c5fd39f97b01",
+          "sha256": "aced9c519e0425ada2e498bb2c28d2aa88ad824001c5794d05d83e4884d625d2",
+          "git": "git version 2.56.1"
+        }
+      ]
+    },
+    "windows-2022": {
+      "desktop-empty": {
+        "runs": 200,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "51731976-3695-4f44-a4c4-9ead367b1fb6",
+        "sha256": "3a6aa0b7202f7f116307fd4cd9ffb0f455e61e1177cab4e7e7d3098baa79caa6",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "minOverlapMs": 1638,
+      "E0_E9_orders": [
+        24,
+        24
+      ],
+      "isolation-drill": {
+        "runs": 1,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "551ff5c7-652d-46d3-9320-b52518917f0a",
+        "sha256": "6d8aa89b928eea1fab41b8967edb6205ee9366e922f0520030150e797b63202d",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "paired-edits": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "a8dc4b07-2527-4887-b130-5e5d7028fddf",
+        "sha256": "62d88e49de6140f2cb566135922ea05b6287a0817fa446981e40d45f32bb5dea",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "switch-load": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "ce89ad01-f797-4fe5-85c4-70ee97a6dbe0",
+        "sha256": "4ea7dbd8847b243f43e1951f3315f7fc574f3f74cfb88ebec9b928da0c3e2979",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "edited-data": {
+        "runs": 100,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "1007e6df-e177-4e08-844f-d1e7836f9f87",
+        "sha256": "fbeba359d5b22249fb897fb78d0d50a4fda3fc03e1f3114aa7bfffe6fe4f5edb",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "conflict-rounds-merge": {
+        "runs": 50,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "ec56fb79-2af4-49a6-a6de-312361cf6d9d",
+        "sha256": "7c8354ef4d90c9832d3cf12a82f88d2c64355f29031557e756514848ed6272ba",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "conflict-rounds-rebase": {
+        "runs": 50,
+        "orders": 24,
+        "seed": "20261215",
+        "operationId": "ca01ca86-64ec-4fa9-8790-627174edf373",
+        "sha256": "2bc4d971693fb74d8db25ce966d3cf29296d2d1fc9768b0471c9976c3ed8535d",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-head": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "576825d2-c155-414b-ac67-56d58c836236",
+        "sha256": "85d9eff6a9c2894bdb1617b75f4452c8f99d124c532d5e4e609af7f06f4eaf57",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-index": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "38ec0400-6c94-4a77-9da3-df4627aa67c2",
+        "sha256": "b305e434ba2a6dc70139c4b8a58ac5ddfaa84ad6f099ef8fbd6bf2dd5b883071",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-worktree": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "36b5dad3-5620-4a72-9512-dda52c3318b4",
+        "sha256": "13c0008d982cd4ecd0bdf132a2a46c6abc28786393e642e8e53486c472c5ee95",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-lease": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "d2eca93c-6246-451d-af1a-4913ff8f0d99",
+        "sha256": "067ebfc22bdac541cac3a2d4c82acc336b15d670c8c14e2af656f555abfa312d",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "doctor-drift-root": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "e4f1d952-6af0-418c-9801-071afe03268e",
+        "sha256": "58b55362570ef8d2921761792256b6795991037853d4b435f101f48c4cb29f3b",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-fetch": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "9debd69f-6d03-4543-b135-55b4ed1bccab",
+        "sha256": "7151fb44b53e1edd9ccd3fc6d24d73c012aff8580c151a64fbaf0dd1daa7e7a3",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-ff-after": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "acd81010-47d4-4e4f-b5c7-a071f510b379",
+        "sha256": "0e65f548b325cd3323765746f581214acdb0357e09412e04fc2bcac269c3ed41",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-push": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "67b91e95-9a01-44d4-8f79-0978d03a3041",
+        "sha256": "aa7cf29d8c8a3b3979be6e2f85bbb37ed7d23ba2bc151f2391da10b9e06e5439",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-write": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "2e8b7aa8-312c-4b17-b721-9f5f422a0638",
+        "sha256": "b526db323919396f104492474fb18e8cfd383fb1ea5e7c807ce7ad662ddc58a9",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "terminate-lease": {
+        "runs": 50,
+        "orders": 0,
+        "seed": "20261215",
+        "operationId": "f0ade8a8-5cd6-46ac-853f-f08e769c9af0",
+        "sha256": "3bc4318fee7e8f0ea384ef799971cf2d9a66bd68119e4396524e1bfdff3ebff3",
+        "git": "git version 2.56.1.windows.2"
+      },
+      "mixed": [
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261215",
+          "operationId": "c8e86653-ee75-4c6b-86ab-3716a95f8a78",
+          "sha256": "a2d8a707e4f81a51d166463a44bbfda1e2990b7b9c4b800442ae4e3ab423a734",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261216",
+          "operationId": "7742c641-b29d-45e3-a9ab-cc42ad919cb0",
+          "sha256": "03aec4ccc9b23d2850e051c21fefbff92ad90ea8fb1ab2c0e566419389db16ef",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261217",
+          "operationId": "54506f1c-0a76-491b-b7b7-3fb4f0038ec1",
+          "sha256": "fd37ed8a85391ea7651464f7e9d40398e91b648b6a3abbb3ecde551711ac0d32",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261218",
+          "operationId": "5003637d-6281-4677-bdcb-167d5f801977",
+          "sha256": "c705b479e051a8ca4b57b6b67b432d2d963c432382ea6ed8da9b48cc259df398",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261219",
+          "operationId": "978d0352-f496-42a2-b38c-acfe0ab04036",
+          "sha256": "ff1f88db1ea57ede8dc41648585c42f0750e15ff6f91ca52a5d9443c253488f9",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261220",
+          "operationId": "b6be2eb7-4f96-42c8-8f1b-52444fdca7cd",
+          "sha256": "b7d53b1d6f33b3fbb37c4bc1e7cf4149baac2c71806471acc4d66ed645e410d6",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261221",
+          "operationId": "501bf5a9-e3a6-4f1b-be5e-d697ebd20871",
+          "sha256": "38d6216d1faeaf0e6a372b944a30bffc5a05ed210e64f46ef6d7fc3e835c608c",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261222",
+          "operationId": "8fcf4161-f98f-4a31-87df-177a25384c9b",
+          "sha256": "76083806c1dc339dce70bbcde90453c86eb0ee917c1d17c237515f7828f51e74",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261223",
+          "operationId": "45dab35f-c243-47d2-9799-ab4b70ea2e93",
+          "sha256": "da1ca39d877b62587bf48615b453c1d68101940f125471e9909f6e0a254e75fc",
+          "git": "git version 2.56.1.windows.2"
+        },
+        {
+          "runs": 100,
+          "orders": 100,
+          "seed": "20261224",
+          "operationId": "c25b87bd-055f-414c-8778-34e0b52ba25f",
+          "sha256": "fe5ecaa54bade8f708d69a486f77fe9d26473c7301566bec932c062db9d4fde9",
+          "git": "git version 2.56.1.windows.2"
+        }
+      ]
+    }
+  },
+  "smoke": {
+    "windows-2022": {
+      "commit": "2d66ceaa538bf95a4c12542ac15f3e8e88ca6c4e",
+      "platform": "win32-x64",
+      "file": "NexNote-0.0.37-win-x64.exe",
+      "installerSha256": "bad341549643a0627a870bd2ae8575cd1b55876877dd6667e946e6c1bc294d97",
+      "previous": "cfff3b0d36eee6e93b88e45c63a384e3b0885e6c97f0dbb247468336c028d891",
+      "head": "e73b64aa41d1bd0a0ad79184cf262e30e276e1c2",
+      "original": "45f9837b6f3e74bbd2081effda868c5e56bd3decee6cd47cba707cfa4e469222",
+      "before": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "after": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "installedVersion": "0.0.37",
+      "upgrade": true,
+      "installedTrace": "cf4e121792abef2cee57b2f333db03e9ec601d19b1719a15ed07b41253792c8e",
+      "uiTrace": "4ff673c477c3eb46f2e937c03554a70cafba1fcef23d35dd2912c8bcb7ba404a",
+      "checks": 270,
+      "failures": [
+        "500 节点 / 2000 边连续交互 FPS ≥ 30",
+        "DEV-047 格式化全文写盘：frontmatter 原样、规范化正文落盘"
+      ],
+      "performance": "fps=7.4 wheels=37 zoomed=true cachedEdges=2002 maxWheelMs=32.5 maxFrameMs=192.5",
+      "firstPid": 1524,
+      "restartPid": 340,
+      "networkRetryMs": 308567
+    },
+    "macos-15": {
+      "commit": "2d66ceaa538bf95a4c12542ac15f3e8e88ca6c4e",
+      "platform": "darwin-arm64",
+      "file": "NexNote-0.0.37-mac-arm64.dmg",
+      "installerSha256": "a6af208f183e2754f3627da194296224e3380a2c6d77f22e20d30711fd2be1a4",
+      "previous": "d866b5a60d62631c4fdb90262388443ff4045e9a0d1e930351ac42ed64aeebe3",
+      "head": "01d5814bc555b5e86e7d7cf52d3bc6f435e9651f",
+      "original": "45f9837b6f3e74bbd2081effda868c5e56bd3decee6cd47cba707cfa4e469222",
+      "before": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "after": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "installedVersion": "0.0.37",
+      "upgrade": true,
+      "installedTrace": "44ff84829d7657c1b7e93d0d1df515df57ceed4e9ebbe90884deda3051350d12",
+      "uiTrace": "7d2586f1e2c95242fb548cc83646c9e215f5234ad81a550730fb58751cef5902",
+      "checks": 270,
+      "failures": [
+        "500 节点 / 2000 边连续交互 FPS ≥ 30"
+      ],
+      "performance": "fps=7.1 wheels=36 zoomed=true cachedEdges=2002 maxWheelMs=96.0 maxFrameMs=276.7",
+      "firstPid": 10052,
+      "restartPid": 10103,
+      "networkRetryMs": 304075
+    },
+    "macos-15-intel": {
+      "commit": "2d66ceaa538bf95a4c12542ac15f3e8e88ca6c4e",
+      "platform": "darwin-x64",
+      "file": "NexNote-0.0.37-mac-x64.dmg",
+      "installerSha256": "a993b5df51c0976141c2efc365d5bb86555fff930f3d29628c85358934b63e50",
+      "previous": "23c4b75c5352b0ed310dbc76eb7aaebfe2e3f8cad8d2ac7dc06c2a6d944f9a37",
+      "head": "6b526af8169cebda3db8bad563e81b7ee456dfa9",
+      "original": "45f9837b6f3e74bbd2081effda868c5e56bd3decee6cd47cba707cfa4e469222",
+      "before": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "after": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "installedVersion": "0.0.37",
+      "upgrade": true,
+      "installedTrace": "ec0668da85fac193467c1ce666fbb211c8a83ccefbae4259038c88a95d3616eb",
+      "uiTrace": "7080a005a0d50c7a4ebe3fe601dcd634c28ed672ab365cb288d20ca3805a6d2b",
+      "checks": 270,
+      "failures": [
+        "500 节点 / 2000 边连续交互 FPS ≥ 30"
+      ],
+      "performance": "fps=7.2 wheels=37 zoomed=true cachedEdges=2002 maxWheelMs=23.3 maxFrameMs=187.8",
+      "firstPid": 14427,
+      "restartPid": 14482,
+      "networkRetryMs": 303178
+    },
+    "ubuntu-24.04": {
+      "commit": "2d66ceaa538bf95a4c12542ac15f3e8e88ca6c4e",
+      "platform": "linux-x64",
+      "file": "NexNote-0.0.37-linux-x86_64.AppImage",
+      "installerSha256": "b18d13fe9a6ffead67ec08561bec7684f16e24eb26d459a5f2c167bce5d53d07",
+      "previous": "89d99ced1fa9d6608f04ccc3e0f93f2ae56884b326a68f706f9ed56133df58ee",
+      "head": "898e261ca841666fae64999a80c345010bdbcacf",
+      "original": "45f9837b6f3e74bbd2081effda868c5e56bd3decee6cd47cba707cfa4e469222",
+      "before": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "after": "d41ce4f5a35f56ac7536d5989435bc890c0239521da4757bda614c60d7716e15",
+      "installedVersion": "0.0.37",
+      "upgrade": true,
+      "installedTrace": "c45e90b15f43fde2a010c2c9dd892775f730ce044d872a6fa5a657d3157417db",
+      "uiTrace": "835f210191df72b63f8c892eab85339fdd64919afa1cd11c2a62c3255f496b40",
+      "checks": 270,
+      "failures": [],
+      "performance": "fps=56.5 wheels=114 zoomed=true cachedEdges=2002 maxWheelMs=14.4 maxFrameMs=53.7",
+      "firstPid": 5462,
+      "restartPid": 5594,
+      "networkRetryMs": 301475
+    }
+  }
+}

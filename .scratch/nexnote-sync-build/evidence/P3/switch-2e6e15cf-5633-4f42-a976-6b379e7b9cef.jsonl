@@ -1,0 +1,13 @@
+{"operationId":"2e6e15cf-5633-4f42-a976-6b379e7b9cef","stage":"start","at":"2026-12-15T04:06:52.186Z","seed":"20261215","platform":"win32","node":"v22.20.0","git":"git version 2.56.0.windows.2","pid":29288}
+{"operationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb","stage":"queued","at":"2026-12-15T04:06:52.511Z","kind":"push"}
+{"operationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb","stage":"start","at":"2026-12-15T04:06:52.515Z","kind":"push","ownerToken":"e7b025bb-a141-4a36-9992-1baceaddc969"}
+{"operationId":"fa6c4920-7714-4b3e-9d9c-75d0eae17c5d","stage":"queued","at":"2026-12-15T04:06:52.515Z","kind":"auto-sync","parentOperationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb"}
+{"operationId":"a19b0825-a4fd-42be-92d2-f203ac226aa4","stage":"queued","at":"2026-12-15T04:06:52.516Z","kind":"save","parentOperationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb"}
+{"operationId":"fa6c4920-7714-4b3e-9d9c-75d0eae17c5d","stage":"cancelled","at":"2026-12-15T04:06:52.516Z","kind":"auto-sync","parentOperationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb","code":"VAULT_SWITCHING"}
+{"operationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb","stage":"blocked","at":"2026-12-15T04:06:52.529Z","kind":"push","code":"DRAIN_TIMEOUT"}
+{"operationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb","stage":"finish","at":"2026-12-15T04:06:52.559Z","kind":"push","ownerToken":"e7b025bb-a141-4a36-9992-1baceaddc969","code":"OK"}
+{"operationId":"a19b0825-a4fd-42be-92d2-f203ac226aa4","stage":"start","at":"2026-12-15T04:06:52.565Z","kind":"save","parentOperationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb","ownerToken":"8823e763-6505-4ce2-9a51-1e6d83041a6d"}
+{"operationId":"a19b0825-a4fd-42be-92d2-f203ac226aa4","stage":"finish","at":"2026-12-15T04:06:52.568Z","kind":"save","parentOperationId":"72b8b51a-b4c2-41b0-9329-fe07ddb592bb","ownerToken":"8823e763-6505-4ce2-9a51-1e6d83041a6d","code":"OK"}
+{"operationId":"e228cd47-4e25-4479-9d98-35de21c5aab9","stage":"start","at":"2026-12-15T04:06:52.575Z","kind":"drain","ownerToken":"6a63673a-1954-49c9-87fb-424a611c341f"}
+{"operationId":"e228cd47-4e25-4479-9d98-35de21c5aab9","stage":"finish","at":"2026-12-15T04:06:52.578Z","kind":"drain","ownerToken":"6a63673a-1954-49c9-87fb-424a611c341f","code":"OK"}
+{"operationId":"2e6e15cf-5633-4f42-a976-6b379e7b9cef","stage":"passed","at":"2026-12-15T04:06:52.580Z"}
