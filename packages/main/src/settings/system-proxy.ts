@@ -12,25 +12,28 @@ export interface SystemProxySnapshot {
   socks: string | null;
 }
 
-const CACHE_TTL_MS = 30_000;
+export const CACHE_TTL_MS = 30_000;
 let cached: { at: number; value: SystemProxySnapshot | null } | null = null;
 let inflight: Promise<SystemProxySnapshot | null> | null = null;
+export type SystemProxyDetector = () => Promise<SystemProxySnapshot | null>;
 
-/** Read the OS-level proxy configuration, cached for CACHE_TTL_MS. Returns null on error or no proxy. */
-export function detectSystemProxy(force = false): Promise<SystemProxySnapshot | null> {
+/** Read the OS-level proxy configuration. Failed probes keep the last-known snapshot. */
+export function detectSystemProxy(
+  force = false,
+  detector: SystemProxyDetector = detectByPlatform,
+): Promise<SystemProxySnapshot | null> {
   const now = Date.now();
   if (!force && cached && now - cached.at < CACHE_TTL_MS) {
     return Promise.resolve(cached.value);
   }
   if (inflight) return inflight;
-  inflight = detectByPlatform()
+  inflight = detector()
     .then((value) => {
       cached = { at: Date.now(), value };
       return value;
     })
     .catch(() => {
-      cached = { at: Date.now(), value: null };
-      return null;
+      return cached?.value ?? null;
     })
     .finally(() => {
       inflight = null;
@@ -38,9 +41,9 @@ export function detectSystemProxy(force = false): Promise<SystemProxySnapshot | 
   return inflight;
 }
 
-/** Cached snapshot without I/O; null until the first detectSystemProxy() completes. */
+/** Last-known snapshot without I/O; expiry is handled by the next fresh detection. */
 export function getCachedSystemProxy(): SystemProxySnapshot | null {
-  return cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.value : null;
+  return cached?.value ?? null;
 }
 
 async function detectByPlatform(): Promise<SystemProxySnapshot | null> {
@@ -139,12 +142,18 @@ async function detectLinux(): Promise<SystemProxySnapshot | null> {
   const environmentProxy = parseEnvironmentProxy(process.env);
   if (environmentProxy) return environmentProxy;
   try {
-    const mode = (await execFileAsync('gsettings', ['get', 'org.gnome.system.proxy', 'mode'])).stdout.trim();
+    const mode = (
+      await execFileAsync('gsettings', ['get', 'org.gnome.system.proxy', 'mode'])
+    ).stdout.trim();
     if (mode !== "'manual'") return null;
-    const host = (await execFileAsync('gsettings', ['get', 'org.gnome.system.proxy.http', 'host'])).stdout
+    const host = (
+      await execFileAsync('gsettings', ['get', 'org.gnome.system.proxy.http', 'host'])
+    ).stdout
       .trim()
       .replace(/^'|'$/g, '');
-    const port = (await execFileAsync('gsettings', ['get', 'org.gnome.system.proxy.http', 'port'])).stdout
+    const port = (
+      await execFileAsync('gsettings', ['get', 'org.gnome.system.proxy.http', 'port'])
+    ).stdout
       .trim()
       .replace(/^'|'$/g, '');
     if (!host || !port) return null;

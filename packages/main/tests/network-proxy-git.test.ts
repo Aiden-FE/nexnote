@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultGlobalSettings } from '@nexnote/shared';
-import { deriveNetworkProxy } from '../src/settings/network-proxy';
+import { deriveNetworkProxy, deriveNetworkProxyFromCache } from '../src/settings/network-proxy';
+import { CACHE_TTL_MS, detectSystemProxy } from '../src/settings/system-proxy';
 import { SyncEngine } from '../src/git/sync-engine';
 
 const roots: string[] = [];
@@ -113,6 +114,7 @@ const hasGitHttpBackend = (() => {
 
 describe('Git proxy request path', () => {
   afterEach(async () => {
+    vi.useRealTimers();
     for (const service of services.splice(0)) {
       service.cancelAutoCommit();
       service.setRoot(null);
@@ -253,4 +255,67 @@ describe('Git proxy request path', () => {
       ).toBe(true);
     },
   );
+
+  it('keeps the system proxy after TTL expiry and clears it after a fresh no-proxy probe', async () => {
+    vi.stubEnv('GIT_EDITOR', undefined);
+    for (const key of [
+      'HTTP_PROXY',
+      'HTTPS_PROXY',
+      'ALL_PROXY',
+      'http_proxy',
+      'https_proxy',
+      'all_proxy',
+    ])
+      vi.stubEnv(key, undefined);
+    const root = mkdtempSync(path.join(tmpdir(), 'nexnote-git-proxy-cache-test-'));
+    roots.push(root);
+    const working = path.join(root, 'working');
+    mkdirSync(working, { recursive: true });
+    git(['init', '--initial-branch=main', working]);
+    configureIdentity(working);
+    writeFileSync(path.join(working, 'doc.md'), 'seed\n');
+    git(['add', 'doc.md'], working);
+    git(['commit', '-m', 'seed'], working);
+    git(['remote', 'add', 'origin', 'http://127.0.0.1:9/repo.git'], working);
+    git(['update-ref', 'refs/remotes/origin/main', 'HEAD'], working);
+    git(['config', 'branch.main.remote', 'origin'], working);
+    git(['config', 'branch.main.merge', 'refs/heads/main'], working);
+    git(['config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main'], working);
+
+    const requests: string[] = [];
+    const proxy = createServer((request, response) => {
+      requests.push(request.url ?? '');
+      response.writeHead(502);
+      response.end('proxy reached');
+    });
+    servers.push(proxy);
+    await new Promise<void>((resolve, reject) => {
+      proxy.once('error', reject);
+      proxy.listen(0, '127.0.0.1', resolve);
+    });
+    const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    await detectSystemProxy(true, async () => ({
+      http: proxyUrl,
+      https: proxyUrl,
+      socks: null,
+    }));
+    const service = new SyncEngine({ useSystemGit: true });
+    services.push(service);
+    service.setRoot(working);
+    const network = defaultGlobalSettings().network;
+    service.setNetworkProxy(deriveNetworkProxyFromCache(network));
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + CACHE_TTL_MS + 1_000);
+    // Simulate an unrelated settings change after the snapshot TTL expired.
+    service.setNetworkProxy(deriveNetworkProxyFromCache(network));
+    await expect(service.pull()).rejects.toThrow();
+    expect(requests.length).toBeGreaterThan(0);
+
+    await detectSystemProxy(true, async () => null);
+    service.setNetworkProxy(deriveNetworkProxyFromCache(network));
+    const proxied = requests.length;
+    await expect(service.pull()).rejects.toThrow();
+    expect(requests.length).toBe(proxied);
+  });
 });

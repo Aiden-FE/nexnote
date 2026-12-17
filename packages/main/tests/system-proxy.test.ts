@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CACHE_TTL_MS,
   parseEnvironmentProxy,
   parseScutilProxy,
   parseWindowsRegistry,
   detectSystemProxy,
+  getCachedSystemProxy,
 } from '../src/settings/system-proxy';
 
 describe('parseScutilProxy（macOS scutil --proxy 输出解析）', () => {
@@ -107,5 +109,49 @@ describe('detectSystemProxy（缓存行为）', () => {
     const first = await detectSystemProxy(true);
     const second = await detectSystemProxy();
     expect(second).toBe(first);
+  });
+});
+
+describe('detectSystemProxy last-known cache（DEV-129）', () => {
+  const proxy = {
+    http: 'http://127.0.0.1:7897',
+    https: 'http://127.0.0.1:7897',
+    socks: null,
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps the last-known snapshot after TTL expiry for synchronous consumers', async () => {
+    await detectSystemProxy(true, async () => proxy);
+    vi.advanceTimersByTime(CACHE_TTL_MS + 1);
+    expect(getCachedSystemProxy()).toEqual(proxy);
+  });
+
+  it('clears the cache only after a fresh probe explicitly confirms no system proxy', async () => {
+    await detectSystemProxy(true, async () => proxy);
+    await expect(detectSystemProxy(true, async () => null)).resolves.toBeNull();
+    expect(getCachedSystemProxy()).toBeNull();
+  });
+
+  it('preserves the last-known snapshot when a fresh probe fails', async () => {
+    await detectSystemProxy(true, async () => proxy);
+    await expect(
+      detectSystemProxy(true, async () => {
+        throw new Error('registry unavailable');
+      }),
+    ).resolves.toEqual(proxy);
+    expect(getCachedSystemProxy()).toEqual(proxy);
+  });
+
+  it('refreshes an expired snapshot on a non-forced detection', async () => {
+    const next = { ...proxy, http: 'http://127.0.0.1:7898', https: 'http://127.0.0.1:7898' };
+    await detectSystemProxy(true, async () => proxy);
+    vi.advanceTimersByTime(CACHE_TTL_MS + 1);
+    await expect(detectSystemProxy(false, async () => next)).resolves.toEqual(next);
+    expect(getCachedSystemProxy()).toEqual(next);
   });
 });

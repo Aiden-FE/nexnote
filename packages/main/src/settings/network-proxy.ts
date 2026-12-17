@@ -1,5 +1,10 @@
 import type { NetworkProxyConfig, NetworkSettings } from '@nexnote/shared';
-import { getCachedSystemProxy, type SystemProxySnapshot } from './system-proxy';
+import {
+  detectSystemProxy,
+  getCachedSystemProxy,
+  type SystemProxyDetector,
+  type SystemProxySnapshot,
+} from './system-proxy';
 
 export interface NetworkProxyDerivation {
   env: NodeJS.ProcessEnv | null;
@@ -86,6 +91,13 @@ export function deriveAiProxyBypass(network: NetworkSettings): string[] {
   return network.applyToAi ? aiProxy(network).bypass : [];
 }
 
+export function networkUsesSystemProxy(network: NetworkSettings): boolean {
+  return (
+    (network.applyToGit && gitProxy(network).mode === 'system') ||
+    (network.applyToAi && aiProxy(network).mode === 'system')
+  );
+}
+
 /** AI/Git 代理 URL 派生（不触发系统代理 I/O）。 */
 export function deriveNetworkProxyFromCache(network: NetworkSettings): NetworkProxyDerivation {
   return deriveNetworkProxy(network, getCachedSystemProxy());
@@ -93,4 +105,16 @@ export function deriveNetworkProxyFromCache(network: NetworkSettings): NetworkPr
 
 export function deriveAiProxyUrlFromCache(network: NetworkSettings): string | null {
   return deriveAiProxyUrl(network, getCachedSystemProxy());
+}
+
+/** Fresh probe -> derive Git and AI from the same updated snapshot -> apply Git. */
+export async function refreshSystemProxy(
+  getNetwork: () => NetworkSettings,
+  applyGit: (derivation: NetworkProxyDerivation) => void,
+  detect: SystemProxyDetector = () => detectSystemProxy(true),
+): Promise<NetworkProxyDerivation> {
+  await detect();
+  const derivation = deriveNetworkProxyFromCache(getNetwork());
+  applyGit(derivation);
+  return derivation;
 }
