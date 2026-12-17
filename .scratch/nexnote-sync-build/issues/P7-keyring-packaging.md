@@ -28,4 +28,5 @@ v0.0.39 正式版提交模型配置时持续提示“系统凭据存储不可用
 - 正式工作流：https://github.com/Aiden-FE/nexnote/actions/runs/49960918128
 - 2026-12-17 11:10:59（北京时间）公开发布 v0.0.40。17 项公开资产摘要、更新清单与下载地址回读通过。四个构建日志均记录对应 `Packaged credential binding verified`。Windows 安装程序 SHA-256 `fc3f734e23391ec6859b1d1d26d2a6271683b576bd86c5685304c743dab524f2`。
 - 不可变 QA 报告：https://github.com/Aiden-FE/nexnote/blob/655c8b4c4ec7d7224a00b7703c01ce288c99353d/docs/release/qa/v0.0.40.json，SHA-256 `70613370397c701e9ce5903f27f2dd56f8363bd5c5be704dc3d69860f4c9281f`。同步内核未改，压力记录沿用同一源码与测试的候选证据并保留原始摘要；本次正式安装器另行验证升级与同步。未做 24 小时长测。
+- 从公开 Release 下载 Windows 安装包并校验 SHA-256。解包后的 `app.asar` 版本为 0.0.40，主进程含动态 `available` getter、无构造时缓存，`put` 直接调用 `setPassword`。使用该公开包的 Electron 运行时和原生绑定完成一次性测试凭据写入、读取、删除及删除后不存在检查，全部成功。
 - 首轮两个计时边界断言偶发失败，各自单文件本地复跑通过，CI 只重跑这两个分片后通过。首次失败记录保留。人工实体安装、系统信任弹窗和应用内完整升级仍未验证；Windows 未签名，macOS Ad hoc 未公证，Linux 无 GPG 签名。
