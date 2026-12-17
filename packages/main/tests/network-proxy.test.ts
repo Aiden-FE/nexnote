@@ -1,235 +1,183 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { defaultGlobalSettings, type NetworkSettings } from '@nexnote/shared';
 import {
-  deriveAiProxyUrl,
-  deriveAiProxyUrlFromCache,
-  deriveNetworkProxy,
-  deriveNetworkProxyFromCache,
-  networkUsesSystemProxy,
-  refreshSystemProxy,
+  applyProxyCredentials,
+  buildProxyUrl,
+  buildProxyUrlWithoutAuth,
+  deriveAiProxyBypass,
+  deriveGitProxyFromUrl,
+  proxyConfigForScope,
+  proxyCredentialsForScope,
+  sessionProxyConfigForScope,
+  shouldBypassProxy,
 } from '../src/settings/network-proxy';
-import {
-  CACHE_TTL_MS,
-  detectSystemProxy,
-  type SystemProxySnapshot,
-} from '../src/settings/system-proxy';
 
-const systemProxy: SystemProxySnapshot = {
-  http: 'http://sys-proxy.local:3128',
-  https: 'http://sys-proxy.local:3128',
-  socks: null,
-};
-
-function net(overrides: Partial<NetworkSettings> = {}): NetworkSettings {
-  return { ...defaultGlobalSettings().network, ...overrides };
+function network(overrides: Partial<NetworkSettings> = {}): NetworkSettings {
+  return {
+    ...defaultGlobalSettings().network,
+    applyToAi: true,
+    applyToGit: true,
+    applyToUpdates: true,
+    applyToApp: true,
+    ...overrides,
+  };
 }
 
-describe('deriveNetworkProxy', () => {
-  it('applyToGit=false 或 mode=off 时不注入', () => {
-    expect(deriveNetworkProxy(net({ applyToGit: false }), systemProxy)).toEqual({
-      env: null,
-      cliConfig: ['http.proxy='],
+describe('product network scope policy', () => {
+  it('keeps every surface off by default while retaining system as the configured default mode', () => {
+    const settings = defaultGlobalSettings().network;
+    expect(settings.mode).toBe('system');
+    expect(settings.applyToAi).toBe(false);
+    expect(settings.applyToGit).toBe(false);
+    expect(settings.applyToUpdates).toBe(false);
+    expect(settings.applyToApp).toBe(false);
+    expect(settings.aiProxy).toBeNull();
+    expect(settings.gitProxy).toBeNull();
+    for (const scope of ['ai', 'git', 'updates', 'app'] as const) {
+      expect(proxyConfigForScope(settings, scope)).toBeNull();
+    }
+    expect(sessionProxyConfigForScope(settings, 'updates')).toEqual({ mode: 'direct' });
+    expect(sessionProxyConfigForScope(settings, 'app')).toEqual({ mode: 'direct' });
+  });
+
+  it('selects the shared proxy or per-scope AI and Git overrides independently', () => {
+    const aiProxy = {
+      mode: 'https' as const,
+      host: 'ai.proxy.local',
+      port: 8443,
+      username: 'ai-user',
+      password: 'ai-secret',
+      bypass: ['localhost'],
+    };
+    const settings = network({
+      mode: 'http',
+      host: 'shared.proxy.local',
+      port: 8080,
+      username: 'shared-user',
+      password: 'shared-secret',
+      aiProxy,
+      gitProxy: null,
+      applyToUpdates: false,
+      applyToApp: true,
     });
-    expect(deriveNetworkProxy(net({ mode: 'off' }), systemProxy)).toEqual({
-      env: null,
-      cliConfig: ['http.proxy='],
+    expect(proxyConfigForScope(settings, 'ai')).toEqual(aiProxy);
+    expect(proxyConfigForScope(settings, 'git')?.host).toBe('shared.proxy.local');
+    expect(proxyConfigForScope(settings, 'updates')).toBeNull();
+    expect(proxyConfigForScope(settings, 'app')?.host).toBe('shared.proxy.local');
+    expect(deriveAiProxyBypass(settings)).toEqual(['localhost']);
+    expect(deriveAiProxyBypass({ ...settings, applyToAi: false })).toEqual([]);
+  });
+
+  it('builds Electron fixed_servers config without credentials and normalizes bypass rules', () => {
+    const settings = network({
+      mode: 'socks5',
+      host: '127.0.0.1',
+      port: 1080,
+      username: 'proxy user',
+      password: 'p@ss',
+      bypass: ['.example.com', 'internal.local'],
+      applyToUpdates: true,
+      applyToApp: false,
     });
-  });
-
-  it('system 模式 + 有快照时注入 OS 代理 env 与 git -c 配置', () => {
-    const result = deriveNetworkProxy(net(), systemProxy);
-    expect(result.env).toEqual({
-      HTTPS_PROXY: 'http://sys-proxy.local:3128',
-      HTTP_PROXY: 'http://sys-proxy.local:3128',
+    expect(sessionProxyConfigForScope(settings, 'updates')).toEqual({
+      mode: 'fixed_servers',
+      proxyRules: 'socks5://127.0.0.1:1080',
+      proxyBypassRules: '*.example.com;internal.local',
     });
-    expect(result.cliConfig).toEqual([
-      'http.proxy=http://sys-proxy.local:3128',
-      'https.proxy=http://sys-proxy.local:3128',
-    ]);
-  });
-
-  it('system 模式 + 无快照时继承宿主 env（返回 null）', () => {
-    expect(deriveNetworkProxy(net(), null)).toEqual({ env: null, cliConfig: null });
-  });
-
-  it('自定义 http 模式生成完整 URL + 双通道', () => {
-    const result = deriveNetworkProxy(net({ mode: 'http', host: 'proxy.local', port: 8080 }), null);
-    expect(result.env!.HTTPS_PROXY).toBe('http://proxy.local:8080');
-    expect(result.cliConfig).toEqual([
-      'http.proxy=http://proxy.local:8080',
-      'https.proxy=http://proxy.local:8080',
-    ]);
-  });
-
-  it('自定义 socks5 模式只注入 http.proxy（git 不认 https.proxy 的 socks 前缀）', () => {
-    const result = deriveNetworkProxy(net({ mode: 'socks5', host: '10.0.0.1', port: 1080 }), null);
-    expect(result.cliConfig).toEqual(['http.proxy=socks5://10.0.0.1:1080']);
-  });
-
-  it('passes bypass hosts to Git proxy environment', () => {
-    const result = deriveNetworkProxy(
-      net({ mode: 'http', host: 'proxy.local', port: 3128, bypass: ['localhost', '.example.com'] }),
-      null,
-    );
-    expect(result.env?.NO_PROXY).toBe('localhost,.example.com');
-    expect(result.env?.no_proxy).toBe('localhost,.example.com');
-  });
-
-  it('自定义模式带认证时对 user/password 进行 URL 编码', () => {
-    const result = deriveNetworkProxy(
-      net({ mode: 'http', host: 'p.local', port: 80, username: 'a b', password: 'p@ss' }),
-      null,
-    );
-    expect(result.env!.HTTPS_PROXY).toBe('http://a%20b:p%40ss@p.local:80');
-  });
-
-  it('AI 与 Git 可分别派生不同的自定义代理', () => {
-    const result = net({
-      mode: 'off',
-      aiProxy: {
-        mode: 'https',
-        host: 'ai.proxy.local',
-        port: 8443,
-        username: null,
-        password: null,
-        bypass: [],
-      },
-      gitProxy: {
-        mode: 'socks5',
-        host: 'git.proxy.local',
-        port: 1080,
-        username: null,
-        password: null,
-        bypass: [],
-      },
+    expect(sessionProxyConfigForScope(settings, 'app')).toEqual({ mode: 'direct' });
+    expect(proxyCredentialsForScope(settings, 'updates')).toEqual({
+      username: 'proxy user',
+      password: 'p@ss',
     });
-    expect(deriveAiProxyUrl(result, null)).toBe('https://ai.proxy.local:8443');
-    expect(deriveNetworkProxy(result, null).cliConfig).toEqual([
-      'http.proxy=socks5://git.proxy.local:1080',
-    ]);
+    expect(proxyCredentialsForScope(settings, 'app')).toBeNull();
   });
 
-  it('preserves authentication in the Git proxy configuration value', () => {
-    const result = deriveNetworkProxy(
-      net({
-        mode: 'socks5',
+  it('uses Chromium system mode when system is selected and direct for off or missing server', () => {
+    expect(sessionProxyConfigForScope(network(), 'app')).toEqual({ mode: 'system' });
+    expect(sessionProxyConfigForScope(network({ mode: 'off' }), 'updates')).toEqual({
+      mode: 'direct',
+    });
+    expect(
+      sessionProxyConfigForScope(network({ mode: 'http', host: null, port: null }), 'updates'),
+    ).toEqual({ mode: 'direct' });
+    expect(proxyCredentialsForScope(network({ mode: 'system' }), 'app')).toBeNull();
+    expect(
+      proxyCredentialsForScope(
+        network({ mode: 'system', username: 'system-user', password: 'system-pass' }),
+        'app',
+      ),
+    ).toEqual({ username: 'system-user', password: 'system-pass' });
+  });
+});
+
+describe('proxy URL and bypass helpers', () => {
+  it('encodes credentials and brackets IPv6 hosts', () => {
+    expect(
+      buildProxyUrl({
+        mode: 'http',
         host: 'proxy.local',
-        port: 1080,
-        username: 'git user',
+        port: 8080,
+        username: 'a b',
         password: 'p@ss',
+        bypass: [],
       }),
-      null,
-    );
-    expect(result.cliConfig).toEqual(['http.proxy=socks5://git%20user:p%40ss@proxy.local:1080']);
+    ).toBe('http://a%20b:p%40ss@proxy.local:8080');
+    const ipv6 = network({ mode: 'http', host: '::1', port: 7890, username: null, password: null });
+    expect(buildProxyUrl(ipv6)).toBe('http://[::1]:7890');
+    expect(buildProxyUrlWithoutAuth(ipv6)).toBe('http://[::1]:7890');
+    expect(
+      applyProxyCredentials('http://proxy.local:8080', {
+        mode: 'system',
+        host: null,
+        port: null,
+        username: 'a b',
+        password: 'p@ss',
+        bypass: [],
+      }),
+    ).toBe('http://a%20b:p%40ss@proxy.local:8080');
   });
 
-  it('host/port 缺失的自定义模式不注入', () => {
-    expect(deriveNetworkProxy(net({ mode: 'http' }), null)).toEqual({
+  it('bypasses loopback, suffixes, wildcards, ports, CIDR and local host names', () => {
+    expect(shouldBypassProxy('http://127.0.0.1:11434/v1', [])).toBe(true);
+    expect(shouldBypassProxy('http://localhost:11434/v1', [])).toBe(true);
+    expect(shouldBypassProxy('https://api.example.com/v1', ['.example.com'])).toBe(true);
+    expect(shouldBypassProxy('https://example.com/v1', ['*.example.com'])).toBe(true);
+    expect(shouldBypassProxy('https://cdn.test.local/v1', ['*.test.local'])).toBe(true);
+    expect(shouldBypassProxy('https://api.example.com:8443/v1', ['api.example.com:8443'])).toBe(
+      true,
+    );
+    expect(shouldBypassProxy('https://api.example.com:9443/v1', ['api.example.com:8443'])).toBe(
+      false,
+    );
+    expect(shouldBypassProxy('https://api.example.com/v1', ['api.example.com:443'])).toBe(true);
+    expect(shouldBypassProxy('https://10.20.30.40/v1', ['10.0.0.0/8'])).toBe(true);
+    expect(shouldBypassProxy('https://intranet/v1', ['<local>'])).toBe(true);
+    expect(shouldBypassProxy('https://api.openai.com/v1', ['localhost', '.example.com'])).toBe(
+      false,
+    );
+  });
+
+  it('derives Git proxy env and CLI config, with explicit direct isolation', () => {
+    expect(deriveGitProxyFromUrl(null)).toEqual({
       env: null,
-      cliConfig: null,
+      cliConfig: ['http.proxy=', 'https.proxy='],
     });
-  });
-});
-
-describe('deriveAiProxyUrl', () => {
-  it('applyToAi=false 恒为 null', () => {
-    expect(deriveAiProxyUrl(net({ applyToAi: false }), systemProxy)).toBeNull();
-  });
-
-  it('system 模式优先取 https 快照', () => {
-    expect(deriveAiProxyUrl(net(), systemProxy)).toBe('http://sys-proxy.local:3128');
-  });
-
-  it('system 模式无快照返回 null（直连）', () => {
-    expect(deriveAiProxyUrl(net(), null)).toBeNull();
-  });
-
-  it('自定义模式返回代理 URL，off 返回 null', () => {
-    expect(deriveAiProxyUrl(net({ mode: 'https', host: 'h', port: 1 }), null)).toBe('https://h:1');
-    expect(deriveAiProxyUrl(net({ mode: 'off' }), systemProxy)).toBeNull();
-  });
-});
-
-describe('system proxy cache lifecycle（DEV-129）', () => {
-  afterEach(() => vi.useRealTimers());
-
-  it('keeps Git and AI derivations valid after TTL and applies fresh port/off probes to both', async () => {
-    vi.useFakeTimers();
-    const settings = net();
-    const first: SystemProxySnapshot = {
-      http: 'http://127.0.0.1:7897',
-      https: 'http://127.0.0.1:7897',
-      socks: null,
-    };
-    const second: SystemProxySnapshot = {
-      http: 'http://127.0.0.1:7898',
-      https: 'http://127.0.0.1:7898',
-      socks: null,
-    };
-    await detectSystemProxy(true, async () => first);
-    expect(deriveNetworkProxyFromCache(settings)).toEqual(deriveNetworkProxy(settings, first));
-    expect(deriveAiProxyUrlFromCache(settings)).toBe(first.https);
-
-    vi.advanceTimersByTime(CACHE_TTL_MS + 1);
-    expect(deriveNetworkProxyFromCache(settings)).toEqual(deriveNetworkProxy(settings, first));
-    expect(deriveAiProxyUrlFromCache(settings)).toBe(first.https);
-
-    const applied: ReturnType<typeof deriveNetworkProxy>[] = [];
-    const switched = await refreshSystemProxy(
-      () => settings,
-      (derivation) => applied.push(derivation),
-      () => detectSystemProxy(true, async () => second),
-    );
-    expect(switched).toEqual(deriveNetworkProxy(settings, second));
-    expect(applied.at(-1)).toEqual(deriveNetworkProxy(settings, second));
-    expect(deriveAiProxyUrlFromCache(settings)).toBe(second.https);
-
-    const disabled = await refreshSystemProxy(
-      () => settings,
-      (derivation) => applied.push(derivation),
-      () => detectSystemProxy(true, async () => null),
-    );
-    expect(disabled).toEqual({ env: null, cliConfig: null });
-    expect(applied.at(-1)).toEqual({ env: null, cliConfig: null });
-    expect(deriveAiProxyUrlFromCache(settings)).toBeNull();
-  });
-
-  it('only reports system usage when an enabled Git or AI target follows the OS proxy', () => {
-    expect(networkUsesSystemProxy(net())).toBe(true);
-    expect(networkUsesSystemProxy(net({ applyToGit: false, applyToAi: false }))).toBe(false);
-    expect(
-      networkUsesSystemProxy(
-        net({
-          mode: 'off',
-          gitProxy: {
-            mode: 'http',
-            host: 'git.proxy.local',
-            port: 8080,
-            username: null,
-            password: null,
-            bypass: [],
-          },
-          aiProxy: {
-            mode: 'system',
-            host: null,
-            port: null,
-            username: null,
-            password: null,
-            bypass: [],
-          },
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      networkUsesSystemProxy(
-        net({
-          mode: 'http',
-          host: 'proxy.local',
-          port: 8080,
-          gitProxy: null,
-          aiProxy: null,
-        }),
-      ),
-    ).toBe(false);
+    expect(deriveGitProxyFromUrl('http://proxy.local:8080', ['localhost'])).toEqual({
+      env: {
+        HTTP_PROXY: 'http://proxy.local:8080',
+        HTTPS_PROXY: 'http://proxy.local:8080',
+        NO_PROXY: 'localhost',
+        no_proxy: 'localhost',
+      },
+      cliConfig: ['http.proxy=http://proxy.local:8080', 'https.proxy=http://proxy.local:8080'],
+    });
+    expect(deriveGitProxyFromUrl('socks5://127.0.0.1:1080')).toEqual({
+      env: {
+        HTTP_PROXY: 'socks5://127.0.0.1:1080',
+        HTTPS_PROXY: 'socks5://127.0.0.1:1080',
+        ALL_PROXY: 'socks5://127.0.0.1:1080',
+      },
+      cliConfig: ['http.proxy=socks5://127.0.0.1:1080'],
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { app, net, powerMonitor, dialog, ipcMain, safeStorage, shell } from 'electron';
+import { app, net, powerMonitor, dialog, ipcMain, safeStorage, session, shell } from 'electron';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from './vault/app-store';
@@ -19,6 +19,7 @@ import {
   initAutoUpdater,
   installUpdate,
   setUpdateChannel as runtimeSetUpdateChannel,
+  setUpdaterNetworkHooks,
 } from './updater';
 import { SmokeController } from './smoke';
 import { AiStore } from './ai/ai-store';
@@ -32,14 +33,8 @@ import { PluginService } from './plugins/plugin-service';
 import { SkillService } from './skills/skill-service';
 import { SettingsService } from './settings/settings-service';
 import { extractUpdateSettings, syncUpdaterSettings } from './settings/update-settings-sync';
-import { CACHE_TTL_MS } from './settings/system-proxy';
-import {
-  deriveAiProxyBypass,
-  deriveAiProxyUrlFromCache,
-  deriveNetworkProxyFromCache,
-  networkUsesSystemProxy,
-  refreshSystemProxy,
-} from './settings/network-proxy';
+import { deriveAiProxyBypass } from './settings/network-proxy';
+import { createNetworkRuntime } from './settings/network-runtime';
 import { getCurrentLanguage, setCurrentLanguage } from '@nexnote/shared';
 import { tCurrent } from '@nexnote/shared';
 import { VaultOperationsController } from './vault/vault-operations-controller';
@@ -79,6 +74,23 @@ async function bootstrap(): Promise<void> {
   windows = new WindowManager({
     getAppStore: () => appStore,
     devTools: !!process.env.NEXNOTE_DEVTOOLS,
+  });
+  const networkRuntime = createNetworkRuntime({
+    appSession: session.defaultSession,
+    // electron-updater 6.8.9 creates this exact non-persistent partition internally.
+    updatesSession: session.fromPartition('electron-updater', { cache: false }),
+    systemSession: session.fromPartition('nexnote-system-proxy', { cache: false }),
+  });
+  setUpdaterNetworkHooks({
+    beforeRequest: () => networkRuntime.ensureApplied(),
+    proxyCredentials: () => networkRuntime.proxyCredentials('updates'),
+  });
+  app.on('login', (event, _webContents, _details, authInfo, callback) => {
+    if (!authInfo.isProxy) return;
+    const credentials = networkRuntime.proxyCredentials('app');
+    if (!credentials?.username) return;
+    event.preventDefault();
+    callback(credentials.username, credentials.password ?? '');
   });
   let initializingRoot: string | null | undefined;
   const diagnostics = new SyncDiagnostics(join(app.getPath('userData'), 'sync'));
@@ -135,6 +147,10 @@ async function bootstrap(): Promise<void> {
           diagnostics.rotate(root);
           const settings = await readVaultSettings(root);
           git.setDebounceMs(settings.git.autoCommitIntervalMs);
+          git.setCommitIdentity({
+            name: settings.git.commitUserName,
+            email: settings.git.commitUserEmail,
+          });
           git.configureAutoSync(settings.git.autoSyncIntervalSec, settings.git.syncStrategy, true);
           // Queue behind initialization without waiting on our own lease.
           void git
@@ -196,6 +212,7 @@ async function bootstrap(): Promise<void> {
     allowSystemGitFallback: !app.isPackaged,
     defaultDebounceMs: appStore.getAutoCommitDebounceMs(),
   });
+  git.setNetworkProxyResolver((remoteUrl) => networkRuntime.resolveGitProxy(remoteUrl));
   const fs = new VaultFsService(
     () => vaultSession.getCurrent()?.root ?? null,
     appWrites,
@@ -220,7 +237,7 @@ async function bootstrap(): Promise<void> {
   const ai = new AiService({
     store: aiStore,
     sendEvent: (channel, payload) => winRef.sendToMainWindow(channel, payload),
-    getProxyUrl: () => deriveAiProxyUrlFromCache(settings.get().network),
+    resolveProxyUrl: (targetUrl) => networkRuntime.resolveAiProxyUrl(targetUrl),
     getProxyBypass: () => deriveAiProxyBypass(settings.get().network),
   });
 
@@ -305,27 +322,17 @@ async function bootstrap(): Promise<void> {
   );
   // ADR-0023 stage 3：主进程 native menu/dialog 与渲染层共享同一当前语言权威。
   setCurrentLanguage(settings.get().appearance.language);
+  await networkRuntime.apply(settings.get().network).catch((error) => {
+    log('network proxy apply failed:', error);
+  });
   const applyGlobalSettings = (global: ReturnType<SettingsService['get']>): void => {
     const useSystemGit = global.git.useSystemGit;
     git.setUseSystemGit(useSystemGit);
-    git.setNetworkProxy(deriveNetworkProxyFromCache(global.network));
     if (appStore.getUseSystemGit() !== useSystemGit) {
       appStore.setUseSystemGit(useSystemGit);
     }
   };
   applyGlobalSettings(settings.get());
-  const refreshNetworkProxy = (): void => {
-    if (!networkUsesSystemProxy(settings.get().network)) return;
-    void refreshSystemProxy(
-      () => settings.get().network,
-      (derivation) => git.setNetworkProxy(derivation),
-    ).catch(() => undefined);
-  };
-  // DEV-072/129：启动即探测 OS 代理；AI 每次创建 adapter 时读取同一份缓存。
-  void refreshSystemProxy(
-    () => settings.get().network,
-    (derivation) => git.setNetworkProxy(derivation),
-  ).catch(() => undefined);
   let previousNetwork = settings.get().network;
   // DEV-016：updater 设置以 SettingsService.updates 为唯一权威，
   // 启动时同步到 updater 运行态 + AppStore 镜像；onChange 持续 diff-apply。
@@ -339,7 +346,11 @@ async function bootstrap(): Promise<void> {
     if (languageChanged) windows?.buildApplicationMenu();
     if (languageChanged) binaryEditors.applyLanguage(global.appearance.language);
     applyGlobalSettings(global);
-    if (networkChanged) refreshNetworkProxy();
+    if (networkChanged) {
+      void networkRuntime
+        .apply(global.network)
+        .catch((error) => log('network proxy apply failed:', error));
+    }
     void (async () => {
       const root = vaultSession.getCurrent()?.root;
       const vault = root ? await readVaultSettings(root) : null;
@@ -354,7 +365,9 @@ async function bootstrap(): Promise<void> {
     })();
   });
   const wake = (reason: 'resume' | 'online') => {
-    refreshNetworkProxy();
+    void networkRuntime
+      .apply(settings.get().network)
+      .catch((error) => log('network proxy apply failed:', error));
     if (git.scheduler.state.phase === 'blocked') void git.recheckBlocked().catch(() => undefined);
     else git.scheduler.trigger(reason);
   };
@@ -365,12 +378,10 @@ async function bootstrap(): Promise<void> {
     if (next && !online) wake('online');
     online = next;
   }, 5000);
-  const proxyTimer = setInterval(refreshNetworkProxy, CACHE_TTL_MS);
   networkTimer.unref();
-  proxyTimer.unref();
   app.once('will-quit', () => {
     clearInterval(networkTimer);
-    clearInterval(proxyTimer);
+    setUpdaterNetworkHooks(null);
   });
 
   // DEV-016：向导操作取消控制器（sender scoped AbortController）。

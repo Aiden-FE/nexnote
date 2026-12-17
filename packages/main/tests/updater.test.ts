@@ -15,6 +15,7 @@ import {
   setUpdateSettings,
   setUpdaterAdapterForTests,
   setUpdaterCommandForTests,
+  setUpdaterNetworkHooks,
   setUpdaterPlatformForTests,
   type UpdaterAdapter,
   type UpdaterPlatformAdapter,
@@ -58,6 +59,7 @@ afterEach(() => {
   restorePlatform();
   process.env = { ...envBackup };
   setCurrentLanguage('zh-CN');
+  setUpdaterNetworkHooks(null);
 });
 
 describe('channel resolution', () => {
@@ -482,5 +484,59 @@ describe('updater policy', () => {
     );
     const settings = getUpdateSettings();
     expect(settings).toMatchObject({ channel: 'alpha', autoDownload: false, checkOnLaunch: true });
+  });
+
+  it('awaits the product network gate before checking and downloading', async () => {
+    delete process.env.NEXNOTE_UPDATE_CHANNEL;
+    envBackup = { ...process.env };
+    const order: string[] = [];
+    const { adapter } = makeAdapter();
+    adapter.checkForUpdates = vi.fn(async () => {
+      order.push('check');
+      return { updateInfo: { version: '9.9.9' } };
+    });
+    adapter.downloadUpdate = vi.fn(async () => {
+      order.push('download');
+    });
+    restore = setUpdaterAdapterForTests(adapter, { isPackaged: true, getVersion: () => '1.0.0' });
+    setUpdaterNetworkHooks({
+      beforeRequest: async () => {
+        await Promise.resolve();
+        order.push('network');
+      },
+    });
+    initAutoUpdater(
+      () => {},
+      () => {},
+      { channel: 'stable', checkOnLaunch: false },
+    );
+
+    await checkForUpdates();
+    expect(order).toEqual(['network', 'check']);
+    order.length = 0;
+    expect(await downloadUpdate()).toMatchObject({ status: 'downloading' });
+    expect(order).toEqual(['network', 'download']);
+  });
+
+  it('supplies proxy credentials to electron-updater login and cancels other challenges', () => {
+    delete process.env.NEXNOTE_UPDATE_CHANNEL;
+    envBackup = { ...process.env };
+    const { adapter, listeners } = makeAdapter();
+    restore = setUpdaterAdapterForTests(adapter, { isPackaged: true, getVersion: () => '1.0.0' });
+    setUpdaterNetworkHooks({
+      proxyCredentials: () => ({ username: 'proxy-user', password: 'proxy-pass' }),
+    });
+    initAutoUpdater(
+      () => {},
+      () => {},
+      { channel: 'stable', checkOnLaunch: false },
+    );
+
+    const callback = vi.fn();
+    listeners.get('login')?.({ isProxy: true }, callback);
+    expect(callback).toHaveBeenCalledWith('proxy-user', 'proxy-pass');
+    callback.mockClear();
+    listeners.get('login')?.({ isProxy: false }, callback);
+    expect(callback).toHaveBeenCalledWith();
   });
 });

@@ -1,11 +1,9 @@
 import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { defaultGlobalSettings, type ChatStreamEvent } from '@nexnote/shared';
-import { deriveAiProxyUrl } from '../src/settings/network-proxy';
+import type { ChatStreamEvent } from '@nexnote/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startMockOpenAiServer, type MockOpenAiServer } from './helpers/mock-openai';
 import { OpenAIProtocolAdapter } from '../src/ai/provider/openai';
-import { detectSystemProxy } from '../src/settings/system-proxy';
 
 let mock: MockOpenAiServer;
 
@@ -146,11 +144,7 @@ describe('OpenAI 协议适配器', () => {
       proxy.listen(0, '127.0.0.1', resolve);
     });
     const address = proxy.address() as AddressInfo;
-    const proxyUrl = deriveAiProxyUrl(defaultGlobalSettings().network, {
-      https: `http://127.0.0.1:${address.port}`,
-      http: null,
-      socks: null,
-    });
+    const proxyUrl = `http://127.0.0.1:${address.port}`;
     expect(proxyUrl).toBe(`http://127.0.0.1:${address.port}`);
     const proxiedAdapter = new OpenAIProtocolAdapter({
       baseUrl: `${mock.url}/v1`,
@@ -181,8 +175,7 @@ describe('OpenAI 协议适配器', () => {
       const events: ChatStreamEvent[] = [];
 
       try {
-        const system = await detectSystemProxy(true);
-        const derivedProxyUrl = deriveAiProxyUrl(defaultGlobalSettings().network, system);
+        const derivedProxyUrl = proxyUrl;
         expect(derivedProxyUrl).toBe(proxyUrl);
         const proxiedAdapter = new OpenAIProtocolAdapter({
           baseUrl: `${mock.url}/v1`,

@@ -9,6 +9,7 @@ import type {
   UpdateSettingsPatch,
 } from '@nexnote/shared';
 import { tCurrent } from '@nexnote/shared';
+import type { ProxyCredentials } from './settings/network-proxy';
 
 type Log = (...args: unknown[]) => void;
 type SendStatus = (
@@ -30,6 +31,11 @@ export interface UpdaterAdapter {
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
   on(event: string, listener: (...args: unknown[]) => void): void;
   setFeedURL(config: UpdateFeedConfig): void;
+}
+
+export interface UpdaterNetworkHooks {
+  beforeRequest?: () => Promise<void>;
+  proxyCredentials?: () => ProxyCredentials | null;
 }
 
 export type MacSignatureStatus = 'signed' | 'adhoc' | 'unsigned' | 'invalid';
@@ -215,6 +221,7 @@ let checkOnLaunchSetting = true;
 let installing = false;
 let installTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
+let updateNetworkHooks: UpdaterNetworkHooks = {};
 let electronApp: ElectronAppLike = (() => {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -331,6 +338,18 @@ export function initAutoUpdater(
   if (testUpdateUrl && allowedUpdateBase(testUpdateUrl, true))
     a.setFeedURL(feedConfig(activeChannel));
   const runGeneration = generation;
+  a.on('login', (...args) => {
+    const authInfo = args[0] as { isProxy?: boolean } | undefined;
+    const callback = args[1] as ((username?: string, password?: string) => void) | undefined;
+    if (!callback) return;
+    if (!authInfo?.isProxy) {
+      callback();
+      return;
+    }
+    const credentials = updateNetworkHooks.proxyCredentials?.();
+    if (credentials?.username) callback(credentials.username, credentials.password ?? '');
+    else callback();
+  });
   a.on('error', (...args) => {
     if (runGeneration !== generation) return;
     const retry = downloadInFlight ? 'download' : 'check';
@@ -428,6 +447,7 @@ export async function checkForUpdates(expectedGeneration = generation): Promise<
       channel: activeChannel,
     };
   try {
+    if (updateNetworkHooks.beforeRequest) await updateNetworkHooks.beforeRequest();
     emit('checking', tCurrent('updates.checking'));
     const result = await getAdapter().checkForUpdates();
     if (expectedGeneration !== generation)
@@ -475,6 +495,7 @@ export async function downloadUpdate(): Promise<UpdateCheckResult> {
   try {
     downloadInFlight = true;
     emit('downloading', tCurrent('updates.downloading'), 0);
+    if (updateNetworkHooks.beforeRequest) await updateNetworkHooks.beforeRequest();
     await getAdapter().downloadUpdate();
     if (runGeneration !== generation)
       return {
@@ -587,6 +608,10 @@ export function setUpdaterAdapterForTests(
     getResourcesPath = previousResourcesPath;
     activeChannel = previousChannel;
   };
+}
+
+export function setUpdaterNetworkHooks(next: UpdaterNetworkHooks | null): void {
+  updateNetworkHooks = next ?? {};
 }
 export function setUpdaterPlatformForTests(next: UpdaterPlatformAdapter): () => void {
   const previous = platformAdapter;

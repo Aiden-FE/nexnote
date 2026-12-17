@@ -1,4 +1,5 @@
 import { realpath, mkdtemp, mkdir, readFile, rm, symlink, link, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { simpleGit } from 'simple-git';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -802,6 +803,70 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     })) as { ok: boolean; code?: string };
     expect(rejected.ok).toBe(false);
     expect(rejected.code).toBe('IPC_PAYLOAD_INVALID');
+  });
+
+  it('settings:setVault applies commit identity and settings:getVault restores it', async () => {
+    const ipc = new FakeIpcMain();
+    const { services } = makeServices();
+    registerAllIpcHandlers(ipc, services);
+    const created = (await ipc.invoke('vault:create', {
+      parentDir: tmp,
+      name: 'identity-vault',
+      initGit: true,
+    })) as { ok: boolean; data: { root: string } };
+    expect(created.ok).toBe(true);
+
+    const saved = (await ipc.invoke('settings:setVault', {
+      patch: {
+        git: {
+          commitUserName: 'IPC Author',
+          commitUserEmail: 'ipc-author@example.com',
+        },
+      },
+    })) as {
+      ok: boolean;
+      data: { git: { commitUserName: string; commitUserEmail: string } };
+    };
+    expect(saved.ok).toBe(true);
+    expect(saved.data.git).toMatchObject({
+      commitUserName: 'IPC Author',
+      commitUserEmail: 'ipc-author@example.com',
+    });
+
+    const root = created.data.root;
+    const commitWithRegisteredWrite = async (content: string, summary: string) => {
+      await writeFile(path.join(root, 'identity.md'), content);
+      services.git.registerWrites(root, [
+        {
+          path: 'identity.md',
+          sha256: createHash('sha256').update(content).digest('hex'),
+        },
+      ]);
+      await services.git.commitAuto(summary);
+    };
+
+    await commitWithRegisteredWrite('first', 'identity integration');
+    expect((await services.git.timeline())[0]).toMatchObject({
+      author: 'IPC Author',
+      authorEmail: 'ipc-author@example.com',
+    });
+
+    services.git.setCommitIdentity({});
+    const reloaded = (await ipc.invoke('settings:getVault')) as {
+      ok: boolean;
+      data: { git: { commitUserName: string; commitUserEmail: string } };
+    };
+    expect(reloaded.ok).toBe(true);
+    expect(reloaded.data.git).toMatchObject({
+      commitUserName: 'IPC Author',
+      commitUserEmail: 'ipc-author@example.com',
+    });
+
+    await commitWithRegisteredWrite('second', 'identity reload');
+    expect((await services.git.timeline())[0]).toMatchObject({
+      author: 'IPC Author',
+      authorEmail: 'ipc-author@example.com',
+    });
   });
 
   it('Hostile IPC payloads are rejected with IPC_PAYLOAD_INVALID before reaching handlers', async () => {

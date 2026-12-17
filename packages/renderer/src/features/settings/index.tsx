@@ -186,8 +186,14 @@ export function GeneralSection() {
 
   return (
     <div className="space-y-6">
-      <SectionHeader title={t('settings.appearance.title')} description={t('settings.appearance.description')} />
-      <Row label={t('settings.appearance.theme')} description={t('settings.appearance.theme.description')}>
+      <SectionHeader
+        title={t('settings.appearance.title')}
+        description={t('settings.appearance.description')}
+      />
+      <Row
+        label={t('settings.appearance.theme')}
+        description={t('settings.appearance.theme.description')}
+      >
         <Select
           value={global.appearance.theme}
           onChange={(v) => void setGlobal({ appearance: { theme: v as ThemePreference } })}
@@ -198,7 +204,10 @@ export function GeneralSection() {
           ]}
         />
       </Row>
-      <Row label={t('settings.appearance.language')} description={t('settings.appearance.language.description')}>
+      <Row
+        label={t('settings.appearance.language')}
+        description={t('settings.appearance.language.description')}
+      >
         <Select
           value={global.appearance.language}
           onChange={(v) => void setGlobal({ appearance: { language: v as 'zh-CN' | 'en-US' } })}
@@ -208,7 +217,10 @@ export function GeneralSection() {
           ]}
         />
       </Row>
-      <Row label={t('settings.appearance.uiFont')} description={t('settings.appearance.uiFont.description')}>
+      <Row
+        label={t('settings.appearance.uiFont')}
+        description={t('settings.appearance.uiFont.description')}
+      >
         <input
           aria-label={t('settings.appearance.uiFont')}
           type="text"
@@ -217,7 +229,10 @@ export function GeneralSection() {
           className="h-8 w-64 rounded-md border bg-background px-2 text-sm"
         />
       </Row>
-      <Row label={t('settings.appearance.editorFont')} description={t('settings.appearance.editorFont.description')}>
+      <Row
+        label={t('settings.appearance.editorFont')}
+        description={t('settings.appearance.editorFont.description')}
+      >
         <input
           aria-label={t('settings.appearance.editorFont')}
           type="text"
@@ -226,7 +241,10 @@ export function GeneralSection() {
           className="h-8 w-64 rounded-md border bg-background px-2 text-sm"
         />
       </Row>
-      <Row label={t('settings.appearance.uiFontSize')} description={`${global.appearance.uiFontSize}px`}>
+      <Row
+        label={t('settings.appearance.uiFontSize')}
+        description={`${global.appearance.uiFontSize}px`}
+      >
         <input
           type="range"
           min={10}
@@ -236,7 +254,10 @@ export function GeneralSection() {
           className="w-32"
         />
       </Row>
-      <Row label={t('settings.appearance.editorFontSize')} description={`${global.appearance.editorFontSize}px`}>
+      <Row
+        label={t('settings.appearance.editorFontSize')}
+        description={`${global.appearance.editorFontSize}px`}
+      >
         <input
           type="range"
           min={10}
@@ -250,13 +271,22 @@ export function GeneralSection() {
       </Row>
 
       <div className="border-t pt-6">
-        <SectionHeader title={t('settings.translation.title')} description={t('settings.translation.description')} />
+        <SectionHeader
+          title={t('settings.translation.title')}
+          description={t('settings.translation.description')}
+        />
         <TranslationDefaultSettings />
       </div>
 
       <div className="border-t pt-6">
-        <SectionHeader title={t('settings.startup.title')} description={t('settings.startup.description')} />
-        <Row label={t('settings.startup.behavior')} description={t('settings.startup.behavior.description')}>
+        <SectionHeader
+          title={t('settings.startup.title')}
+          description={t('settings.startup.description')}
+        />
+        <Row
+          label={t('settings.startup.behavior')}
+          description={t('settings.startup.behavior.description')}
+        >
           <Select
             value={global.startup.behavior}
             onChange={(v) => void setGlobal({ startup: { behavior: v as StartupBehavior } })}
@@ -270,8 +300,14 @@ export function GeneralSection() {
       </div>
 
       <div className="border-t pt-6">
-        <SectionHeader title={t('settings.help.title')} description={t('settings.help.description')} />
-        <Row label={t('settings.help.productDocs')} description={t('settings.help.productDocs.description')}>
+        <SectionHeader
+          title={t('settings.help.title')}
+          description={t('settings.help.description')}
+        />
+        <Row
+          label={t('settings.help.productDocs')}
+          description={t('settings.help.productDocs.description')}
+        >
           <button
             type="button"
             data-testid="settings-open-product-docs"
@@ -347,7 +383,10 @@ function NetworkSection() {
               className="h-8 w-48 rounded-md border bg-background px-2 text-sm"
             />
           </Row>
-          <Row label={tr('settings.network.port')} description={tr('settings.network.port.description')}>
+          <Row
+            label={tr('settings.network.port')}
+            description={tr('settings.network.port.description')}
+          >
             <input
               type="number"
               min={1}
@@ -361,6 +400,10 @@ function NetworkSection() {
               className="h-8 w-24 rounded-md border bg-background px-2 text-sm"
             />
           </Row>
+        </>
+      )}
+      {net.mode !== 'off' && (
+        <>
           <Row
             label={tr('settings.network.username')}
             description={tr('settings.network.username.description')}
@@ -408,47 +451,83 @@ function NetworkSection() {
         label={tr('settings.network.applyAi')}
         description={tr('settings.network.applyAi.description')}
       >
-        <Toggle checked={net.applyToAi} onChange={(v) => setNet({ applyToAi: v })} />
+        <Toggle
+          label={tr('settings.network.applyAi')}
+          checked={net.applyToAi}
+          onChange={(v) => setNet({ applyToAi: v })}
+        />
       </Row>
       <Row
         label={tr('settings.network.applyGit')}
         description={tr('settings.network.applyGit.description')}
       >
-        <Toggle checked={net.applyToGit} onChange={(v) => setNet({ applyToGit: v })} />
+        <Toggle
+          label={tr('settings.network.applyGit')}
+          checked={net.applyToGit}
+          onChange={(v) => setNet({ applyToGit: v })}
+        />
       </Row>
       <Row
-        label={tr('settings.network.aiProxy')}
-        description={tr('settings.network.aiProxy.description')}
+        label={tr('settings.network.applyUpdates')}
+        description={tr('settings.network.applyUpdates.description')}
       >
         <Toggle
-          label={tr('settings.network.aiProxy')}
-          checked={net.aiProxy !== null}
-          onChange={(enabled) => setNet({ aiProxy: enabled ? profileFromNetwork(net) : null })}
+          label={tr('settings.network.applyUpdates')}
+          checked={net.applyToUpdates}
+          onChange={(v) => setNet({ applyToUpdates: v })}
         />
       </Row>
-      {net.aiProxy && (
-        <NetworkProxyEditor
-          label="AI"
-          value={net.aiProxy}
-          onChange={(aiProxy) => setNet({ aiProxy })}
+      <Row
+        label={tr('settings.network.applyApp')}
+        description={tr('settings.network.applyApp.description')}
+      >
+        <Toggle
+          label={tr('settings.network.applyApp')}
+          checked={net.applyToApp}
+          onChange={(v) => setNet({ applyToApp: v })}
         />
+      </Row>
+      {net.applyToAi && (
+        <>
+          <Row
+            label={tr('settings.network.aiProxy')}
+            description={tr('settings.network.aiProxy.description')}
+          >
+            <Toggle
+              label={tr('settings.network.aiProxy')}
+              checked={net.aiProxy !== null}
+              onChange={(enabled) => setNet({ aiProxy: enabled ? profileFromNetwork(net) : null })}
+            />
+          </Row>
+          {net.aiProxy && (
+            <NetworkProxyEditor
+              label="AI"
+              value={net.aiProxy}
+              onChange={(aiProxy) => setNet({ aiProxy })}
+            />
+          )}
+        </>
       )}
-      <Row
-        label={tr('settings.network.gitProxy')}
-        description={tr('settings.network.gitProxy.description')}
-      >
-        <Toggle
-          label={tr('settings.network.gitProxy')}
-          checked={net.gitProxy !== null}
-          onChange={(enabled) => setNet({ gitProxy: enabled ? profileFromNetwork(net) : null })}
-        />
-      </Row>
-      {net.gitProxy && (
-        <NetworkProxyEditor
-          label="Git"
-          value={net.gitProxy}
-          onChange={(gitProxy) => setNet({ gitProxy })}
-        />
+      {net.applyToGit && (
+        <>
+          <Row
+            label={tr('settings.network.gitProxy')}
+            description={tr('settings.network.gitProxy.description')}
+          >
+            <Toggle
+              label={tr('settings.network.gitProxy')}
+              checked={net.gitProxy !== null}
+              onChange={(enabled) => setNet({ gitProxy: enabled ? profileFromNetwork(net) : null })}
+            />
+          </Row>
+          {net.gitProxy && (
+            <NetworkProxyEditor
+              label="Git"
+              value={net.gitProxy}
+              onChange={(gitProxy) => setNet({ gitProxy })}
+            />
+          )}
+        </>
       )}
     </div>
   );
@@ -517,6 +596,10 @@ function NetworkProxyEditor({
               className="h-8 w-24 rounded-md border bg-background px-2 text-sm"
             />
           </Row>
+        </>
+      )}
+      {value.mode !== 'off' && (
+        <>
           <Row label={tr('settings.network.proxyUsername', { label })}>
             <input
               type="text"
@@ -568,7 +651,10 @@ function EditorSection() {
 
   return (
     <div className="space-y-6">
-      <SectionHeader title={tr('settings.editor.title')} description={tr('settings.editor.description')} />
+      <SectionHeader
+        title={tr('settings.editor.title')}
+        description={tr('settings.editor.description')}
+      />
       <Row
         label={tr('settings.editor.autoSaveMs')}
         description={tr('settings.editor.autoSaveMs.description', { ms: vault.editor.autoSaveMs })}
@@ -603,7 +689,10 @@ function EditorSection() {
           ]}
         />
       </Row>
-      <Row label={tr('settings.editor.vimMode')} description={tr('settings.editor.vimMode.description')}>
+      <Row
+        label={tr('settings.editor.vimMode')}
+        description={tr('settings.editor.vimMode.description')}
+      >
         <Toggle
           checked={vault.editor.vimMode}
           onChange={(v) => void setVault({ editor: { vimMode: v } })}
@@ -693,9 +782,7 @@ function GitSection() {
           description={tr('settings.git.currentVault.description')}
         />
         {!vault ? (
-          <div className="text-sm text-muted-foreground">
-            {tr('settings.git.vaultRequired')}
-          </div>
+          <div className="text-sm text-muted-foreground">{tr('settings.git.vaultRequired')}</div>
         ) : (
           <>
             <Row label={tr('settings.git.autoCommit')}>
@@ -720,6 +807,36 @@ function GitSection() {
                   void saveInterval(Number(e.target.value));
                 }}
                 className="w-32"
+              />
+            </Row>
+            <Row
+              label={tr('settings.git.commitUserName')}
+              description={tr('settings.git.commitUserName.description')}
+            >
+              <input
+                type="text"
+                aria-label={tr('settings.git.commitUserName')}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="user.name"
+                value={vault.git.commitUserName}
+                onChange={(e) => void setVault({ git: { commitUserName: e.target.value } })}
+                className="h-8 w-56 rounded-md border bg-background px-2 text-sm"
+              />
+            </Row>
+            <Row
+              label={tr('settings.git.commitUserEmail')}
+              description={tr('settings.git.commitUserEmail.description')}
+            >
+              <input
+                type="email"
+                aria-label={tr('settings.git.commitUserEmail')}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="user.email"
+                value={vault.git.commitUserEmail}
+                onChange={(e) => void setVault({ git: { commitUserEmail: e.target.value } })}
+                className="h-8 w-56 rounded-md border bg-background px-2 text-sm"
               />
             </Row>
             <Row

@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { defaultGlobalSettings, type SettingSearchEntry } from '@nexnote/shared';
+import {
+  defaultGlobalSettings,
+  defaultVaultSettings,
+  type SettingSearchEntry,
+} from '@nexnote/shared';
 import '../src/features/settings';
 import { SettingsPage } from '../src/pages/SettingsPage';
 import { UpdateSettingsSection } from '../src/features/settings/update-section';
@@ -120,9 +124,7 @@ describe('更新设置', () => {
     });
     expect(container.textContent).toContain('App updates');
     expect(container.textContent).toContain('Version 1.2.3');
-    expect(
-      container.querySelector('[aria-label="Download progress 42%"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[aria-label="Download progress 42%"]')).not.toBeNull();
     expect(container.textContent).not.toMatch(/[一-鿿]/);
   });
 
@@ -231,7 +233,7 @@ describe('DEV-072 独立代理设置', () => {
     expect(patches.at(-1)?.bypass).toEqual(['localhost', '.example.com']);
   });
 
-  it('可以启用 AI 与 Git 的独立代理配置', async () => {
+  it('四个产品级网络场景默认关闭，并可独立开启更新与应用会话', async () => {
     const base = defaultGlobalSettings();
     const { invokeSpy } = installBridge({
       'settings:setGlobal': (payload) => {
@@ -248,15 +250,75 @@ describe('DEV-072 独立代理设置', () => {
       await tick(10);
     });
 
+    for (const label of ['代理 AI 请求', '代理 Git 操作', '代理应用更新', '代理应用会话']) {
+      expect(
+        container
+          .querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
+          ?.getAttribute('aria-checked'),
+      ).toBe('false');
+    }
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="代理应用更新"]')?.click();
+      await tick(10);
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="代理应用会话"]')?.click();
+      await tick(10);
+    });
+    const patches = invokeSpy.mock.calls
+      .filter(([channel]) => channel === 'settings:setGlobal')
+      .map(
+        ([, payload]) =>
+          (
+            payload as {
+              patch: { network: Partial<ReturnType<typeof defaultGlobalSettings>['network']> };
+            }
+          ).patch.network,
+      );
+    expect(patches).toEqual([{ applyToUpdates: true }, { applyToApp: true }]);
+  });
+
+  it('可以启用 AI 与 Git 的独立代理配置', async () => {
+    let current = defaultGlobalSettings();
+    const { invokeSpy } = installBridge({
+      'settings:setGlobal': (payload) => {
+        const patch = (payload as { patch: { network?: Partial<typeof current.network> } }).patch;
+        current = {
+          ...current,
+          ...patch,
+          network: { ...current.network, ...patch.network },
+        };
+        return { ok: true, data: current };
+      },
+    });
+    await mountAndLoad();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="settings-nav-network"]')?.click();
+      await tick(10);
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="代理 AI 请求"]')?.click();
+      await tick(20);
+    });
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="AI 独立代理"]')).not.toBeNull();
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="AI 独立代理"]')?.click();
-      await tick(10);
+      await tick(20);
     });
     expect(container.textContent).toContain('AI 代理模式');
 
     await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="代理 Git 操作"]')?.click();
+      await tick(20);
+    });
+    expect(
+      container.querySelector<HTMLButtonElement>('[aria-label="Git 独立代理"]'),
+    ).not.toBeNull();
+    await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Git 独立代理"]')?.click();
-      await tick(10);
+      await tick(20);
     });
     expect(container.textContent).toContain('Git 代理模式');
     const patches = invokeSpy.mock.calls
@@ -265,8 +327,8 @@ describe('DEV-072 独立代理设置', () => {
         ([, payload]) =>
           (payload as { patch: { network: Partial<typeof base.network> } }).patch.network,
       );
-    expect(patches[0]?.aiProxy?.mode).toBe('system');
-    expect(patches[1]?.gitProxy?.mode).toBe('system');
+    expect(patches.find((patch) => patch.aiProxy)?.aiProxy?.mode).toBe('system');
+    expect(patches.find((patch) => patch.gitProxy)?.gitProxy?.mode).toBe('system');
   });
 });
 
@@ -611,6 +673,44 @@ describe('设置归属整理', () => {
     });
     expect(invokeSpy).toHaveBeenCalledWith('settings:setGlobal', {
       patch: { git: { useSystemGit: true } },
+    });
+  });
+
+  it('Git 分区可保存当前知识库的提交用户名和邮箱', async () => {
+    const base = defaultVaultSettings();
+    let current = base;
+    const { invokeSpy } = installBridge({
+      'settings:getVault': () => Promise.resolve({ ok: true, data: current }),
+      'settings:setVault': (payload) => {
+        const patch = (payload as { patch: { git?: Partial<typeof base.git> } }).patch;
+        current = { ...current, git: { ...current.git, ...patch.git } };
+        return Promise.resolve({ ok: true, data: current });
+      },
+    });
+    await mountAndLoad();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="settings-nav-git"]')?.click();
+      await tick(10);
+    });
+
+    const name = container.querySelector<HTMLInputElement>('input[aria-label="提交用户名"]');
+    expect(name).not.toBeNull();
+    await act(async () => {
+      typeInto(name!, 'Alice Example');
+      await tick(10);
+    });
+    const email = container.querySelector<HTMLInputElement>('input[aria-label="提交邮箱"]');
+    expect(email).not.toBeNull();
+    await act(async () => {
+      typeInto(email!, 'alice@example.com');
+      await tick(10);
+    });
+
+    expect(invokeSpy).toHaveBeenCalledWith('settings:setVault', {
+      patch: { git: { commitUserName: 'Alice Example' } },
+    });
+    expect(invokeSpy).toHaveBeenCalledWith('settings:setVault', {
+      patch: { git: { commitUserEmail: 'alice@example.com' } },
     });
   });
 });

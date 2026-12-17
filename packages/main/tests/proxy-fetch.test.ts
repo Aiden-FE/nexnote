@@ -1,11 +1,72 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createProxyFetch } from '../src/ai/provider/proxy-fetch';
+import { createDynamicProxyFetch, createProxyFetch } from '../src/ai/provider/proxy-fetch';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+describe('createDynamicProxyFetch', () => {
+  it('resolves proxy per target, caches proxy-bound fetches and keeps direct targets direct', async () => {
+    const resolver = vi.fn(async (url: string) =>
+      url.includes('direct.test') ? null : `http://${new URL(url).hostname}.proxy:8080`,
+    );
+    const directFetch = vi.fn(async () => new Response('direct'));
+    const proxyA = vi.fn(async () => new Response('a'));
+    const proxyB = vi.fn(async () => new Response('b'));
+    const loadProxyFetch = vi.fn(async (proxyUrl: string) =>
+      proxyUrl.includes('a.test') ? proxyA : proxyB,
+    );
+    const fetchWithProxy = createDynamicProxyFetch(
+      resolver,
+      [],
+      directFetch as unknown as typeof fetch,
+      loadProxyFetch,
+    );
+
+    expect(await (await fetchWithProxy('https://a.test/one')).text()).toBe('a');
+    expect(await (await fetchWithProxy('https://direct.test/v1')).text()).toBe('direct');
+    expect(await (await fetchWithProxy('https://a.test/two')).text()).toBe('a');
+    expect(await (await fetchWithProxy('https://b.test/v1')).text()).toBe('b');
+    expect(resolver).toHaveBeenCalledTimes(4);
+    expect(directFetch).toHaveBeenCalledOnce();
+    expect(proxyA).toHaveBeenCalledTimes(2);
+    expect(proxyB).toHaveBeenCalledOnce();
+    expect(loadProxyFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates resolver failures without falling back to direct fetch', async () => {
+    const directFetch = vi.fn(async () => new Response('direct'));
+    const fetchWithProxy = createDynamicProxyFetch(
+      async () => {
+        throw new Error('resolver failed');
+      },
+      [],
+      directFetch as unknown as typeof fetch,
+    );
+
+    await expect(fetchWithProxy('https://api.provider.test/v1')).rejects.toThrow('resolver failed');
+    expect(directFetch).not.toHaveBeenCalled();
+  });
+
+  it('uses an explicit direct dispatcher when no proxy is selected', async () => {
+    const directFetch = vi.fn(async () => new Response('direct'));
+    const loadDirectFetch = vi.fn(async () => directFetch as unknown as typeof fetch);
+    const fetchWithProxy = createDynamicProxyFetch(
+      async () => null,
+      [],
+      undefined,
+      undefined,
+      loadDirectFetch,
+    );
+
+    expect(await (await fetchWithProxy('https://api.provider.test/v1')).text()).toBe('direct');
+    expect(await (await fetchWithProxy('https://api.provider.test/models')).text()).toBe('direct');
+    expect(loadDirectFetch).toHaveBeenCalledOnce();
+    expect(directFetch).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('createProxyFetch', () => {

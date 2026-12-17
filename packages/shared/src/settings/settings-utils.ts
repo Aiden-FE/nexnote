@@ -32,7 +32,9 @@ export function mergeGlobalPatch(base: GlobalSettings, patch: GlobalSettingsPatc
     updates: pruneUndefined(updates),
     startup: pruneUndefined(startup),
     git: pruneUndefined(git),
-    network: pruneUndefined(network as unknown as Record<string, unknown>) as unknown as GlobalSettings['network'],
+    network: pruneUndefined(
+      network as unknown as Record<string, unknown>,
+    ) as unknown as GlobalSettings['network'],
   };
   // Re-normalize anything the caller may have typed loosely before persisting.
   return {
@@ -76,7 +78,13 @@ export function mergeGlobalPatch(base: GlobalSettings, patch: GlobalSettingsPatc
 }
 
 function isNetworkMode(value: unknown): value is 'system' | 'http' | 'https' | 'socks5' | 'off' {
-  return value === 'system' || value === 'http' || value === 'https' || value === 'socks5' || value === 'off';
+  return (
+    value === 'system' ||
+    value === 'http' ||
+    value === 'https' ||
+    value === 'socks5' ||
+    value === 'off'
+  );
 }
 
 function normalizeNetwork(
@@ -93,10 +101,14 @@ function normalizeNetwork(
     username: typeof raw.username === 'string' && raw.username.trim() ? raw.username.trim() : null,
     password: typeof raw.password === 'string' && raw.password ? raw.password : null,
     bypass: Array.isArray(raw.bypass)
-      ? raw.bypass.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+      ? raw.bypass.filter(
+          (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+        )
       : [],
     applyToAi: raw.applyToAi === true,
     applyToGit: raw.applyToGit === true,
+    applyToUpdates: raw.applyToUpdates === true,
+    applyToApp: raw.applyToApp === true,
     aiProxy: normalizeNetworkConfig(raw.aiProxy),
     gitProxy: normalizeNetworkConfig(raw.gitProxy),
   };
@@ -117,13 +129,19 @@ function normalizeNetworkConfig(raw: unknown): NetworkProxyConfig | null {
     mode: isNetworkMode(config.mode) ? config.mode : 'system',
     host: typeof config.host === 'string' && config.host.trim() ? config.host.trim() : null,
     port:
-      typeof config.port === 'number' && Number.isFinite(config.port) && config.port > 0 && config.port <= 65535
+      typeof config.port === 'number' &&
+      Number.isFinite(config.port) &&
+      config.port > 0 &&
+      config.port <= 65535
         ? Math.round(config.port)
         : null,
-    username: typeof config.username === 'string' && config.username.trim() ? config.username.trim() : null,
+    username:
+      typeof config.username === 'string' && config.username.trim() ? config.username.trim() : null,
     password: typeof config.password === 'string' && config.password ? config.password : null,
     bypass: Array.isArray(config.bypass)
-      ? config.bypass.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+      ? config.bypass.filter(
+          (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+        )
       : [],
   };
 }
@@ -147,6 +165,14 @@ export function mergeVaultPatch(base: VaultSettings, patch: VaultSettingsPatch):
     },
     git: {
       ...result.git,
+      commitUserName: sanitizeCommitIdentityField(
+        result.git.commitUserName,
+        base.git.commitUserName,
+      ),
+      commitUserEmail: sanitizeCommitIdentityField(
+        result.git.commitUserEmail,
+        base.git.commitUserEmail,
+      ),
       autoCommitIntervalMs: clampInt(
         result.git.autoCommitIntervalMs,
         2_000,
@@ -169,9 +195,21 @@ export function mergeVaultPatch(base: VaultSettings, patch: VaultSettingsPatch):
     },
     binary: {
       ...result.binary,
-      maxConcurrentTabs: clampInt(result.binary.maxConcurrentTabs, 1, 8, base.binary.maxConcurrentTabs),
+      maxConcurrentTabs: clampInt(
+        result.binary.maxConcurrentTabs,
+        1,
+        8,
+        base.binary.maxConcurrentTabs,
+      ),
     },
   };
+}
+
+/** Git identity is stored as text for live editing; invalid control characters are rejected. */
+function sanitizeCommitIdentityField(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  if (value.includes('\u0000') || value.includes('\n') || value.includes('\r')) return fallback;
+  return value;
 }
 
 /** Canonical portable accelerator, glyphs/aliases compare equal and modifiers are ordered. */

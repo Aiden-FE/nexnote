@@ -24,14 +24,29 @@ function single(value: string) {
 
 export class GitAdapter {
   private readonly endpoints = new WeakMap<SyncTarget, string>();
+  private readonly remoteGits = new Map<string, Promise<SimpleGit>>();
   constructor(
     private readonly git: SimpleGit,
     private readonly tx: Transaction,
+    private readonly remoteGit?: (url: string) => Promise<SimpleGit>,
   ) {}
 
   private async raw(...args: string[]) {
     this.tx.assertHeld();
     const output = await this.git.raw(args);
+    this.tx.assertHeld();
+    return output.trimEnd();
+  }
+
+  private async rawRemote(url: string, ...args: string[]) {
+    this.tx.assertHeld();
+    let pending = this.remoteGits.get(url);
+    if (!pending) {
+      pending = this.remoteGit ? this.remoteGit(url) : Promise.resolve(this.git);
+      this.remoteGits.set(url, pending);
+    }
+    const git = await pending;
+    const output = await git.raw(args);
     this.tx.assertHeld();
     return output.trimEnd();
   }
@@ -84,11 +99,13 @@ export class GitAdapter {
 
   async fetch(target: SyncTarget) {
     await this.check(target);
-    await this.raw(
+    const endpoint = this.endpoint(target);
+    await this.rawRemote(
+      endpoint,
       'fetch',
       '--no-tags',
       '--no-recurse-submodules',
-      this.endpoint(target),
+      endpoint,
       target.destination + ':' + target.tracking,
     );
     return this.relation(target);
@@ -203,11 +220,13 @@ export class GitAdapter {
       (await this.raw('rev-parse', 'HEAD')) !== head
     )
       throw new TargetError('TARGET_DRIFT');
-    await this.raw(
+    const endpoint = this.endpoint(target);
+    await this.rawRemote(
+      endpoint,
       'push',
       '--no-follow-tags',
       '--recurse-submodules=no',
-      this.endpoint(target),
+      endpoint,
       head + ':' + target.destination,
     );
     await this.check(target);
@@ -217,8 +236,9 @@ export class GitAdapter {
   }
 
   private async remoteOid(target: SyncTarget) {
+    const endpoint = this.endpoint(target);
     const [oid, ref] = single(
-      await this.raw('ls-remote', '--refs', this.endpoint(target), target.destination),
+      await this.rawRemote(endpoint, 'ls-remote', '--refs', endpoint, target.destination),
     ).split('\t');
     if (ref !== target.destination) throw new TargetError('TARGET_DRIFT');
     return oid;

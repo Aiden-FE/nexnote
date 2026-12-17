@@ -213,6 +213,70 @@ describe.runIf(runIfGit())('SyncEngine（系统 Git，临时仓库）', () => {
     expect(sanitized.HOME).toBe('/Users/dev');
   });
 
+  it('显式提交身份覆盖 NexNote 提交且不改写仓库 Git 配置', async () => {
+    service.setCommitIdentity({
+      name: '  Desk Author  ',
+      email: '  desk@example.com  ',
+    });
+    await service.initialize(root);
+    const git = simpleGit({ baseDir: root, binary: gitBinary() });
+
+    expect(
+      (await git.raw(['config', '--local', '--get', 'user.name']).catch(() => '')).trim(),
+    ).toBe('');
+    expect(
+      (await git.raw(['config', '--local', '--get', 'user.email']).catch(() => '')).trim(),
+    ).toBe('');
+    expect((await service.timeline())[0]).toMatchObject({
+      author: 'Desk Author',
+      authorEmail: 'desk@example.com',
+    });
+
+    await fsp.writeFile(path.join(root, 'manual.md'), 'manual');
+    await registerEdit(path.join(root, 'manual.md'));
+    await service.commitManual('manual identity check');
+    expect((await service.timeline())[0]).toMatchObject({
+      author: 'Desk Author',
+      authorEmail: 'desk@example.com',
+    });
+  });
+
+  it('未配置身份时继承 Git 配置，逐字段覆盖后清除可恢复继承', async () => {
+    await service.initialize(root);
+    expect((await service.timeline())[0]).toMatchObject({
+      author: 'NexNote',
+      authorEmail: 'noreply@nexnote.local',
+    });
+
+    configureTestIdentity(root);
+    const file = path.join(root, 'identity.md');
+    await fsp.writeFile(file, 'one');
+    await registerEdit(file);
+    await service.commitAuto('inherit git identity');
+    expect((await service.timeline())[0]).toMatchObject({
+      author: 'NexNote Tests',
+      authorEmail: 'tests@nexnote.local',
+    });
+
+    service.setCommitIdentity({ name: 'Override Name' });
+    await fsp.writeFile(file, 'two');
+    await registerEdit(file);
+    await service.commitAuto('override name only');
+    expect((await service.timeline())[0]).toMatchObject({
+      author: 'Override Name',
+      authorEmail: 'tests@nexnote.local',
+    });
+
+    service.setCommitIdentity({});
+    await fsp.writeFile(file, 'three');
+    await registerEdit(file);
+    await service.commitAuto('restore inherited identity');
+    expect((await service.timeline())[0]).toMatchObject({
+      author: 'NexNote Tests',
+      authorEmail: 'tests@nexnote.local',
+    });
+  });
+
   it('同步护栏识别 OS 元数据和 .nexnote 运行时产物（DEV-083/ADR-0016 无 allowlist）', () => {
     expect(isVaultSyncGuardedPath('.DS_Store')).toBe(true);
     expect(isVaultSyncGuardedPath('docs/.DS_Store')).toBe(true);
