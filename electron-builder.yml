@@ -99,6 +99,9 @@ dmg:
 # ── Windows ────────────────────────────────────────────
 win:
   icon: build/icon.ico
+  extraResources:
+    - from: build/icon.ico
+      to: tray.ico
   target:
     - target: nsis
       arch:

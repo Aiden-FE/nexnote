@@ -1,8 +1,24 @@
-import { BrowserWindow, Menu, nativeTheme, screen, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  screen,
+  shell,
+  Tray,
+  type MenuItemConstructorOptions,
+} from 'electron';
 import { join } from 'node:path';
-import type { IpcEventChannel, IpcEventMap, MenuAction } from '@nexnote/shared';
+import type {
+  IpcEventChannel,
+  IpcEventMap,
+  MenuAction,
+  TabContextMenuAction,
+  TabContextMenuRequest,
+} from '@nexnote/shared';
 import { buildApplicationMenuTemplate } from './window-menu';
-import { getCurrentLanguage } from '@nexnote/shared';
+import { getCurrentLanguage, tCurrent } from '@nexnote/shared';
 import type { AppStore, WindowBounds } from './vault/app-store';
 
 export interface WindowManagerDeps {
@@ -54,6 +70,8 @@ function isAllowedUrl(url: string): boolean {
  */
 export class WindowManager {
   private mainWindow: BrowserWindow | null = null;
+  private tabContextMenu: Menu | null = null;
+  private tray: Tray | null = null;
 
   constructor(private readonly deps: WindowManagerDeps) {}
 
@@ -142,7 +160,81 @@ export class WindowManager {
     const win = this.getMainWindow();
     if (!win) return;
     if (win.isMinimized()) win.restore();
+    if (!win.isVisible()) win.show();
     win.focus();
+  }
+
+  createTray(): void {
+    if (process.platform !== 'win32' || this.tray) return;
+    const iconPath = app.isPackaged
+      ? join(process.resourcesPath, 'tray.ico')
+      : join(app.getAppPath(), 'build', 'icon.ico');
+    const icon = nativeImage.createFromPath(iconPath);
+    if (icon.isEmpty()) throw new Error('NexNote tray icon could not be loaded');
+
+    const tray = new Tray(icon);
+    this.tray = tray;
+    tray.setToolTip('NexNote');
+    tray.on('click', () => this.focusMain());
+    this.updateTrayMenu();
+    app.once('will-quit', () => {
+      tray.destroy();
+      this.tray = null;
+    });
+  }
+
+  hideMainToTray(win: BrowserWindow): boolean {
+    if (!this.tray) return false;
+    win.hide();
+    return true;
+  }
+
+  private updateTrayMenu(): void {
+    this.tray?.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: tCurrent('app.tray.show'), click: () => this.focusMain() },
+        { label: tCurrent('app.tray.quit'), click: () => app.quit() },
+      ]),
+    );
+  }
+
+  showTabContextMenu(
+    request: TabContextMenuRequest,
+    senderId: number,
+  ): Promise<TabContextMenuAction | null> {
+    const win = this.getMainWindow();
+    if (!win?.isVisible() || win.webContents.id !== senderId) return Promise.resolve(null);
+    this.tabContextMenu?.closePopup(win);
+
+    return new Promise((resolve) => {
+      const item = (action: TabContextMenuAction, enabled = true): MenuItemConstructorOptions => ({
+        label: tCurrent(`tabs.${action}`),
+        enabled,
+        click: () => resolve(action),
+      });
+      const items = [
+        item('close'),
+        item('closeOthers', request.canCloseOthers),
+        item('closeRight', request.canCloseRight),
+      ];
+      if (request.hasDocument) items.push({ type: 'separator' }, item('reveal'), item('copyPath'));
+      const menu = Menu.buildFromTemplate(items);
+      this.tabContextMenu = menu;
+
+      const zoom = win.webContents.getZoomFactor();
+      const [width, height] = win.getContentSize();
+      const anchor = (value: number, size: number): number =>
+        Math.max(0, Math.min(size - 1, Math.round(value * zoom)));
+      menu.popup({
+        window: win,
+        x: anchor(request.x, width),
+        y: anchor(request.y, height),
+        callback: () => {
+          if (this.tabContextMenu === menu) this.tabContextMenu = null;
+          resolve(null);
+        },
+      });
+    });
   }
 
   /** DEV-096：构建并设置原生应用菜单（macOS 系统菜单栏）。 */
@@ -151,5 +243,6 @@ export class WindowManager {
     const template = buildApplicationMenuTemplate(getCurrentLanguage(), send);
     const menu = Menu.buildFromTemplate(template);
     Menu.setApplicationMenu(menu);
+    this.updateTrayMenu();
   }
 }

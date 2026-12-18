@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import type { TabContextMenuAction } from '@nexnote/shared';
 import {
   FileSpreadsheet,
   FileText,
@@ -49,24 +50,6 @@ export function TabStrip() {
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<DropHint | null>(null);
   const stripRef = useRef<HTMLDivElement>(null);
-  const menuOpenRef = useRef(false);
-
-  // Tab 菜单在主窗口 DOM 中渲染，原生 WebContentsView 层级更高；
-  // 菜单打开期间临时摘除宿主，关闭后恢复（不销毁编辑器会话）。
-  const setBinaryHostOccluded = (occluded: boolean): void => {
-    menuOpenRef.current = occluded;
-    void invoke('binary:host:setOccluded', { occluded }).catch(() => undefined);
-  };
-
-  useEffect(
-    () => () => {
-      if (menuOpenRef.current) {
-        void invoke('binary:host:setOccluded', { occluded: false }).catch(() => undefined);
-      }
-    },
-    [],
-  );
-
   const clearDragState = (): void => {
     setDraggingTabId(null);
     setDropHint(null);
@@ -120,47 +103,64 @@ export function TabStrip() {
     e.preventDefault();
     const tab = tabs.find((t) => t.id === tabId);
     if (!tab) return;
-    setBinaryHostOccluded(true);
     const store = useTabStore.getState();
     const idx = tabs.findIndex((t) => t.id === tabId);
     const pagePath = tab.pagePath ?? null;
     const absPath = pagePath && vault ? `${vault.root}/${pagePath}` : null;
+    const canCloseOthers = tabs.length > 1;
+    const canCloseRight = idx < tabs.length - 1;
+    const actions: Record<TabContextMenuAction, () => void> = {
+      close: () => store.closeTab(tabId),
+      closeOthers: () => store.closeOtherTabs(tabId),
+      closeRight: () => store.closeTabsToRight(tabId),
+      reveal: () => {
+        if (pagePath) void invoke('fs:revealInFinder', { path: pagePath }).catch(() => undefined);
+      },
+      copyPath: () => {
+        if (absPath) void navigator.clipboard.writeText(absPath).catch(() => undefined);
+      },
+    };
+
+    const active = tabs.find((candidate) => candidate.id === activeTabId);
+    if (active?.kind === 'xlsx' || active?.kind === 'mindmap') {
+      // The native menu can overlap the WebContentsView without taking it out of the window.
+      setMenu(null);
+      void invoke('app:showTabContextMenu', {
+        x: e.clientX,
+        y: e.clientY,
+        hasDocument: !!pagePath,
+        canCloseOthers,
+        canCloseRight,
+      })
+        .then((action) => {
+          if (action && useTabStore.getState().tabs.some((candidate) => candidate.id === tabId)) {
+            actions[action]();
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     const items: ContextMenuItem[] = [
-      { label: t('tabs.close'), hint: '⌘W', onSelect: () => store.closeTab(tabId) },
-      {
-        label: t('tabs.closeOthers'),
-        disabled: tabs.length <= 1,
-        onSelect: () => store.closeOtherTabs(tabId),
-      },
-      {
-        label: t('tabs.closeRight'),
-        disabled: idx >= tabs.length - 1,
-        onSelect: () => store.closeTabsToRight(tabId),
-      },
+      { label: t('tabs.close'), hint: '⌘W', onSelect: actions.close },
+      { label: t('tabs.closeOthers'), disabled: !canCloseOthers, onSelect: actions.closeOthers },
+      { label: t('tabs.closeRight'), disabled: !canCloseRight, onSelect: actions.closeRight },
     ];
     if (pagePath) {
       items.push(
         { kind: 'separator' },
         {
           label: t('tabs.reveal'),
-          onSelect: () =>
-            void invoke('fs:revealInFinder', { path: pagePath }).catch(() => undefined),
+          onSelect: actions.reveal,
         },
         {
           label: t('tabs.copyPath'),
           hint: t('tabs.absolutePath'),
-          onSelect: () => {
-            if (absPath) void navigator.clipboard.writeText(absPath).catch(() => undefined);
-          },
+          onSelect: actions.copyPath,
         },
       );
     }
     setMenu({ x: e.clientX, y: e.clientY, items });
-  };
-
-  const closeTabMenu = (): void => {
-    setBinaryHostOccluded(false);
-    setMenu(null);
   };
 
   return (
@@ -292,7 +292,7 @@ export function TabStrip() {
         x={menu?.x ?? 0}
         y={menu?.y ?? 0}
         items={menu?.items ?? []}
-        onClose={closeTabMenu}
+        onClose={() => setMenu(null)}
         testId="tab-context-menu"
       />
     </div>

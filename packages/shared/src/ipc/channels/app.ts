@@ -54,7 +54,18 @@ export interface UpdateSettings {
 
 export type UpdateSettingsPatch = Partial<UpdateSettings>;
 
+export type TabContextMenuAction = 'close' | 'closeOthers' | 'closeRight' | 'reveal' | 'copyPath';
+
+export interface TabContextMenuRequest {
+  x: number;
+  y: number;
+  hasDocument: boolean;
+  canCloseOthers: boolean;
+  canCloseRight: boolean;
+}
+
 export const APP_CHANNELS = [
+  'app:showTabContextMenu',
   'app:getInfo',
   'app:checkForUpdates',
   'app:downloadUpdate',
@@ -67,6 +78,10 @@ export const APP_CHANNELS = [
 export type AppChannel = (typeof APP_CHANNELS)[number];
 
 export interface AppChannelMap {
+  'app:showTabContextMenu': {
+    request: TabContextMenuRequest;
+    response: Result<TabContextMenuAction | null>;
+  };
   'app:getInfo': { request: void; response: Result<AppInfo> };
   'app:checkForUpdates': { request: void; response: Result<UpdateCheckResult> };
   'app:downloadUpdate': { request: void; response: Result<UpdateCheckResult> };

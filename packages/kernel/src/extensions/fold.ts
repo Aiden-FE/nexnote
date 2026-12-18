@@ -128,6 +128,12 @@ export function clampMouseSelection(view: EditorView) {
   const target = forward ? crossed.from - 1 : TextSelection.near(doc.resolve(crossed.to), 1).head;
   view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, selection.anchor, target)));
 }
+export function toggleSummaryAtDragTarget(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element)) return null;
+  const toggle = target.closest<HTMLElement>('[data-nexnote-toggle]');
+  return toggle?.firstElementChild?.contains(target) ? toggle : null;
+}
+
 export const Fold = Extension.create({
   name: 'nexnoteFold',
   addProseMirrorPlugins() {
@@ -258,9 +264,8 @@ export const Fold = Extension.create({
               return false;
             },
             dragover(view, event) {
-              const el =
-                (event.target as Element)?.closest?.<HTMLElement>('[data-nexnote-toggle]') ?? null;
-              if (!el || !el.firstElementChild?.contains(event.target as Node)) {
+              const el = toggleSummaryAtDragTarget(event.target);
+              if (!el) {
                 reset();
                 return false;
               }

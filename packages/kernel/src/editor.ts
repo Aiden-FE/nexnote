@@ -19,6 +19,7 @@ import { isBlockIdInitTransaction } from './extensions/block-id';
 import { createSaveScheduler } from './save';
 import type { SaveScheduler } from './save';
 import { Frontmatter } from './extensions/frontmatter';
+import { moveBlockNode } from './extensions/block-reorder';
 
 /**
  * 编辑器内核工厂（框架无关）。
@@ -259,12 +260,7 @@ export function createEditor(
       const moving = doc.nodeAt(from)!;
       const to = from + moving.nodeSize;
       const dest = target + (side === 'after' ? doc.nodeAt(target)!.nodeSize : 0);
-      if (dest > from && dest < to) return false;
-      const $dest = doc.resolve(dest);
-      if ($dest.parent.type.name === 'toggle' && $dest.index() === 0) return false;
-      if (!$dest.parent.canReplaceWith($dest.index(), $dest.index(), moving.type)) return false;
-      tr.delete(from, to);
-      tr.insert(tr.mapping.map(dest), moving);
+      if (moveBlockNode(tr, from, dest) === null) return false;
       editor.view.dispatch(tr.scrollIntoView());
       return true;
     },

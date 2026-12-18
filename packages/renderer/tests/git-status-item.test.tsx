@@ -344,11 +344,10 @@ describe('DEV-076 GitStatusItem 真实组件行为', () => {
     }
     const dialog = document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]');
     expect(dialog).not.toBeNull();
-    // 找到「收起提示」按钮并点击
-    const dismissBtn = [...dialog!.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('收起提示'),
+    const dismissBtn = dialog!.querySelector<HTMLButtonElement>(
+      'button[aria-label="关闭同步诊断"]',
     );
-    expect(dismissBtn).toBeDefined();
+    expect(dismissBtn).not.toBeNull();
     act(() => dismissBtn!.click());
     await flushAsync();
     // dismiss 后 doctor 已清，同时 spinner 不应残留（因为 dismissDoctor 同步重置 phase）
@@ -636,7 +635,7 @@ describe('DEV-126 auto-sync status and doctor dialog polish', () => {
     expect(button.textContent).toContain(label);
   });
 
-  it('provides close icon and hide-reminder actions that only dismiss the dialog', async () => {
+  it('only dismisses the dialog through its close icon and allows reopening', async () => {
     const bridge = installBridge({
       gitStatus: {
         ...baseStatus,
@@ -686,10 +685,12 @@ describe('DEV-126 auto-sync status and doctor dialog polish', () => {
     );
     await flushAsync();
     await flushAsync();
-    const hideButton = buttonByText('收起提示');
-    expect(hideButton).toBeDefined();
-    expect(hideButton!.getAttribute('title')).toContain('只收起提醒');
-    act(() => hideButton!.click());
+    expect(buttonByText('收起提示')).toBeUndefined();
+    const reopenedClose = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="关闭同步诊断"]',
+    );
+    expect(reopenedClose).not.toBeNull();
+    act(() => reopenedClose!.click());
     await flushAsync();
     expect(document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]')).toBeNull();
     dismissCalls = bridge.calls.filter((call) => call.channel === 'git:doctor:dismiss');
@@ -864,7 +865,9 @@ describe('DEV-126 auto-sync status and doctor dialog polish', () => {
     await flushAsync();
     expect(timelineMock).toHaveBeenCalledTimes(3);
     expect(timelineButton().getAttribute('aria-expanded')).toBe('true');
-    act(() => buttonByText('收起提示')!.click());
+    act(() =>
+      document.querySelector<HTMLButtonElement>('button[aria-label="关闭同步诊断"]')!.click(),
+    );
     await flushAsync();
     expect(document.querySelector('[role="dialog"][aria-label="Git 同步诊断"]')).toBeNull();
 

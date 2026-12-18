@@ -663,7 +663,6 @@ export const MESSAGES_ZH_CN = {
   'git.doctor.repair': '执行本地修复',
   'git.doctor.preserveAbort': '保留笔记并中止',
   'git.doctor.preserveAbortRebase': '保留笔记并中止 rebase',
-  'git.doctor.dismiss': '收起提示',
   'git.doctor.dismissHint': '只收起提醒，不解决同步问题；状态栏仍会保持受阻状态。',
   'git.doctor.close': '关闭同步诊断',
   'git.doctor.closeNotice': '关闭',
@@ -1412,6 +1411,8 @@ export const MESSAGES_ZH_CN = {
   'app.menu.view': '视图',
   'app.dialog.pickDirectory': '选择文件夹',
   'app.dialog.pickFile': '选择文件',
+  'app.tray.show': '打开 NexNote',
+  'app.tray.quit': '退出 NexNote',
   'app.dialog.binaryFlush.title': '无法关闭 NexNote',
   'app.dialog.binaryFlush.message': '有二进制文档未能保存。编辑器仍保持打开，请重试保存后再关闭。',
   'app.dialog.binaryFlush.button': '返回',
@@ -2493,7 +2494,6 @@ export const MESSAGES_EN_US = {
   'git.doctor.repair': 'Run local repair',
   'git.doctor.preserveAbort': 'Keep notes and abort',
   'git.doctor.preserveAbortRebase': 'Keep notes and abort rebase',
-  'git.doctor.dismiss': 'Hide reminder',
   'git.doctor.dismissHint':
     'Hides this reminder only; it does not resolve the sync issue, and the status bar remains blocked.',
   'git.doctor.close': 'Close sync diagnosis',
@@ -3314,6 +3314,8 @@ export const MESSAGES_EN_US = {
   'app.menu.view': 'View',
   'app.dialog.pickDirectory': 'Choose folder',
   'app.dialog.pickFile': 'Choose file',
+  'app.tray.show': 'Show NexNote',
+  'app.tray.quit': 'Quit NexNote',
   'app.dialog.binaryFlush.title': 'NexNote cannot close',
   'app.dialog.binaryFlush.message':
     'A binary document failed to save. Its editor remains open; save again before closing.',
