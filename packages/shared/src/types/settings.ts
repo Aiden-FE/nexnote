@@ -158,6 +158,7 @@ export const DEFAULT_SHORTCUTS: readonly ShortcutOverride[] = [
   { commandId: 'app.settings', key: 'Mod+,', disabled: false },
   // DEV-064：折叠当前章节 / 展开当前章节。chord 形式（Mod+K Mod+L）留待后续 chord
   // 改造落地，避免 ShortcutRuntime 不消费 sequence 时命令假绑定。
+  { commandId: 'editor.toggleAll', key: 'Mod+Alt+T', disabled: false },
   { commandId: 'editor.foldCurrentSection', key: 'Mod+Shift+[', disabled: false },
   { commandId: 'editor.expandCurrentSection', key: 'Mod+Shift+]', disabled: false },
   { commandId: 'document.print', key: 'Mod+P', disabled: false },

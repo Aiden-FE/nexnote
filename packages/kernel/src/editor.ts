@@ -1,3 +1,4 @@
+import { convertToggle } from './extensions/toggle';
 import { Editor } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import { Fragment } from '@tiptap/pm/model';
@@ -7,13 +8,7 @@ import { findWrapping } from '@tiptap/pm/transform';
 
 import { buildKernelExtensions } from './extensions';
 import type { KernelExtensionsOptions } from './extensions';
-import {
-  canFoldBlock,
-  clearBlockFolds,
-  isBlockFolded,
-  toggleBlockFold,
-  trustFoldIdentity,
-} from './extensions/fold';
+import { canFoldBlock, isBlockFolded, toggleBlockFold } from './extensions/fold';
 import {
   createMarkdownManager,
   parseMarkdown,
@@ -183,7 +178,7 @@ export function createEditor(
     },
     setMarkdown(markdown: string, options?: { preserveSelection?: boolean }) {
       // 页面重载/切换开启新的编辑视图会话；临时折叠状态不得跨页面沿用。
-      clearBlockFolds(editor.view);
+
       // DEV-092：整篇替换会把光标映射到文档末尾（ProseMirror 对被整体替换的范围
       // 取 assoc=+1）。应用自身联动改写触发重载时，用户可能正在文档中部阅读/编辑，
       // 需要按原位置恢复选区，而不是把光标顶到末尾。
@@ -253,22 +248,24 @@ export function createEditor(
     },
     moveBlock(blockId: string, targetBlockId: string, side = 'before') {
       if (blockId === targetBlockId) return false;
-      const nodes: ProseMirrorNode[] = [];
-      editor.state.doc.forEach((node) => nodes.push(node));
-      const from = nodes.findIndex((n) => n.attrs.blockId === blockId);
-      const target = nodes.findIndex((n) => n.attrs.blockId === targetBlockId);
+      const { doc, tr } = editor.state;
+      let from = -1,
+        target = -1;
+      doc.descendants((node, pos) => {
+        if (node.attrs.blockId === blockId) from = pos;
+        if (node.attrs.blockId === targetBlockId) target = pos;
+      });
       if (from < 0 || target < 0) return false;
-      const [moving] = nodes.splice(from, 1);
-      if (!moving) return false;
-      let insertAt = nodes.findIndex((n) => n.attrs.blockId === targetBlockId);
-      if (insertAt < 0) return false;
-      if (side === 'after') insertAt += 1;
-      nodes.splice(insertAt, 0, moving);
-      editor.view.dispatch(
-        editor.state.tr
-          .replaceWith(0, editor.state.doc.content.size, Fragment.fromArray(nodes))
-          .scrollIntoView(),
-      );
+      const moving = doc.nodeAt(from)!;
+      const to = from + moving.nodeSize;
+      const dest = target + (side === 'after' ? doc.nodeAt(target)!.nodeSize : 0);
+      if (dest > from && dest < to) return false;
+      const $dest = doc.resolve(dest);
+      if ($dest.parent.type.name === 'toggle' && $dest.index() === 0) return false;
+      if (!$dest.parent.canReplaceWith($dest.index(), $dest.index(), moving.type)) return false;
+      tr.delete(from, to);
+      tr.insert(tr.mapping.map(dest), moving);
+      editor.view.dispatch(tr.scrollIntoView());
       return true;
     },
     getBlockMarkdown(from: number, to: number) {
@@ -343,6 +340,12 @@ export function createEditor(
       const size = editor.state.doc.content.size;
       const f = Math.max(0, Math.min(from, size));
       const t = Math.max(f, Math.min(to, size));
+      if (kind.startsWith('toggle') || editor.state.doc.nodeAt(f)?.type.name === 'toggle') {
+        const tr = editor.state.tr;
+        if (!convertToggle(tr, f, kind)) return false;
+        editor.view.dispatch(tr);
+        return true;
+      }
       const isHeading = /^h[1-6]$/.test(kind);
       const nodeType = schema.nodes[isHeading ? 'heading' : kind];
       if (!nodeType) return false;
@@ -353,12 +356,11 @@ export function createEditor(
         const fromBlock = editor.state.doc.nodeAt(f);
         const single = fromBlock && f + fromBlock.nodeSize === t ? fromBlock : null;
         if (single && single.type.name === 'heading') {
-          const blockId = (single.attrs as { blockId?: string }).blockId;
           const tr = editor.state.tr.setNodeMarkup(f, undefined, {
             ...single.attrs,
             level,
           });
-          if (blockId) trustFoldIdentity(tr, blockId);
+
           editor.view.dispatch(tr);
           return true;
         }
@@ -407,8 +409,8 @@ export function createEditor(
       const size = editor.state.doc.content.size;
       let pos = Math.max(0, Math.min(at, size));
       const $p = editor.state.doc.resolve(pos);
-      if ($p.depth >= 1) pos = side === 'after' ? $p.after(1) : $p.before(1);
-      else pos = side === 'after' ? size : 0;
+      if ($p.parent.type.name === 'toggle' && $p.index() === 0) return false;
+      if ($p.parent.isTextblock) pos = side === 'after' ? $p.after() : $p.before();
       const tr = editor.state.tr.insert(pos, paragraph.create());
       tr.setSelection(TextSelection.create(tr.doc, pos + 1)).scrollIntoView();
       editor.view.dispatch(tr);
@@ -417,7 +419,7 @@ export function createEditor(
     deleteBlockById(blockId: string) {
       let from = -1;
       let to = -1;
-      editor.state.doc.forEach((node, offset) => {
+      editor.state.doc.descendants((node, offset) => {
         if (from >= 0) return;
         if ((node.attrs as { blockId?: string }).blockId === blockId) {
           from = offset;

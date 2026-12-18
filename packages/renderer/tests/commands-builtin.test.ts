@@ -23,20 +23,13 @@ describe('内置命令（DEV-021 移除文件浏览占位）', () => {
     }
   });
 
-  it('命令面板仅提供“全部展开章节”，不提供无差别全部折叠', () => {
+  it('命令面板提供全部展开、全部折叠和切换全部', () => {
     const expandAll = commandRegistry.get('editor.expandAllHeadings');
     expect(expandAll).toBeDefined();
     expect(zh(expandAll!.title)).toBe(text('zh-CN', 'command.editor.expandAllHeadings'));
     expect(zh(expandAll!.category)).toBe(text('zh-CN', 'command.category.editor'));
-    expect(
-      commandRegistry
-        .all()
-        .filter((command) =>
-          /全部折叠|collapse all/i.test(
-            `${zh(command.title)} ${zh(command.category)} ${command.keywords.join(' ')}`,
-          ),
-        ),
-    ).toEqual([]);
+    expect(commandRegistry.get('editor.collapseAll')).toBeDefined();
+    expect(commandRegistry.get('editor.toggleAll')).toBeDefined();
   });
 
   it('en-US 标题与分类按词典成文且无中文残留', () => {

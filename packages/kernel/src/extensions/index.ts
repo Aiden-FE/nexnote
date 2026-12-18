@@ -1,3 +1,4 @@
+import { Toggle } from './toggle';
 import StarterKit from '@tiptap/starter-kit';
 import { Link } from '@tiptap/extension-link';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
@@ -144,6 +145,7 @@ export function buildKernelExtensions(options: KernelExtensionsOptions = {}): Ex
     TextStyleWithMarkdown,
     Color,
     BackgroundColor,
+    Toggle,
     Fold,
     ...createBlockIdExtensions(),
     ListDev069,

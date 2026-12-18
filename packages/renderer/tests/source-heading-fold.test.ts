@@ -190,7 +190,7 @@ describe('DEV-055 真实 CodeMirror renderer', () => {
     expect(visibleText(parent)).not.toContain('body one');
     expect(visibleText(parent)).not.toContain('child');
     expect(visibleText(parent)).toContain('# B');
-    expect(parent.querySelector('.cm-heading-fold-placeholder')?.textContent).toBe('…');
+    expect(parent.querySelector('.cm-heading-fold-placeholder')).toBeNull();
     expect(undo(editor.view)).toBe(false);
   });
 

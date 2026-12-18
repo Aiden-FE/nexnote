@@ -14,13 +14,13 @@ function make(markdown: string) {
   return { container, kernel };
 }
 
-/** 找到文档中 textContent 匹配的顶层块的 [from, to, blockId]。 */
+/** 找到文档中 textContent 匹配的块的 [from, to, blockId]。 */
 function findBlock(
   kernel: ReturnType<typeof make>['kernel'],
   text: string,
 ): { from: number; to: number; blockId: string } | null {
   let result: { from: number; to: number; blockId: string } | null = null;
-  kernel.editor.state.doc.forEach((n, off) => {
+  kernel.editor.state.doc.descendants((n, off) => {
     if (result) return;
     const bid = (n.attrs as { blockId?: string }).blockId;
     if (typeof bid === 'string' && bid && n.textContent === text) {
@@ -112,16 +112,15 @@ describe('块菜单内核操作（DEV-017）', () => {
   });
 
   it('折叠时选区落在隐藏区间会被移回标题行', () => {
-    const { kernel, container } = make('# 标题 ^h1\n\n正文第一段 ^p1\n\n正文第二段 ^p2\n\n## 下一级 ^h2\n');
+    const { kernel, container } = make(
+      '# 标题 ^h1\n\n正文第一段 ^p1\n\n正文第二段 ^p2\n\n## 下一级 ^h2\n',
+    );
+    expect(kernel.convertBlock('toggle-section', 0, 4)).toBe(true);
     const p1 = findBlock(kernel, '正文第一段');
     expect(p1).not.toBeNull();
     const view = kernel.editor.view;
     // 选区落在 p1 内
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, p1!.from + 1),
-      ),
-    );
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p1!.from + 1)));
     expect(kernel.isBlockFolded('h1')).toBe(false);
     expect(kernel.toggleBlockFold('h1')).toBe(true);
     expect(kernel.isBlockFolded('h1')).toBe(true);

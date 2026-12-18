@@ -1,5 +1,6 @@
+import { collapseCurrentDocument } from './fold-actions';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronsDown, ListTree, X } from 'lucide-react';
+import { ChevronsUp, ChevronsDown, ListTree, X } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import type { OutlineEntry } from './outline';
@@ -88,6 +89,16 @@ export function OutlinePanel({
           <ListTree className="size-3.5" aria-hidden="true" />
         </button>
         <span className="min-w-0 flex-1">{t('outline.title')}</span>
+        <button
+          type="button"
+          aria-label={t('command.editor.collapseAll')}
+          title={t('command.editor.collapseAll')}
+          data-testid="outline-collapse-all"
+          onClick={() => collapseCurrentDocument()}
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <ChevronsUp className="size-3.5" aria-hidden="true" />
+        </button>
         <button
           type="button"
           aria-label={t('outline.expandAll')}

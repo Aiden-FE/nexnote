@@ -14,7 +14,8 @@ describe('共享快捷插入动作模型（DEV-052）', () => {
     expect(SLASH_ACTION_GROUP_ORDER).toEqual(['basic', 'insert', 'ai', 'plugin']);
     expect(
       SHARED_SLASH_ACTIONS.filter((action) => action.quickInsert?.kind === 'block-type'),
-    ).toHaveLength(12);
+    ).toHaveLength(19);
+    expect(sharedSlashAction('block:toggle:0')?.modes).toEqual(['block']);
     expect(sharedSlashAction('format:wikilink')?.quickInsert?.kind).toBe('inline');
     expect(sharedSlashAction('insert:table')?.quickInsert?.kind).toBe('structure');
     expect(sharedSlashAction('insert:table')?.modes).toEqual(['block', 'source']);

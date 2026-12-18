@@ -41,7 +41,7 @@ function blockRangeById(
   const { doc } = view.state;
   let hitStart = -1;
   let hitEnd = -1;
-  doc.forEach((node, offset) => {
+  doc.descendants((node, offset) => {
     if (hitStart >= 0) return;
     const start = offset;
     const end = start + node.nodeSize;
@@ -78,12 +78,16 @@ export const BlockMenu = Extension.create<BlockMenuOptions>({
         const { state, view } = this.editor;
         const $from = state.selection.$from;
         if ($from.depth < 1) return false;
-        const node = state.doc.child($from.index(0));
+        let depth = 1;
+        for (let d = 1; d < $from.depth; d++) {
+          if ($from.node(d).type.name === 'toggle') depth = $from.index(d) === 0 ? d : d + 1;
+        }
+        const node = $from.node(depth);
         const blockId = (node.attrs as { blockId?: string }).blockId;
         if (!blockId) return false;
         const menu = blockMenuPluginKey.getState(state);
         if (!menu) return false;
-        const coords = view.coordsAtPos($from.before(1));
+        const coords = view.coordsAtPos($from.before(depth));
         menu.showAt(view, coords.left, coords.bottom + 4, blockId);
         return true;
       },

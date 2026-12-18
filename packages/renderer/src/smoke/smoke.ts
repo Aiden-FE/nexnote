@@ -3495,9 +3495,9 @@ export async function runSmokeIfEnabled(): Promise<void> {
         );
         const reopenedFoldSource = getActiveSourceEditor();
         check(
-          'Markdown 重开全部展开且保存前后字节不变',
+          'Markdown 重开恢复折叠且保存前后字节不变',
           !!reopenedFoldSource &&
-            sourceFoldState(reopenedFoldSource.view.state)?.folded.size === 0 &&
+            sourceFoldState(reopenedFoldSource.view.state)?.folded.size === 1 &&
             (await invoke('fs:readTextFile', { path: dev047Path })) === foldOriginal,
         );
       }

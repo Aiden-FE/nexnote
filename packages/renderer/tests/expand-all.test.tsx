@@ -74,6 +74,8 @@ describe('DEV-056 当前 tab / 当前编辑视图全部展开', () => {
       backgroundKernel.destroy();
       activeKernel.destroy();
     });
+    activeKernel.convertBlock('toggle-section', 0, 3);
+    backgroundKernel.convertBlock('toggle-section', 0, 3);
     activeKernel.toggleBlockFold('a');
     backgroundKernel.toggleBlockFold('b');
     setTabs(

@@ -148,7 +148,8 @@ describe('DEV-056 TipTap 跨 mark 原文查找', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const kernel = createEditor(host, {
-      initialMarkdown: '# A ^a\n\nΟΣ ^body\n\n# unrelated ^other\n\nother text ^p\n',
+      initialMarkdown:
+        '<details data-nexnote-id="a">\n<summary data-level="1">A</summary>\n\nΟΣ ^body\n\n</details>\n\n<details data-nexnote-id="other">\n<summary data-id="hu">unrelated</summary>\n\nother text ^p\n\n</details>\n',
       slashMenu: false,
       dragHandle: false,
     });
@@ -202,7 +203,7 @@ describe('DEV-056 页内查找栏集成（⌘/Ctrl+F；⌘⇧F 保留全局 Sear
     const onContentChange = vi.fn();
     const kernel = createEditor(parent, {
       initialMarkdown:
-        '# parent ^parent\n\n## middle ^middle\n\nhidden AİB ^body\n\n# unrelated ^other\n\nother body ^otherBody\n',
+        '<details data-nexnote-id="parent">\n<summary data-id="hp">parent</summary>\n\n<details data-nexnote-id="middle">\n<summary data-id="hm">middle</summary>\n\nhidden AİB ^body\n\n</details>\n\n</details>\n\n<details data-nexnote-id="other">\n<summary data-id="hu">unrelated</summary>\n\nother body ^otherBody\n\n</details>\n',
       onContentChange,
       slashMenu: false,
       dragHandle: false,

@@ -1,21 +1,15 @@
-/**
- * DEV-064：命令面板与快捷键共享的折叠动作入口。
- *
- * - 仅读取当前激活 tab 的编辑器实例（块/源码模式分别桥接到 kernel 与 source-fold API），
- *   不触及后台页面、不写入正文/sidecar；
- * - 折叠是各编辑器实例的临时 plugin/state-field 状态，重开页面自动恢复全部展开。
- * - 与既有 expand-all 模式保持单一权威（不重复分发）。
- */
 import {
   currentSectionBlockId,
   expandBlockSection,
   foldBlockSection,
-  foldBlocksToLevel,
+  setBlockFolds,
+  collectFoldHeadings,
   toggleBlockFold,
 } from '@nexnote/kernel';
 
 import { getEditorForTab } from './active-editor';
 import {
+  expandAllSourceHeadingFolds,
   currentSourceHeadingId,
   foldSourceHeadingsToLevel,
   sourceFoldState,
@@ -106,9 +100,32 @@ export function foldToLevel(level: number): number {
     if (!source) return 0;
     return foldSourceHeadingsToLevel(source.view, level);
   }
-  const block = getEditorForTab(active.tabId);
-  if (!block) return 0;
-  return foldBlocksToLevel(block.editor.view, level);
+  return 0;
+}
+
+export function collapseCurrentDocument(toggle = false) {
+  const active = resolveActive();
+  if (!active) return;
+  if (active.format === 'markdown') {
+    const view = getSourceEditorForTab(active.tabId)?.view;
+    if (!view) return;
+    const model = sourceFoldState(view.state);
+    if (
+      toggle &&
+      model?.folded.size &&
+      model.headings.every((h) => !h.content || h.quoted || model.folded.has(h.id))
+    )
+      expandAllSourceHeadingFolds(view);
+    else foldSourceHeadingsToLevel(view, 6);
+  } else {
+    const view = getEditorForTab(active.tabId)?.editor.view;
+    if (!view) return;
+    const items = collectFoldHeadings(view.state, true);
+    setBlockFolds(
+      view,
+      new Set(toggle && items.every((i) => i.folded) ? [] : items.map((i) => i.blockId)),
+    );
+  }
 }
 
 // ---- source-mode helpers (kept local to avoid widening kernel public API) ----

@@ -65,7 +65,7 @@ export {
   currentSectionBlockId,
   expandAllBlockFolds,
   expandBlockSection,
-  foldBlocksToLevel,
+  setBlockFolds,
   foldBlockSection,
   isBlockFolded,
   revealBlockFoldAt,

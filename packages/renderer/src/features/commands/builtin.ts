@@ -13,6 +13,7 @@ import { importDocxIn, importBinaryIn } from '../sidebar/page-tree/ops';
 import { printActiveDocument } from '../../print/collect-print-document';
 import {
   expandCurrentSection,
+  collapseCurrentDocument,
   foldCurrentSection,
   foldToLevel,
   toggleCurrentSectionFold,
@@ -79,7 +80,25 @@ commandRegistry.register({
 });
 
 // 当前章节折叠 / 展开 / 切换快捷键 + 折叠到 H1/H2/H3 命令。
-// 不提供无差别 Fold All，沿用 ADR-0013 边界：折叠必须明确指向章节或层级。
+commandRegistry.register({
+  id: 'editor.collapseAll',
+  title: 'command.editor.collapseAll',
+  category: 'command.category.editor',
+  keywords: ['collapse all', 'fold all', '全部折叠'],
+  run: () => {
+    collapseCurrentDocument();
+  },
+});
+commandRegistry.register({
+  id: 'editor.toggleAll',
+  title: 'command.editor.toggleAll',
+  category: 'command.category.editor',
+  shortcut: '⌘/Ctrl+Alt+T',
+  keywords: ['toggle all', '切换全部折叠'],
+  run: () => {
+    collapseCurrentDocument(true);
+  },
+});
 commandRegistry.register({
   id: 'editor.foldCurrentSection',
   title: 'command.editor.foldCurrentSection',

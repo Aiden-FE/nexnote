@@ -1,3 +1,5 @@
+import { connectPreviewFolds } from './preview-fold';
+import { getSourceEditorForTab, subscribeActiveSourceEditor } from './active-source-editor';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/utils';
 import { AlertTriangle } from 'lucide-react';
@@ -20,6 +22,7 @@ export interface InternalLinkNavigation {
 }
 
 interface LivePreviewProps {
+  foldTabId?: string;
   markdown: string;
   /** 链接解析基准：当前源码页面的 vault 相对路径。 */
   sourcePath: string;
@@ -39,6 +42,7 @@ interface LivePreviewProps {
  * - 内部链接 / Wikilink 普通点击即导航；外链沿用应用安全打开策略
  */
 export function LivePreview({
+  foldTabId,
   markdown,
   sourcePath,
   onNavigate,
@@ -79,6 +83,23 @@ export function LivePreview({
       kernel.destroy();
     };
   }, []);
+
+  useEffect(() => {
+    if (!foldTabId) return;
+    let dispose: (() => void) | undefined;
+    const attach = () => {
+      dispose?.();
+      const view = getSourceEditorForTab(foldTabId)?.view;
+      const editor = kernelRef.current?.editor;
+      if (view && editor?.registerPlugin) dispose = connectPreviewFolds(editor, view);
+    };
+    attach();
+    const unsubscribe = subscribeActiveSourceEditor(attach);
+    return () => {
+      unsubscribe();
+      dispose?.();
+    };
+  }, [foldTabId]);
 
   // 调度器只建一次；markdown 变化 → schedule（销毁后 isCurrent 恒 false，过期渲染被丢弃）。
   useEffect(() => {

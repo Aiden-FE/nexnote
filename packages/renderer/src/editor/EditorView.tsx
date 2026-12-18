@@ -1,3 +1,5 @@
+import { useVault } from '../shell/vault-context';
+import { rememberBlockFolds } from './fold-memory';
 import { reportConflict, resolveTextConflict, type TextChoice } from './incident';
 import { openDocumentTab } from '../lib/open-document';
 import { pickFile, readFileAsBase64, attachmentTargetPath } from './media-import';
@@ -291,7 +293,13 @@ function buildPluginBlockSlashItems(_kernel: EditorKernelInstance): SlashMenuIte
 /** 块菜单执行时的相邻块（供上移/下移）。 */
 function neighborsFor(kernel: EditorKernelInstance, blockId: string): BlockNeighbors {
   const ids: string[] = [];
-  kernel.editor.state.doc.forEach((n) => {
+  const doc = kernel.editor.state.doc;
+  let container = doc;
+  doc.descendants((node, _pos, parent) => {
+    if (parent && node.attrs.blockId === blockId) container = parent;
+  });
+  container.forEach((n, _offset, index) => {
+    if (container.type.name === 'toggle' && index === 0) return;
     const id = (n.attrs as { blockId?: string }).blockId;
     if (typeof id === 'string' && id) ids.push(id);
   });
@@ -310,6 +318,8 @@ function neighborsFor(kernel: EditorKernelInstance, blockId: string): BlockNeigh
  * - 默认文件名 ↔ 首 H1 绑定：文件名初始补 H1，H1 修改后原子 rename
  */
 export function EditorView({ tab }: EditorViewProps) {
+  const vaultRoot = useVault()?.root;
+  const [foldKey] = useState(() => JSON.stringify([vaultRoot, tab.pagePath ?? tab.title]));
   const path = tab.pagePath ?? `${sanitizePageTitle(tab.title)}.md`;
   const uiText = useI18n();
   const [load, setLoad] = useState<LoadState>({ phase: 'loading' });
@@ -705,6 +715,7 @@ export function EditorView({ tab }: EditorViewProps) {
       },
     });
     kernelRef.current = kernel;
+    const releaseFolds = rememberBlockFolds(kernel.editor, foldKey);
     const gutter = hostRef.current ? mountUnifiedGutter(hostRef.current, kernel.editor) : null;
     const refreshOutline = () => {
       if (outlineVisibleRef.current) setOutline(parseBlockOutline(kernel.editor.state.doc));
@@ -779,6 +790,7 @@ export function EditorView({ tab }: EditorViewProps) {
       // DEV-087：清理表格加号事件监听
       hostEl?.removeEventListener('nexnote:table-cell-plus:row-after', onTablePlusRow);
       hostEl?.removeEventListener('nexnote:table-cell-plus:col-after', onTablePlusCol);
+      releaseFolds();
       editorRegistration.unregister();
       // 卸载时取消所有挂起的文件选择器（隐藏 input / 悬挂 promise）。
       // 集合身份稳定，无需进依赖数组。
@@ -795,7 +807,7 @@ export function EditorView({ tab }: EditorViewProps) {
       kernelRef.current = null;
       unmountedRef.current = true;
     };
-  }, [load, save, tab.id, autoSaveMs]);
+  }, [load, save, tab.id, autoSaveMs, foldKey]);
 
   useEffect(() => {
     const io: PageFileIo = {

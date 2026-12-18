@@ -12,7 +12,11 @@ The NexNote editor is built around blocks. A page is made of blocks — paragrap
 - **Create a block**: type `/` anywhere in the editor to open quick insert and choose a block type.
 - **Reorder**: drag the handle on the left of a block to move it up or down.
 - **Delete / duplicate**: right-click the selected block, or use the toolbar action.
-- **Collapse**: heading and list blocks can collapse to hide their subtree.
+- **Collapse**: Use `/toggle` or type `>` followed by a space to create a toggle. Use a double quote followed by a space for a quote. Convert an ordinary heading to a toggle heading from its block menu. Choose **Convert section to toggle heading** to include the following section.
+
+Click the triangle or press Ctrl/Cmd + Enter on the summary. Enter at the end of an expanded summary inserts a child. When collapsed, Enter creates a sibling. Press Shift + Tab or Enter in an empty final child to exit one level. Moving a toggle moves its children.
+
+Markdown folds by heading level. Hover over a triangle to highlight the section. Source and preview share the same folds. Press Ctrl/Cmd + Alt + T to toggle all. Fold preferences stay on this device. Printing includes all content.
 
 ## Quick insert (the `/` menu)
 

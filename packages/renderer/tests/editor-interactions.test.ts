@@ -176,7 +176,7 @@ describe('DEV-017 块菜单构建', () => {
     expect(items.some((i) => i.title === '插件项')).toBe(true);
     expect(items.some((i) => i.separator)).toBe(true);
   });
-  it('折叠项：不可折叠禁用；已折叠显示「展开章节」（DEV-054 与 chevron 同名）', () => {
+  it('折叠项：普通块没有折叠入口；已折叠显示「展开章节」（DEV-054 与 chevron 同名）', () => {
     const foldedItems = buildBlockMenuItems(ctx, {
       getKernel: () => null,
       canFold: () => true,
@@ -186,7 +186,7 @@ describe('DEV-017 块菜单构建', () => {
     expect(foldItem?.title).toBe(zh('blockMenu.unfoldSection'));
     expect(foldItem?.disabled).toBeFalsy();
     const disabledItems = buildBlockMenuItems(ctx, { getKernel: () => null, canFold: () => false });
-    expect(disabledItems.find((i) => i.id === `${BLOCK_MENU_PREFIX}fold`)?.disabled).toBe(true);
+    expect(disabledItems.find((i) => i.id === `${BLOCK_MENU_PREFIX}fold`)).toBeUndefined();
   });
   it('转换为子菜单覆盖 H1-H6（DEV-054 折叠与转换共享层级范围）', () => {
     const items = buildBlockMenuItems(ctx, { getKernel: () => null });

@@ -46,7 +46,7 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
   const overlay = document.createElement('div');
   overlay.className = 'nexnote-fold-overlay';
   overlay.dataset.testid = 'fold-overlay';
-  overlay.setAttribute('aria-hidden', 'true');
+
   host.append(overlay);
 
   /** 当前所有按钮按 blockId 索引，方便重建焦点承接。 */
@@ -85,8 +85,8 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
     const headings = collectFoldHeadings(editor.state);
     const seen = new Set<string>();
     const hostRect = host.getBoundingClientRect();
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize || '16');
     const scrollTop = scrollContainer.scrollTop;
-    const root = view.dom;
 
     for (const heading of headings) {
       seen.add(heading.blockId);
@@ -97,13 +97,16 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
         overlay.append(button);
       }
       syncButton(button, heading);
-      const node = root.querySelector<HTMLElement>(`[blockId="${cssEscape(heading.blockId)}"]`);
-      const coords = node ? node.getBoundingClientRect() : fallbackCoords(view, heading);
-      const layoutKey = `${coords.top.toFixed(1)}|${scrollTop}|${heading.folded}`;
+      const node = view.nodeDOM(heading.from) as HTMLElement | null;
+      const summary = node?.firstElementChild;
+      const coords = summary ? summary.getBoundingClientRect() : fallbackCoords(view, heading);
+      const line = summary ? parseFloat(getComputedStyle(summary).lineHeight) : 0;
+      const offset = line ? (line - 1.6 * rem) / 2 : 0;
+      const layoutKey = `${offset}|${coords.left}|${coords.top.toFixed(1)}|${scrollTop}|${heading.folded}`;
       if (lastLayoutKey.get(heading.blockId) !== layoutKey) {
         // 顶对齐到该标题的可见 top；overlay 容器 `inset:0` 以 host 为坐标系。
-        button.style.transform = `translate(0, ${Math.max(
-          coords.top - hostRect.top + scrollTop,
+        button.style.transform = `translate(${coords.left - hostRect.left - 3.75 * rem}px, ${Math.max(
+          coords.top - hostRect.top + offset + (scrollContainer === host ? scrollTop : 0),
           0,
         )}px)`;
         lastLayoutKey.set(heading.blockId, layoutKey);
@@ -125,7 +128,7 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
 
     if (pendingFocusBlockId) {
       const target = buttons.get(pendingFocusBlockId);
-      if (target && !target.dataset.stale) {
+      if (target && target.dataset.stale !== 'true') {
         pendingFocusBlockId = null;
         queueMicrotask(() => {
           if (target.isConnected) target.focus({ preventScroll: true });
@@ -140,6 +143,7 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
     button.className = 'nexnote-fold-overlay__toggle';
     button.dataset.foldId = heading.blockId;
     button.dataset.foldState = heading.folded ? 'collapsed' : 'expanded';
+    button.title = heading.actionLabel;
     button.setAttribute('aria-label', heading.actionLabel);
     button.setAttribute('aria-expanded', String(!heading.folded));
     button.setAttribute('data-fold-id', heading.blockId);
@@ -148,7 +152,7 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
     const icon = document.createElement('span');
     icon.className = 'nexnote-fold-overlay__toggle__icon';
     icon.setAttribute('aria-hidden', 'true');
-    icon.textContent = '›';
+    icon.textContent = '▶';
     button.append(icon);
     let lastKeyAt = 0;
     button.addEventListener('mousedown', (event) => {
@@ -175,6 +179,7 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
 
   const syncButton = (button: HTMLButtonElement, heading: FoldHeadingDescriptor) => {
     button.dataset.foldState = heading.folded ? 'collapsed' : 'expanded';
+    button.title = heading.actionLabel;
     button.setAttribute('aria-expanded', String(!heading.folded));
     button.setAttribute('aria-label', heading.actionLabel);
     button.setAttribute('data-fold-action', heading.folded ? 'expand' : 'collapse');
@@ -198,12 +203,6 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
       return { top: 0, bottom: 0, left: 0, right: 0 };
     }
   };
-
-  // CSS.escape polyfill happy-dom 缺失。
-  const cssEscape =
-    typeof window !== 'undefined' && typeof window.CSS?.escape === 'function'
-      ? window.CSS.escape
-      : (value: string): string => value.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`);
 
   const onScroll = () => requestUpdate();
   const onUpdate = () => requestUpdate();

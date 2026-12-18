@@ -13,27 +13,12 @@ import {
   EditorView,
   GutterMarker,
   ViewPlugin,
-  WidgetType,
   gutter,
   keymap,
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
 import { t } from '../../lib/i18n';
-
-/**
- * Markdown 标题章节折叠（DEV-055，ADR-0013；DEV-064 ghost preview + 可点击省略号）。
- *
- * 折叠是 CodeMirror 视图状态：按源码内稳定的标题身份（整数 id，与文本/slug 无关）记录，
- * 不修改文档、undo 历史或保存语义。源码视图与分栏编辑侧共享同一编辑器实例，因此状态
- * 天然连续；预览与实时预览不装配本扩展，始终完整渲染。
- *
- * DEV-064：折叠标题的章节占位从静态 `…` 升级为可点击 `…` 按钮；悬停折叠标题时占位
- * 旁追加淡色 ghost preview，点击 ghost / `…` 均可展开当前章节。折叠 / 展开的可辨
- * 差别不再依赖 `cm-heading-fold-placeholder` 字体颜色的灰度差（移除透明度类比：块编辑
- * 端 `.nexnote-folded` 不再降不透明度，源码端始终呈现 placeholder 字符），由 gutter
- * chevron + 行尾可点击 `…` 共同承担。
- */
 
 /** 源码标题：tab 生命周期内的临时身份，绝不写入 Markdown。 */
 export interface SourceHeading {
@@ -71,8 +56,6 @@ const pendingFocus = new WeakMap<EditorView, number>();
 const KEYBOARD_CLICK_DEDUPE_MS = 500;
 /** 等待 Lezer 完整解析全文的上限；超时即 fail-open，不使用不完整树计算范围。 */
 const FULL_PARSE_TIMEOUT_MS = 100;
-/** Ghost preview 截取的纯文本最大字符数。 */
-const GHOST_PREVIEW_MAX = 80;
 
 /**
  * 从完整 Markdown 语法树解析标题。fenced code、frontmatter、HTML 块里形似标题的行
@@ -96,7 +79,7 @@ export function parseSourceHeadings(
       let ancestor = node.node.parent;
       let quoted = false;
       while (ancestor) {
-        if (ancestor.name === 'Blockquote') quoted = true;
+        if (ancestor.name === 'Blockquote' || ancestor.name === 'ListItem') quoted = true;
         ancestor = ancestor.parent;
       }
       // Setext 语法树节点包含文本与 underline：两行都是标题本身，折叠正文必须从
@@ -176,97 +159,41 @@ function hiddenRanges(headings: readonly SourceHeading[], folded: ReadonlySet<nu
   return ranges;
 }
 
-/** 章节隐藏区纯文本预览（首约 80 字符），用于悬停 ghost。 */
-function previewFor(state: EditorState, heading: SourceHeading): string {
-  const raw = state.sliceDoc(heading.to, Math.min(heading.end, heading.to + GHOST_PREVIEW_MAX * 4));
-  const collapsed = raw.replace(/\s+/g, ' ').trim();
-  return collapsed.length > GHOST_PREVIEW_MAX
-    ? `${collapsed.slice(0, GHOST_PREVIEW_MAX)}…`
-    : collapsed;
-}
-
-/**
- * 折叠占位符 + 行尾 ghost preview。
- *
- * DEV-055 占位是静态 `…` 字符；DEV-064 升级为可点击 button。悬停同一标题时，
- * button 旁追加淡色 ghost preview（aria-hidden），点击 ghost 或 `…` 均可展开。
- */
-class FoldPlaceholder extends WidgetType {
-  constructor(
-    readonly id: number,
-    readonly ghost: string,
-    readonly expandedLabel: string,
-  ) {
-    super();
-  }
-  override eq(other: WidgetType): boolean {
-    return (
-      other instanceof FoldPlaceholder &&
-      other.id === this.id &&
-      other.ghost === this.ghost &&
-      other.expandedLabel === this.expandedLabel
-    );
-  }
-  override toDOM(view: EditorView): HTMLElement {
-    const wrap = document.createElement('span');
-    wrap.className = 'cm-heading-fold-tail';
-    wrap.contentEditable = 'false';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'cm-heading-fold-placeholder';
-    button.textContent = '…';
-    button.title = t('heading.unfold');
-    button.setAttribute('aria-label', t('heading.unfold'));
-    button.setAttribute('data-fold-ellipsis', String(this.id));
-    button.tabIndex = -1;
-    const onPress = (event: Event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      toggleSourceHeadingFold(view, this.id);
-    };
-    button.addEventListener('mousedown', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
-    button.addEventListener('click', onPress);
-    wrap.append(button);
-    if (this.ghost) {
-      const ghostNode = document.createElement('span');
-      ghostNode.className = 'cm-heading-fold-ghost';
-      ghostNode.textContent = this.ghost;
-      ghostNode.setAttribute('aria-hidden', 'true');
-      ghostNode.addEventListener('mousedown', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      });
-      ghostNode.addEventListener('click', onPress);
-      wrap.append(ghostNode);
-    }
-    if (this.expandedLabel) {
-      wrap.setAttribute('aria-expanded', 'false');
-      wrap.setAttribute('aria-label', this.expandedLabel);
-    }
-    return wrap;
-  }
-}
-
 function decorationsFor(
   state: EditorState,
   headings: readonly SourceHeading[],
   folded: ReadonlySet<number>,
   hovered: number | null,
 ): DecorationSet {
-  return Decoration.set(
-    hiddenRanges(headings, folded).map(({ id, from, to }) => {
-      const heading = headings.find((candidate) => candidate.id === id);
-      const ghostText =
-        heading && hovered === id && folded.has(id) ? previewFor(state, heading) : '';
-      return Decoration.replace({
-        widget: new FoldPlaceholder(id, ghostText, t('heading.unfold')),
-      }).range(from, to);
-    }),
-    true,
+  // The newline before a sibling belongs to the visible document.
+  const ranges = hiddenRanges(headings, folded);
+  const marks = ranges.map(({ from, to }) =>
+    Decoration.replace({}).range(from, to < state.doc.length ? to - 1 : to),
   );
+  const hover = headings.find((h) => h.id === hovered && !folded.has(h.id));
+  if (hover) {
+    for (let start = hover.to + 1; start < hover.end;) {
+      const line = state.doc.lineAt(start);
+      if (!ranges.some((r) => start > r.from && start < r.to))
+        marks.push(Decoration.line({ class: 'nexnote-section-highlight' }).range(line.from));
+      start = line.to + 1;
+    }
+  }
+  return Decoration.set(marks, true);
+}
+
+const restoreFolds = StateEffect.define<Set<number>>();
+export function restoreSourceFolds(view: EditorView, ids: Set<number>) {
+  view.dispatch({ effects: restoreFolds.of(ids) });
+}
+const observers = new WeakMap<EditorView, Set<() => void>>();
+export function observeSourceFolds(view: EditorView, fn: () => void) {
+  const listeners = observers.get(view) ?? new Set<() => void>();
+  observers.set(view, listeners);
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
 }
 
 /** 折叠状态字段：不写文档、不进 undo 历史；解析失败 fail-open 全部展开。 */
@@ -311,6 +238,7 @@ export const sourceHeadingFoldField = StateField.define<FoldState>({
       }
     }
     for (const effect of tr.effects) {
+      if (effect.is(restoreFolds)) folded = effect.value;
       if (effect.is(clearFolds)) folded = new Set();
       if (effect.is(revealFoldAt)) {
         const covered = headings.filter(
@@ -341,8 +269,7 @@ export const sourceHeadingFoldField = StateField.define<FoldState>({
         hovered = effect.value;
       }
     }
-    // 悬停目标折叠 / 身份失效时清空悬停，避免 ghost 漂浮于不存在的章节之上。
-    if (hovered != null && !folded.has(hovered)) hovered = null;
+    if (hovered != null && (folded.has(hovered) || tr.docChanged)) hovered = null;
     if (headings === value.headings && folded === value.folded && hovered === value.hovered)
       return value;
     try {
@@ -434,7 +361,7 @@ export function currentSourceHeadingId(state: EditorState): number | null {
   let best: SourceHeading | null = null;
   for (const heading of model.headings) {
     if (heading.quoted || !heading.content) continue;
-    if (pos >= heading.from && pos <= heading.end) {
+    if (pos >= heading.from && (pos < heading.end || pos === state.doc.length)) {
       if (!best || heading.level >= best.level) best = heading;
     }
   }
@@ -455,7 +382,7 @@ class DisclosureSpacer extends GutterMarker {
     const spacer = document.createElement('span');
     spacer.className = 'cm-heading-fold-spacer';
     spacer.setAttribute('aria-hidden', 'true');
-    spacer.textContent = '›';
+    spacer.textContent = '▶';
     return spacer;
   }
 }
@@ -477,7 +404,7 @@ class Disclosure extends GutterMarker {
   override toDOM(): HTMLElement {
     const icon = document.createElement('span');
     icon.className = 'cm-heading-fold-gutter-icon';
-    icon.textContent = '›';
+    icon.textContent = '▶';
     icon.setAttribute('aria-hidden', 'true');
     icon.setAttribute('data-fold-state', this.folded ? 'collapsed' : 'expanded');
     icon.setAttribute('data-fold-id', String(this.id));
@@ -527,7 +454,8 @@ function createAccessibleDisclosure(
   const action = folded ? t('heading.unfold') : t('heading.fold');
   button.type = 'button';
   button.className = 'cm-heading-fold-toggle';
-  button.textContent = '›';
+  button.addEventListener('mouseenter', () => previewSourceFoldHover(view, id));
+  button.addEventListener('mouseleave', () => previewSourceFoldHover(view, null));
   button.title = action;
   button.setAttribute('aria-label', action);
   button.setAttribute('aria-expanded', String(!folded));
@@ -759,47 +687,20 @@ export function sourceHeadingFolding(): Extension {
         queueMicrotask(() => clampSourceMouseSelection(view));
         return false;
       },
-      // DEV-064：悬停折叠标题时驱动 foldState.hovered，触发 ghost preview。
-      // happy-dom 等无 layout 的环境 posAtCoords 返回 null，测试通过显式
-      // previewSourceFoldHover(view, id) 直接触发。
-      mousemove(event, view) {
-        const model = sourceFoldState(view.state);
-        if (!model) return false;
-        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-        let nextId: number | null = null;
-        if (pos != null) {
-          const heading = model.headings.find(
-            (candidate) =>
-              model.folded.has(candidate.id) && pos >= candidate.from && pos <= candidate.to,
-          );
-          nextId = heading?.id ?? null;
-        }
-        if (nextId !== model.hovered) {
-          view.dispatch({ effects: setHover.of(nextId) });
-        }
-        return false;
-      },
-      mouseleave(_event, view) {
-        const model = sourceFoldState(view.state);
-        if (model && model.hovered != null) {
-          view.dispatch({ effects: setHover.of(null) });
-        }
-        return false;
-      },
+    }),
+    EditorView.updateListener.of((update) => {
+      if (sourceFoldState(update.state) !== sourceFoldState(update.startState))
+        observers.get(update.view)?.forEach((fn) => fn());
     }),
   ];
 }
 
-/**
- * DEV-064：测试 / 自动化入口，无 layout 也能驱动 ghost preview。
- * 真实鼠标交互由 `mousemove` 事件处理器维护。
- */
 export function previewSourceFoldHover(view: EditorView, id: number | null): void {
   const model = sourceFoldState(view.state);
   if (!model) return;
   if (id != null) {
     const heading = model.headings.find((candidate) => candidate.id === id);
-    if (!heading || heading.quoted || !heading.content || !model.folded.has(id)) {
+    if (!heading || heading.quoted || !heading.content || model.folded.has(id)) {
       if (model.hovered !== null) view.dispatch({ effects: setHover.of(null) });
       return;
     }

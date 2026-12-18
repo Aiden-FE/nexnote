@@ -1,3 +1,5 @@
+import { useVault } from '../../shell/vault-context';
+import { rememberSourceFolds } from '../fold-memory';
 import { reportConflict, resolveTextConflict, type TextChoice } from '../incident';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, LoaderCircle } from 'lucide-react';
@@ -164,6 +166,7 @@ function wikilinkPath(pageName: string): string {
  */
 export function SourceModeView({ tab }: { tab: TabDescriptor }) {
   const tr = useI18n();
+  const vaultRoot = useVault()?.root;
   const initialPath = tab.pagePath ?? `${sanitizePageTitle(tab.title)}.md`;
   const isMarkdown = tab.format === 'markdown';
   const [load, setLoad] = useState<LoadState>({ phase: 'loading' });
@@ -704,11 +707,18 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
       ],
     });
     editorRef.current = editor;
+    const releaseFolds =
+      isMarkdown && editor.view
+        ? rememberSourceFolds(editor.view, JSON.stringify([vaultRoot, initialPath]), () => {
+            outlineNavSyncSuppressedUntilRef.current = performance.now() + 240;
+          })
+        : undefined;
     const unregisterSourceEditor = registerSourceEditor(editor, tab.id);
     const mediaPickers = mediaPickersRef.current;
     return () => {
       for (const abort of mediaPickers) abort();
       mediaPickers.clear();
+      releaseFolds?.();
       unregisterSourceEditor();
       editorRef.current = null;
       editor.destroy();
@@ -859,6 +869,7 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
         });
       };
       if (previewOnly) {
+        if (editorRef.current?.view) revealSourceHeadingAt(editorRef.current.view, entry.from ?? 0);
         scrollPreviewToEntry();
         return;
       }
@@ -1244,6 +1255,7 @@ export function SourceModeView({ tab }: { tab: TabDescriptor }) {
         )}
         {previewVisible && (
           <LivePreview
+            foldTabId={isMarkdown ? tab.id : undefined}
             markdown={previewText}
             sourcePath={displayPath}
             onNavigate={navigate}

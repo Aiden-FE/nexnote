@@ -30,9 +30,7 @@ const PLACEHOLDER_GLOBAL_RE = new RegExp(placeholderBody(false, false), 'g');
 // 起始标记可选：marked 的 inline lexer 会把段落前导空白连同 `\uFFF0` 一起剥掉，
 // 历史产物可能只剩 `id\uFFF1` 形态的 text 节点（DEV-044 lazy continuation 回收路径）。
 const PLACEHOLDER_TAIL_RE = new RegExp(`${placeholderBody(true, false)}$`);
-const PLACEHOLDER_WHOLE_LINE_RE = new RegExp(
-  `^[ \\t]*${placeholderBody(false, false)}[ \\t]*$`,
-);
+const PLACEHOLDER_WHOLE_LINE_RE = new RegExp(`^[ \\t]*${placeholderBody(false, false)}[ \\t]*$`);
 // standalone 锚点段落：完整占位符，或起始标记被 marked 剥掉的拆开形态。
 const PLACEHOLDER_ONLY_PARAGRAPH_RE = new RegExp(`^[ \t]*${placeholderBody(true, false)}[ \t]*$`);
 
@@ -40,6 +38,7 @@ const PLACEHOLDER_ONLY_PARAGRAPH_RE = new RegExp(`^[ \t]*${placeholderBody(true,
 export const BLOCK_ID_TYPES = [
   'paragraph',
   'heading',
+  'toggle',
   'listItem',
   'codeBlock',
   'table',
@@ -284,10 +283,7 @@ function walkNodes(nodes: JSONContent[]): { content: JSONContent[] } {
       current = { ...current, content: inner.content };
 
       // listItem/taskItem：把首段的锚点 id 上移到列表项（Obsidian：`- 项 ^id` 指向列表项）
-      if (
-        isListItemLike(current.type) &&
-        !current.attrs?.blockId
-      ) {
+      if (isListItemLike(current.type) && !current.attrs?.blockId) {
         const listContent = current.content ?? [];
         const paraIdx = listContent.findIndex(
           (c) => c.type === 'paragraph' && typeof c.attrs?.blockId === 'string',
@@ -334,13 +330,11 @@ export function injectPlaceholderForBlockIds(node: JSONContent): JSONContent {
   return injectPlaceholderForBlockIdsInContext(node, false);
 }
 
-function injectPlaceholderForBlockIdsInContext(
-  node: JSONContent,
-  inCell: boolean,
-): JSONContent {
+function injectPlaceholderForBlockIdsInContext(node: JSONContent, inCell: boolean): JSONContent {
   if (!node.content) return inCell ? stripIdsInCell(node) : stripIds(node);
   const hostFlag = inCell || isTableCellHost(node.type);
-  const content = node.content.map((child) => {
+  const content = node.content.map((child, index) => {
+    if (node.type === 'toggle' && index === 0) return child;
     let current: JSONContent = { ...child };
     const blockId = current.attrs?.blockId;
     if (typeof blockId === 'string' && blockId.length > 0) {
@@ -387,8 +381,7 @@ function withoutBlockId(
 /** 段落/标题/listItem 以外的节点：剥掉 blockId（避免 schema 不识别的属性） */
 function stripIds(node: JSONContent): JSONContent {
   const blockId = node.attrs?.blockId;
-  const isInjectable =
-    isInlineIdHost(node.type) || isListItemLike(node.type);
+  const isInjectable = isInlineIdHost(node.type) || isListItemLike(node.type);
   if (!blockId && !node.content) return node;
   if (blockId && !isInjectable && node.type !== 'codeBlock' && node.type !== 'table') {
     return { ...node, attrs: withoutBlockId(node.attrs), content: node.content?.map(stripIds) };

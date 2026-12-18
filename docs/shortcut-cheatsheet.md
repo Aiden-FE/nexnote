@@ -17,7 +17,9 @@
 | 源码 / 分栏切换 | `Mod + E` | Markdown 文档在源码与分栏视图间切换 |
 | 预览视图 | `Mod + Shift + E` | Markdown 文档切到只读预览 |
 | 下一个 / 上一个标签页 | `Ctrl + Tab` / `Ctrl + Shift + Tab` | 在已打开的标签页间循环 |
-| 折叠 / 展开当前章节 | `Mod + Shift + [` / `Mod + Shift + ]` | 按标题层级折叠或展开 |
+| 折叠 / 展开当前章节 | `Mod + Shift + [` / `Mod + Shift + ]` | 块文档按折叠块操作，Markdown 按标题层级操作 |
+| 切换当前折叠块 | `Mod + Enter` | 在折叠块摘要行 |
+| 切换全部折叠 | `Mod + Alt + T` | 块文档和 Markdown |
 
 ---
 

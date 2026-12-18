@@ -62,6 +62,18 @@ export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHa
   // 点击坐标不能再用 posAtCoords 反查（会命中相邻块或返回 null）。
   let hovered: { editor: Editor; pos: number; blockId: string | null } | null = null;
   return DragHandle.configure({
+    nested: {
+      edgeDetection: 'none',
+      rules: [
+        {
+          id: 'toggle-children',
+          evaluate: ({ parent, isFirst }) =>
+            !parent || parent.type.name === 'doc' || (parent.type.name === 'toggle' && !isFirst)
+              ? 0
+              : 1100,
+        },
+      ],
+    },
     render() {
       const handle = document.createElement('div');
       handle.className = 'nexnote-drag-handle';
@@ -98,7 +110,7 @@ export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHa
       const pos = (payload as { pos?: number }).pos;
       hovered =
         node && typeof pos === 'number' && pos >= 0
-          ? { editor, pos, blockId: topLevelBlockIdAt(editor, pos) }
+          ? { editor, pos, blockId: node.attrs.blockId ?? topLevelBlockIdAt(editor, pos) }
           : null;
     },
     computePositionConfig: {

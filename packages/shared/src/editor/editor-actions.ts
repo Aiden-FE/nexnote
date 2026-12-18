@@ -144,6 +144,23 @@ export const EDITOR_ACTION_CATALOG: readonly EditorActionCatalogEntry[] = [
       `标题 ${level}`,
     ]),
   })),
+  ...([0, 1, 2, 3, 4, 5, 6] as const).map((level): EditorActionCatalogEntry => ({
+    id: 'block:toggle:' + level,
+    nameKey: `editorAction.block:toggle:${level}.name`,
+    icon: level ? 'heading' : 'list',
+    semantic: 'block-type',
+    group: 'primary',
+    modes: ['block'],
+    quickInsert: quick(
+      'basic',
+      'block-type',
+      'convert-empty-block',
+      'empty-block',
+      level
+        ? ['toggle heading ' + level, '折叠标题 ' + level, '折叠 H' + level]
+        : ['toggle', '折叠', '折叠列表'],
+    ),
+  })),
   {
     id: 'block:bullet-list',
     nameKey: 'editorAction.block:bullet-list.name',

@@ -1126,10 +1126,17 @@
     background-color 120ms ease,
     opacity 120ms ease;
 }
+.nexnote-toggle-drop {
+  position: fixed;
+  height: 2px;
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 1000;
+  background: var(--ring);
+}
 .nexnote-fold-overlay__toggle__icon {
   display: block;
   transform: rotate(90deg);
-  transition: transform 120ms ease;
 }
 .nexnote-fold-overlay__toggle[data-fold-state='collapsed'] .nexnote-fold-overlay__toggle__icon {
   transform: rotate(0deg);
@@ -1149,7 +1156,7 @@
   pointer-events: none;
 }
 .nexnote-fold-hidden {
-  display: none;
+  display: none !important;
 }
 
 /* ── DEV-055 Markdown 源码/分栏标题章节折叠（CodeMirror gutter disclosure）── */
@@ -1216,9 +1223,54 @@
   outline: 2px solid color-mix(in srgb, var(--ring) 65%, transparent);
   outline-offset: 1px;
 }
-.cm-heading-fold-placeholder {
-  color: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
-  user-select: none;
+.nexnote-editor-scope .ProseMirror .nexnote-toggle > :not(:first-child) {
+  margin-inline-start: 1.65rem;
+  margin-block-start: 0.55em;
+}
+.nexnote-editor-scope .ProseMirror .nexnote-toggle > :first-child {
+  margin-block-start: 0;
+}
+.nexnote-section-highlight {
+  background: color-mix(in srgb, var(--ring) 10%, transparent);
+  border-radius: 3px;
+}
+.cm-heading-fold-gutter-icon,
+.nexnote-fold-overlay__toggle__icon {
+  font-size: 0.72rem;
+}
+.cm-heading-fold-toggle {
+  opacity: 1;
+  background: transparent;
+}
+.cm-heading-fold-toggle:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ring) 12%, transparent);
+}
+.nexnote-preview-disclosure {
+  position: absolute;
+  margin-left: -1.55rem;
+  width: 1.35rem;
+  height: 1lh;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 0.25rem;
+  cursor: pointer;
+  color: var(--muted-foreground);
+}
+.nexnote-preview-disclosure::before {
+  content: '▶';
+  font-size: 0.72rem;
+  line-height: 1;
+}
+.nexnote-preview-disclosure[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.nexnote-preview-disclosure:hover,
+.nexnote-preview-disclosure:focus-visible {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.nexnote-markdown-preview .ProseMirror:has(.nexnote-preview-disclosure) {
+  padding-inline-start: 1.75rem;
 }
 
 /* 菜单项键盘焦点与悬停同样式（无障碍基础） */
