@@ -2,6 +2,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AppUpdater } from 'electron-updater';
+import { GitHubProvider } from 'electron-updater/out/providers/GitHubProvider.js';
+import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js';
 import {
   REPO_NAME,
   REPO_OWNER,
@@ -52,7 +55,7 @@ function bakeChannel(channel: string): string {
 
 let restore = () => {};
 let restorePlatform = () => {};
-let envBackup: NodeJS.ProcessEnv = {};
+let envBackup: NodeJS.ProcessEnv = { ...process.env };
 
 afterEach(() => {
   restore();
@@ -63,6 +66,63 @@ afterEach(() => {
 });
 
 describe('channel resolution', () => {
+  it('checks Alpha after switching a packaged stable installation with newer Beta and Stable releases', async () => {
+    const { adapter } = makeAdapter();
+    const tags = ['v0.0.44', 'v0.0.44-beta.1', 'v0.0.43-alpha.3', 'v0.0.42'];
+    const releaseUrl = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases`;
+    const alphaYml = `${releaseUrl}/download/v0.0.43-alpha.3/alpha.yml`;
+    const manifest = `version: 0.0.43-alpha.3\nfiles:\n  - url: NexNote.exe\n    sha512: checksum\n`;
+    const request = vi.fn(async (options: { hostname: string; path: string }) => {
+      if (options.hostname === 'api.github.com') {
+        return JSON.stringify(
+          tags.map((tag_name) => ({
+            tag_name,
+            draft: false,
+            prerelease: tag_name.includes('-'),
+            assets: [{ name: 'alpha.yml' }],
+          })),
+        );
+      }
+      const url = `https://${options.hostname}${options.path}`;
+      if (url === `${releaseUrl}.atom`) {
+        return `<feed>${tags.map((tag) => `<entry><title>${tag}</title><link href="${releaseUrl}/tag/${tag}"/></entry>`).join('')}</feed>`;
+      }
+      if (url === `${releaseUrl}/latest`) return JSON.stringify({ tag_name: 'v0.0.42' });
+      if (url === alphaYml) return manifest;
+      throw new Error(`404 ${url}`);
+    });
+    const runtime = {
+      platform: 'win32',
+      executor: { request },
+    } as unknown as ProviderRuntimeOptions;
+    const updater = Object.assign(adapter, {
+      currentVersion: { version: '0.0.42' },
+      allowPrerelease: false,
+    }) as unknown as AppUpdater;
+    const github = { provider: 'github', owner: REPO_OWNER, repo: REPO_NAME } as const;
+    let provider = new GitHubProvider(github, updater, runtime);
+    adapter.setFeedURL = (config) => {
+      if (config.provider === 'github') provider = new GitHubProvider(config, updater, runtime);
+      if (config.provider === 'custom')
+        provider = new config.updateProvider(config, updater, runtime);
+    };
+    adapter.checkForUpdates = async () => ({ updateInfo: await provider.getLatestVersion() });
+    restore = setUpdaterAdapterForTests(adapter, { isPackaged: true, getVersion: () => '0.0.42' });
+    initAutoUpdater(() => {}, undefined, { channel: 'stable', checkOnLaunch: false });
+    setUpdateChannel('alpha');
+    expect(await checkForUpdates()).toMatchObject({
+      status: 'available',
+      channel: 'alpha',
+      version: '0.0.43-alpha.3',
+    });
+    expect(request.mock.calls.map(([options]) => options.path)).toContain(
+      new URL(alphaYml).pathname,
+    );
+    expect(provider.resolveFiles(await provider.getLatestVersion())[0]?.url.href).toBe(
+      `${releaseUrl}/download/v0.0.43-alpha.3/NexNote.exe`,
+    );
+  });
+
   it('defaults to stable when no channel source present', async () => {
     delete process.env.NEXNOTE_UPDATE_CHANNEL;
     envBackup = { ...process.env };
@@ -83,8 +143,10 @@ describe('channel resolution', () => {
     );
     initAutoUpdater(() => {});
     expect(adapter.channel).toBe('beta');
-    // GitHub default: no feed override, electron-updater reads the baked app-update.yml.
-    expect(adapter.setFeedURL).not.toHaveBeenCalled();
+    expect(adapter.allowPrerelease).toBe(true);
+    expect(adapter.setFeedURL).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'custom', channel: 'beta' }),
+    );
     expect(await checkForUpdates()).toMatchObject({ status: 'available', channel: 'beta' });
   });
 
@@ -119,8 +181,12 @@ describe('channel resolution', () => {
       { channel: 'stable' },
     );
     expect(adapter.channel).toBe('latest');
-    // GitHub provider must omit channel for stable so electron-updater reads latest*.yml.
-    expect(adapter.setFeedURL).not.toHaveBeenCalled();
+    expect(adapter.allowPrerelease).toBe(false);
+    expect(adapter.setFeedURL).toHaveBeenCalledWith({
+      provider: 'github',
+      owner: REPO_OWNER,
+      repo: REPO_NAME,
+    });
   });
 
   it('accepts strict SemVer precedence and rejects malformed versions', async () => {
