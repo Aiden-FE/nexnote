@@ -29,6 +29,9 @@ importers:
       better-sqlite3:
         specifier: ^12.11.1
         version: 12.11.1
+      builder-util-runtime:
+        specifier: 9.7.0
+        version: 9.7.0
       docx:
         specifier: ^9.7.1
         version: 9.7.1
