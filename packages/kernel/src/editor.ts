@@ -24,6 +24,7 @@ import { isBlockIdInitTransaction } from './extensions/block-id';
 import { createSaveScheduler } from './save';
 import type { SaveScheduler } from './save';
 import { Frontmatter } from './extensions/frontmatter';
+import { moveTopLevelBlock } from './extensions/block-reorder';
 
 /**
  * 编辑器内核工厂（框架无关）。
@@ -253,22 +254,18 @@ export function createEditor(
     },
     moveBlock(blockId: string, targetBlockId: string, side = 'before') {
       if (blockId === targetBlockId) return false;
-      const nodes: ProseMirrorNode[] = [];
-      editor.state.doc.forEach((node) => nodes.push(node));
-      const from = nodes.findIndex((n) => n.attrs.blockId === blockId);
-      const target = nodes.findIndex((n) => n.attrs.blockId === targetBlockId);
-      if (from < 0 || target < 0) return false;
-      const [moving] = nodes.splice(from, 1);
-      if (!moving) return false;
-      let insertAt = nodes.findIndex((n) => n.attrs.blockId === targetBlockId);
-      if (insertAt < 0) return false;
-      if (side === 'after') insertAt += 1;
-      nodes.splice(insertAt, 0, moving);
-      editor.view.dispatch(
-        editor.state.tr
-          .replaceWith(0, editor.state.doc.content.size, Fragment.fromArray(nodes))
-          .scrollIntoView(),
-      );
+      const tr = editor.state.tr;
+      let from: number | undefined;
+      let target: number | undefined;
+      tr.doc.forEach((node, pos) => {
+        if (node.attrs.blockId === blockId) from ??= pos;
+        if (node.attrs.blockId === targetBlockId) {
+          target ??= side === 'after' ? pos + node.nodeSize : pos;
+        }
+      });
+      if (from === undefined || target === undefined) return false;
+      if (moveTopLevelBlock(tr, from, target) === null) return false;
+      editor.view.dispatch(tr.scrollIntoView());
       return true;
     },
     getBlockMarkdown(from: number, to: number) {

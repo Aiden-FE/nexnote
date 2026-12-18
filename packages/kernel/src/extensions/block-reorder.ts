@@ -1,9 +1,11 @@
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { NodeSelection, Selection } from '@tiptap/pm/state';
+import { NodeSelection, Selection, type Transaction } from '@tiptap/pm/state';
+import { revealBlockFoldAt } from './fold';
 import type { EditorView } from '@tiptap/pm/view';
 
 export interface BlockDrag {
+  view: EditorView;
   doc: ProseMirrorNode;
   from: number;
 }
@@ -16,13 +18,21 @@ interface BlockDrop {
 /** Resolve a vertical pointer position to a boundary between visible top-level blocks. */
 function findBlockDrop(view: EditorView, y: number): BlockDrop | null {
   let before: BlockDrop | null = null;
+  let overFrontmatter = false;
   let after: BlockDrop | null = null;
   view.state.doc.forEach((node, pos) => {
-    if (before || node.type.name === 'frontmatter') return;
+    if (before || overFrontmatter) return;
     const dom = view.nodeDOM(pos);
     if (!(dom instanceof HTMLElement)) return;
     const rect = dom.getBoundingClientRect();
-    if (rect.height === 0) return;
+    if (node.type.name === 'frontmatter') {
+      overFrontmatter = y < rect.bottom;
+      return;
+    }
+    if (rect.height === 0) {
+      if (after && dom.classList.contains('nexnote-fold-hidden')) after.pos = pos + node.nodeSize;
+      return;
+    }
     if (y < (rect.top + rect.bottom) / 2) {
       const gap = after && after.y < rect.top ? (after.y + rect.top) / 2 : rect.top;
       before = { pos, y: gap };
@@ -30,24 +40,19 @@ function findBlockDrop(view: EditorView, y: number): BlockDrop | null {
       after = { pos: pos + node.nodeSize, y: rect.bottom };
     }
   });
-  return before ?? after;
+  return overFrontmatter ? null : (before ?? after);
 }
 
-/** Move an intact node in a single history event, retaining its attributes and children. */
-export function moveTopLevelBlock(view: EditorView, from: number, pos: number): boolean {
-  const { doc, tr } = view.state;
-  const node = doc.nodeAt(from);
-  if (!node) return false;
+/** Move an intact top-level node and return its position in the updated transaction. */
+export function moveTopLevelBlock(tr: Transaction, from: number, pos: number): number | null {
+  const node = tr.doc.nodeAt(from);
+  if (!node) return null;
   const end = from + node.nodeSize;
-  if (pos >= from && pos <= end) return false;
+  if (pos >= from && pos <= end) return null;
   tr.delete(from, end);
   const insert = tr.mapping.map(pos);
   tr.insert(insert, node);
-  const selection = NodeSelection.isSelectable(node)
-    ? NodeSelection.create(tr.doc, insert)
-    : Selection.near(tr.doc.resolve(insert), 1);
-  view.dispatch(closeHistory(tr.setSelection(selection)));
-  return true;
+  return insert;
 }
 
 export function bindBlockDrop(
@@ -94,9 +99,20 @@ export function bindBlockDrop(
     event.stopImmediatePropagation();
     const hit = target(event, drag);
     finishDrag();
-    view.dragging = null;
     indicator.hidden = true;
-    if (hit && moveTopLevelBlock(view, drag.from, hit.pos)) view.focus();
+    if (!hit) return;
+    const tr = view.state.tr;
+    const insert = moveTopLevelBlock(tr, drag.from, hit.pos);
+    if (insert === null) return;
+    const moved = tr.doc.nodeAt(insert);
+    const selection =
+      moved && NodeSelection.isSelectable(moved)
+        ? NodeSelection.create(tr.doc, insert)
+        : Selection.near(tr.doc.resolve(insert), 1);
+    view.dispatch(closeHistory(tr.setSelection(selection)));
+    // Keep the moved block visible if the destination belongs to a collapsed section.
+    revealBlockFoldAt(view, insert);
+    view.focus();
   };
 
   const hideIndicator = () => {

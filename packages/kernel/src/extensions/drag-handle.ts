@@ -78,6 +78,7 @@ export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHa
   } | null = null;
   let drag: BlockDrag | null = null;
   const finishDrag = () => {
+    if (drag) drag.view.dragging = null;
     drag = null;
   };
   return DragHandle.extend({
@@ -89,7 +90,25 @@ export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHa
             const host = view.dom.parentElement;
             if (!host) return {};
             const unbind = bindBlockDrop(view, host, () => drag, finishDrag);
-            return { destroy: unbind };
+            const crossFoldToggle = (event: MouseEvent) => {
+              if (
+                event.relatedTarget instanceof Element &&
+                event.relatedTarget.closest('.nexnote-fold-overlay__toggle')
+              )
+                event.stopImmediatePropagation();
+            };
+            const leaveHost = () => {
+              if (!drag && hovered) view.dispatch(view.state.tr.setMeta('hideDragHandle', true));
+            };
+            view.dom.addEventListener('mouseleave', crossFoldToggle, true);
+            host.addEventListener('mouseleave', leaveHost);
+            return {
+              destroy() {
+                view.dom.removeEventListener('mouseleave', crossFoldToggle, true);
+                host.removeEventListener('mouseleave', leaveHost);
+                unbind();
+              },
+            };
           },
         }),
       ];
@@ -143,13 +162,15 @@ export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHa
       const node = doc.nodeAt(from);
       if (node !== current.node || node.type.name === 'frontmatter') {
         event.preventDefault();
+        const view = current.editor.view;
+        queueMicrotask(() => {
+          view.dragging = null;
+        });
         return;
       }
-      drag = { doc, from };
+      drag = { view: current.editor.view, doc, from };
     },
-    onElementDragEnd() {
-      finishDrag();
-    },
+    onElementDragEnd: finishDrag,
     computePositionConfig: {
       placement: 'left-start',
       strategy: 'absolute',
