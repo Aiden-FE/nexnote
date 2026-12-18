@@ -1,3 +1,4 @@
+import { openMatch } from '../../lib/open-match';
 import { openDocumentTab } from '../../lib/open-document';
 import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
@@ -65,6 +66,7 @@ function TagSearchResults({ tag, paths }: { tag: string; paths: string[] }) {
           <Search className="size-4 text-muted-foreground" />
           <span className="text-sm font-medium">{tr('search.tagResults', { tag })}</span>
         </div>
+
         <div className="max-h-96 overflow-auto p-1.5">
           {paths.length === 0 ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
@@ -109,12 +111,16 @@ function highlight(text: string, query: string): Array<{ text: string; hit: bool
   return parts;
 }
 
+type Hit = SearchHit & { semantic?: boolean };
 function SearchPanelInner() {
   const tr = useI18n();
   const setOpen = useUiStore((s) => s.setSearchOpen);
   const search = useIndexStore((s) => s.search);
   const [query, setQuery] = useState('');
-  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [mode, setMode] = useState<'all' | 'keyword' | 'vector' | 'tags'>('all');
+  const [selected, setSelected] = useState(0);
+  const [pending, setPending] = useState(false);
   const [status, setStatus] = useState<'idle' | 'loading' | 'done'>('idle');
   const inputRef = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -129,6 +135,7 @@ function SearchPanelInner() {
   useEffect(() => {
     if (timer.current) clearTimeout(timer.current);
     const generation = ++requestGeneration.current;
+
     timer.current = setTimeout(
       () => {
         if (!query.trim()) {
@@ -139,15 +146,35 @@ function SearchPanelInner() {
           return;
         }
         setStatus('loading');
-        void search(query)
-          .then((results) => {
-            if (generation !== requestGeneration.current) return;
-            setHits(results);
-            setStatus('done');
-          })
-          .catch(() => {
-            if (generation === requestGeneration.current) setStatus('done');
-          });
+        const lexical = mode === 'vector' ? Promise.resolve([]) : search(query).catch(() => []);
+        void lexical.then((rows) => {
+          if (generation !== requestGeneration.current) return;
+          setHits(mode === 'tags' ? rows.filter((r) => r.tier === 'tag') : rows);
+          setStatus('done');
+        });
+        if (mode === 'vector' || mode === 'all') {
+          setPending(true);
+          void Promise.all([lexical, invoke('index:semanticSearch', { query })])
+            .then(([exact, sources]) => {
+              if (generation !== requestGeneration.current) return;
+              const seen = new Set(exact.map((s) => s.path));
+              const extra = sources
+                .filter((s) => !seen.has(s.path))
+                .map((s): Hit => ({
+                  path: s.path,
+                  title: s.title,
+                  snippet: s.snippet,
+                  rank: s.score,
+                  tier: 'content',
+                  semantic: true,
+                }));
+              setHits([...exact, ...extra]);
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              if (generation === requestGeneration.current) setPending(false);
+            });
+        }
       },
       query.trim() ? 120 : 0,
     );
@@ -155,11 +182,10 @@ function SearchPanelInner() {
       if (timer.current) clearTimeout(timer.current);
       requestGeneration.current += 1;
     };
-  }, [query, search]);
-
-  const go = (path: string): void => {
+  }, [query, search, mode]);
+  const go = (hit: Hit): void => {
     setOpen(false);
-    void openDocumentTab(path);
+    void openMatch(hit.path, hit.semantic ? hit.snippet : query);
   };
 
   return (
@@ -177,14 +203,29 @@ function SearchPanelInner() {
             ref={inputRef}
             data-testid="search-input"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setSelected(0);
+              setPending(false);
+              setHits([]);
+              setQuery(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.preventDefault();
                 setOpen(false);
               } else if (e.key === 'Enter') {
                 e.preventDefault();
-                if (hits[0]) go(hits[0].path);
+                if (hits[selected]) go(hits[selected]);
+              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const next = Math.max(
+                  0,
+                  Math.min(hits.length - 1, selected + (e.key === 'ArrowDown' ? 1 : -1)),
+                );
+                setSelected(next);
+                document
+                  .querySelectorAll('[data-testid="search-hit"]')
+                  [next]?.scrollIntoView({ block: 'nearest' });
               }
             }}
             placeholder={tr('search.placeholder')}
@@ -194,8 +235,36 @@ function SearchPanelInner() {
             ⌘⇧F
           </kbd>
         </div>
+        <div className="flex gap-1 border-b p-2">
+          {(['all', 'keyword', 'vector', 'tags'] as const).map((id) => (
+            <button
+              key={id}
+              aria-pressed={mode === id}
+              onClick={() => {
+                if (id !== mode) {
+                  setSelected(0);
+                  setHits([]);
+                  setPending(false);
+                  setMode(id);
+                }
+                inputRef.current?.focus();
+              }}
+              className={cn(
+                'rounded-md px-3 py-1 text-xs',
+                mode === id ? 'bg-accent font-medium' : 'text-muted-foreground hover:bg-muted',
+              )}
+            >
+              {tr(`semantic.${id}`)}
+            </button>
+          ))}
+        </div>
         <div className="max-h-96 overflow-auto p-1.5" data-testid="search-results">
-          {status === 'done' && hits.length === 0 && (
+          {pending && (
+            <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+              {tr('semantic.waiting')}
+            </p>
+          )}
+          {!pending && status === 'done' && hits.length === 0 && (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
               {tr('search.empty')}
             </p>
@@ -205,16 +274,16 @@ function SearchPanelInner() {
               key={`${hit.path}-${i}`}
               type="button"
               data-testid="search-hit"
-              onClick={() => go(hit.path)}
+              onClick={() => go(hit)}
               className={cn(
                 'flex w-full flex-col gap-1 rounded-lg px-3 py-2 text-left text-sm',
-                i === 0 ? 'bg-accent/80 text-accent-foreground' : 'hover:bg-accent/60',
+                i === selected ? 'bg-accent/80 text-accent-foreground' : 'hover:bg-accent/60',
               )}
             >
               <span className="flex items-center gap-2">
                 <span className="flex-1 truncate font-medium">{hit.title || hit.path}</span>
                 <span className="rounded border bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-                  {t(TIER_KEY[hit.tier])}
+                  {hit.semantic ? tr('semantic.vector') : t(TIER_KEY[hit.tier])}
                 </span>
               </span>
               {hit.snippet && (

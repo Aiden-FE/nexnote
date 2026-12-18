@@ -8,11 +8,15 @@ directories:
   buildResources: build
 files:
   - out/**
+  - '!node_modules/onnxruntime-node/bin/napi-v6/**'
+  - 'node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/**'
   - package.json
   # 生产依赖（electron-updater 等）由 electron-builder 自动从 package.json 的 dependencies
   # 收进 asar；workspace 包（@nexnote/shared）已经被 electron-vite 打进 bundle。
 asar: true
 asarUnpack:
+  - node_modules/onnxruntime-node/**
+  - node_modules/sqlite-vec-*/**
   # dugite-native 捆绑的 git 二进制必须落在真实文件系统上才能执行
   - node_modules/dugite/**
   - node_modules/dugite-core/**
@@ -24,6 +28,9 @@ removePackageScripts: true
 afterSign: scripts/ad-hoc-sign.mjs
 
 extraResources:
+  - from: tmp/e5
+    to: e5
+    filter: ['*.onnx', '*.json']
   # 捆绑 dugite-native Git（GPLv2）：随附许可证文本 + 源码 offer（GPLv2 §3 义务）。
   - from: licenses
     to: licenses

@@ -6,6 +6,7 @@ import { useTabStore, openWorkspaceTab } from '../stores/tab-store';
  * activeId：null = 首分区；否则为当前分区（用户点击或跳转目标）。
  */
 interface SettingsNavStore {
+  page?: string;
   activeId: string | null;
   setSection(id: string): void;
 }
@@ -17,8 +18,12 @@ export const useSettingsNav = create<SettingsNavStore>((set) => ({
 
 /** 打开设置页（复用已有 tab；可指定初始分区 id）。 */
 export function openSettings(sectionId?: string): void {
-  useSettingsNav.setState({ activeId: sectionId ?? null });
   const st = useTabStore.getState();
+  const current = st.tabs.find((tab) => tab.id === st.activeTabId);
+  useSettingsNav.setState({
+    activeId: sectionId ?? null,
+    page: current?.kind === 'settings' ? useSettingsNav.getState().page : current?.pagePath,
+  });
   const tab = st.tabs.find((t) => t.kind === 'settings');
   if (tab) {
     st.setActiveTab(tab.id);

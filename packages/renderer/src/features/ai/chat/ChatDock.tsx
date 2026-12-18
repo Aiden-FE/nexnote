@@ -1,3 +1,4 @@
+import { openMatch } from '../../../lib/open-match';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
@@ -67,7 +68,26 @@ function TurnView({ turn }: { turn: ChatTurn }) {
           isUser ? 'bg-primary text-primary-foreground' : 'border bg-background text-foreground',
         )}
       >
-        {turn.content || <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+        {(turn.content && !isUser
+          ? turn.content.split(/(\[K\d+\])/g).map((part, i) => {
+              if (!/^\[K\d+\]$/.test(part)) return part;
+              const src = sources?.sources.find((s) => s.citation === part.slice(1, -1));
+              return src ? (
+                <button
+                  key={i}
+                  title={src.title}
+                  className="text-primary underline"
+                  onClick={() => void openMatch(src.path, src.snippet)}
+                >
+                  {part}
+                </button>
+              ) : (
+                <span key={i} className="text-muted-foreground">
+                  {tr('semantic.unknown')}
+                </span>
+              );
+            })
+          : turn.content) || <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
       </div>
       {!isUser && turn.content && (
         <div className="mt-1 flex w-full flex-col gap-1">
@@ -102,7 +122,11 @@ function TurnView({ turn }: { turn: ChatTurn }) {
                 {tr('chat.sources.title')}
               </summary>
               <div className="mt-1.5">
-                <RetrievalSources response={sources} testId="chat-retrieval-sources" />
+                <RetrievalSources
+                  answer={turn.content}
+                  response={sources}
+                  testId="chat-retrieval-sources"
+                />
               </div>
             </details>
           )}

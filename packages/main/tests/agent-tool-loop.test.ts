@@ -1,4 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { LinkIndexService } from '../src/indexer/index-service';
+import { RetrievalService } from '../src/retrieval/retrieval-service';
+import { knowledgeTools } from '../src/semantic/tools';
+import { SemanticService } from '../src/semantic/service';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -86,12 +90,13 @@ interface Harness {
   ) => Array<RunEvent & { event: Extract<AgentRunEvent, { type: T }> }>;
 }
 
-function harness(ai: AiService, tools: ToolRegistry): Harness {
+function harness(ai: AiService, tools: ToolRegistry, knowledgeAccess?: () => string): Harness {
   const events: RunEvent[] = [];
   const audit = new AuditStore();
   const gateway = new AgentGateway({
     ai,
     tools,
+    knowledgeAccess,
     audit,
     sendEvent: (_channel, payload) => events.push(payload as RunEvent),
   });
@@ -176,6 +181,37 @@ describe('DEV-032 SDK 原生工具循环', () => {
     expect(second.messages.some((m) => m.role === 'tool')).toBe(true);
   });
 
+  it('propagates a model-initiated semantic hit to tool continuation and validated source metadata', async () => {
+    const { ai, spy } = await configuredAi();
+    const dir = await tmp();
+    await writeFile(path.join(dir, 'travel.md'), 'Taxi fares require receipts.');
+    const index = new LinkIndexService();
+    index.setRoot(dir);
+    const semantic = new SemanticService(index, ai, async (texts) => texts.map(() => [1, 0]), dir);
+    try {
+      semantic.sync();
+      semantic.command({ action: 'scope', share: true, include: [], exclude: [] });
+      await vi.waitFor(() => expect(semantic.status.phase).toBe('ready'));
+      mock.nextToolCall = { name: 'search_notes', arguments: { query: '报销', mode: 'semantic' } };
+      const registry = new ToolRegistry(
+        knowledgeTools(index, new RetrievalService({ index, semantic }), semantic),
+      );
+      const { gateway, events, of } = harness(ai, registry, () => semantic.access);
+      const { runId } = await gateway.run('chat', {
+        messages: [{ role: 'user', content: 'How do I get reimbursed?' }],
+      });
+      await waitForRun(events, runId);
+      expect(of('error')).toHaveLength(0);
+      expect(of('context').at(-1)?.event.sources).toMatchObject([
+        { citation: 'K1', path: 'travel.md', via: 'vector' },
+      ]);
+      expect(spy.count(CHAT_PATH)).toBe(2);
+      expect(JSON.stringify(mock.requests.at(-1)?.body)).toContain('Taxi fares');
+    } finally {
+      semantic.close();
+      index.close();
+    }
+  });
   it('gateway 全链路：模型调用只读工具、审计留摘要、无计划外 provider 请求', async () => {
     const { ai, spy } = await configuredAi();
     mock.nextToolCall = { name: 'search_notes', arguments: { query: 'alpha' } };

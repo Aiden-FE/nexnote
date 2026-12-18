@@ -13,10 +13,7 @@ export interface SkillRunResult {
  * 同一块被多个 Skill 命中时取归一化分的最大值并合并溯源；最后按归一化分降序、
  * 路径稳定序排列。无命中或单一值时退化为原始分（0/0 归一化按 0 处理）。
  */
-export function mergeSkillResults(
-  runs: SkillRunResult[],
-  topK: number,
-): RetrievalSource[] {
+export function mergeSkillResults(runs: SkillRunResult[], topK: number): RetrievalSource[] {
   const merged = new Map<string, RetrievalSource & { _norm: number }>();
 
   for (const run of runs) {
@@ -27,7 +24,7 @@ export function mergeSkillResults(
 
     for (const source of run.sources) {
       const norm = range > 0 ? (source.score - min) / range : source.score > 0 ? 1 : 0;
-      const key = `${source.path}::${source.blockId ?? ''}`;
+      const key = `${source.path}::${source.blockId ?? source.position ?? ''}`;
       const existing = merged.get(key);
       const tagged: RetrievalSource = { ...source, skillId: run.skillId };
       if (!existing) {
@@ -44,16 +41,16 @@ export function mergeSkillResults(
     }
   }
 
-  return [...merged.values()]
-    // 归一化分并列时（每个 Skill 的最佳命中都会到 1.0）退回原始绝对分，再以路径稳定。
-    .sort(
-      (a, b) => b._norm - a._norm || b.score - a.score || a.path.localeCompare(b.path),
-    )
-    .slice(0, topK)
-    .map(({ _norm, ...rest }) => {
-      void _norm;
-      return rest;
-    });
+  return (
+    [...merged.values()]
+      // 归一化分并列时（每个 Skill 的最佳命中都会到 1.0）退回原始绝对分，再以路径稳定。
+      .sort((a, b) => b._norm - a._norm || b.score - a.score || a.path.localeCompare(b.path))
+      .slice(0, topK)
+      .map(({ _norm, ...rest }) => {
+        void _norm;
+        return rest;
+      })
+  );
 }
 
 /** 把来源块打包为注入对话的上下文正文（多 Skill 合并后）。 */

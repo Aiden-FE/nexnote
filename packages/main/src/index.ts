@@ -1,3 +1,6 @@
+import { LocalInference } from './semantic/process';
+import { SemanticService } from './semantic/service';
+import { knowledgeTools } from './semantic/tools';
 import { app, net, powerMonitor, dialog, ipcMain, safeStorage, session, shell } from 'electron';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,7 +46,7 @@ import { BUILTIN_PLUGIN_MANIFESTS } from './plugins/builtin/builtin-manifests';
 import { AgentGateway } from './agent/gateway';
 import { readVaultSettings } from './vault/vault-manager';
 import { ToolRegistry } from './agent/tool-registry';
-import { createBuiltinTools } from './agent/builtin-tools';
+import { createDocumentTools } from './agent/builtin-tools';
 import { BinaryEditorHostManager } from './binary/binary-editor-host';
 
 const isSmokeMode = process.env.NEXNOTE_SMOKE === '1';
@@ -60,7 +63,20 @@ if (isSmokeMode) {
 }
 
 // ── 单实例锁 ─────────────────────────────────────────────
-if (!app.requestSingleInstanceLock()) {
+if (process.env.NEXNOTE_CHECK_SEMANTIC === '1') {
+  void app
+    .whenReady()
+    .then(async () => {
+      const { verifySemantic } = await import('./semantic/smoke');
+      await verifySemantic();
+      log('Semantic offline retrieval passed');
+      app.exit(0);
+    })
+    .catch((error) => {
+      log(error);
+      app.exit(1);
+    });
+} else if (!app.requestSingleInstanceLock()) {
   log('another instance is running, quitting');
   app.quit();
 } else {
@@ -142,6 +158,7 @@ async function bootstrap(): Promise<void> {
       try {
         git.setRoot(root);
         index.setRoot(root);
+        semantic.sync();
         await watch.sync();
         if (root) {
           diagnostics.rotate(root);
@@ -168,9 +185,7 @@ async function bootstrap(): Promise<void> {
     (status) => windows?.sendToMainWindow('index:statusChanged', status),
     (paths) => {
       if (confidenceService) void confidenceService.refresh(paths === null ? undefined : paths);
-      // AI/embedding 索引只能由显式用户意图触发（ADR-0005）。文件编辑、自动保存和
-      // watcher 的派生索引更新不得偷偷调用 provider；retrievalService 的 invalidate
-      // 仅保留给未来显式「重建语义索引」命令调用。
+      semantic.sync(paths);
     },
   );
   // 文件监视（DEV-003）：事件同时驱动树刷新与 DEV-004 的防抖单文件索引。
@@ -247,10 +262,20 @@ async function bootstrap(): Promise<void> {
     getRoot: () => vaultSession.getCurrent()?.root ?? null,
   });
 
-  // DEV-011 向量索引 + 三阶段召回（embedding 走 ai 的 embedding feature，未配置时自动降级）。
+  const inference = new LocalInference();
+  const semantic = new SemanticService(
+    index,
+    ai,
+    (texts, query) => inference.embed(texts, query),
+    app.getPath('userData'),
+  );
+  app.on('will-quit', () => {
+    semantic.close();
+    inference.shutdown();
+  });
   retrievalService = new RetrievalService({
     index,
-    embedder: ai,
+    semantic,
     onStatus: (status) => winRef.sendToMainWindow('ai:retrievalStatus', { status }),
   });
 
@@ -269,25 +294,8 @@ async function bootstrap(): Promise<void> {
     retrieve: (options) => retrievalService.retrieve(options),
     plugins,
   });
-  const tools = new ToolRegistry(
-    createBuiltinTools({
-      retrieve: async (query) => {
-        const result = await retrievalService!.retrieve({ query });
-        return {
-          degraded: result.degraded,
-          sources: result.sources.map((s) => ({
-            path: s.path,
-            title: s.title,
-            snippet: s.snippet,
-            score: s.score,
-          })),
-        };
-      },
-      listPages: () =>
-        index
-          .allBlocks()
-          .filter((b, i, all) => all.findIndex((x) => x.path === b.path) === i)
-          .map((b) => ({ path: b.path, title: b.title })),
+  const tools = new ToolRegistry([
+    ...createDocumentTools({
       document: {
         read: (path) => fs.readTextFile(path),
         write: (path, content) => fs.writeTextFile(path, content, true),
@@ -304,8 +312,10 @@ async function bootstrap(): Promise<void> {
           }, session),
       },
     }),
-  );
+    ...knowledgeTools(index, retrievalService, semantic),
+  ]);
   const agent = new AgentGateway({
+    knowledgeAccess: () => semantic.access,
     ai,
     tools,
     skills,
@@ -455,6 +465,7 @@ async function bootstrap(): Promise<void> {
     watch,
     index,
     confidence,
+    semantic,
     retrieval: retrievalService,
     plugins,
     skills,

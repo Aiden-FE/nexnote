@@ -1,4 +1,4 @@
-import { openDocumentTab } from '../../../lib/open-document';
+import { openMatch } from '../../../lib/open-match';
 import type { RetrievalResponse, RetrievalStageName } from '@nexnote/shared';
 import { t } from '../../../lib/i18n';
 import { cn } from '../../../lib/utils';
@@ -12,15 +12,13 @@ const STAGE_KEY: Record<RetrievalStageName, string> = {
 /** 召回参考来源 + 分阶段统计（召回透明 UI，DEV-012 对话面板复用）。 */
 export function RetrievalSources({
   response,
+  answer,
   testId = 'retrieval-sources',
 }: {
   response: RetrievalResponse;
+  answer?: string;
   testId?: string;
 }) {
-  const openPage = (path: string, title: string) => {
-    void openDocumentTab(path, title);
-  };
-
   return (
     <div data-testid={testId} className="space-y-1.5 text-[11px]">
       <div className="flex flex-wrap items-center gap-1">
@@ -60,9 +58,7 @@ export function RetrievalSources({
             title={s.note}
           >
             {t(STAGE_KEY[s.stage])}{' '}
-            {s.enabled
-              ? `${s.candidates}·${s.elapsedMs}ms`
-              : t('retrieval.stage.skipped')}
+            {s.enabled ? `${s.candidates}·${s.elapsedMs}ms` : t('retrieval.stage.skipped')}
           </span>
         ))}
       </div>
@@ -70,7 +66,7 @@ export function RetrievalSources({
       <ul data-testid="retrieval-source-list" className="space-y-1">
         {response.sources.map((src, i) => (
           <li
-            key={`${src.path}-${src.blockId ?? i}`}
+            key={`${src.path}-${src.citation ?? src.blockId ?? i}`}
             data-testid="retrieval-source"
             data-via={src.via}
             className="rounded-md border bg-background/60 p-1.5"
@@ -78,14 +74,24 @@ export function RetrievalSources({
             <button
               type="button"
               className="block max-w-full truncate text-left font-medium text-foreground hover:underline"
-              onClick={() => openPage(src.path, src.title)}
+              onClick={() => void openMatch(src.path, src.snippet)}
               title={t('retrieval.openPath', { path: src.path })}
             >
+              {src.citation && (
+                <span className="mr-2 text-xs text-muted-foreground">
+                  [{src.citation}]{' '}
+                  {t(
+                    answer?.includes('[' + src.citation + ']')
+                      ? 'semantic.cited'
+                      : 'semantic.candidate',
+                  )}
+                </span>
+              )}
               《{src.title}》
             </button>
             <p className="mt-0.5 line-clamp-2 text-muted-foreground">{src.snippet}</p>
             <div className="mt-0.5 flex gap-1.5 text-[10px] text-muted-foreground">
-              {src.vectorSim !== null && (
+              {!answer && src.vectorSim !== null && (
                 <span data-testid="source-sim">
                   {t('retrieval.similarity', { score: src.vectorSim.toFixed(2) })}
                 </span>

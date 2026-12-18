@@ -1,3 +1,4 @@
+import type { SemanticService } from '../semantic/service';
 import type { SyncDiagnostics } from '../sync/diagnostics';
 import type {
   AppInfo,
@@ -54,6 +55,7 @@ export interface IpcServices {
   index: LinkIndexService;
   confidence?: ConfidenceService;
   /** DEV-011 向量召回（可选：未打开 vault/无 embedding 时降级）。 */
+  semantic?: SemanticService;
   retrieval?: RetrievalService;
   /** DEV-013 插件沙箱运行时与能力 RPC。 */
   plugins: PluginService;

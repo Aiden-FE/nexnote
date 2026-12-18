@@ -250,6 +250,13 @@ jobs:
       - name: Verify packaged native credential binding
         run: node scripts/verify-packaged-keyring.mjs --app release
 
+      - name: Verify packaged offline semantic search
+        if: runner.os != 'Linux'
+        run: node scripts/verify-packaged-semantic.mjs
+      - name: Verify packaged offline semantic search on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/verify-packaged-semantic.mjs
+
       - name: Verify macOS Ad hoc signature
         if: runner.os == 'macOS'
         run: |

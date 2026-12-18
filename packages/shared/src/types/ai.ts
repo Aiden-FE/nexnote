@@ -109,7 +109,7 @@ export interface AiConfigState {
   features: AiFeatureAssignments;
   /** 所有翻译入口的全局默认目标语言；触发点可仅覆盖当次请求。 */
   translationTargetLanguage?: string;
-  /** 无任何 Profile → AI 空态入口仍显示配置提示 */
+  /** 缺少聊天 Profile 时显示配置提示 */
   needsOnboarding: boolean;
   /** 首启动引导是否已被用户看过或跳过；只控制自动弹出，不影响 AI 空态。 */
   setupPromptDismissed: boolean;

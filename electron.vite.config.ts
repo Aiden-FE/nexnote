@@ -49,7 +49,10 @@ export default defineConfig({
     ],
     build: {
       rollupOptions: {
-        input: { index: resolve(root, 'packages/main/src/index.ts') },
+        input: {
+          index: resolve(root, 'packages/main/src/index.ts'),
+          'semantic-worker': resolve(root, 'packages/main/src/semantic/worker.ts'),
+        },
         onwarn: ignoreZodInvalidAnnotation,
       },
     },

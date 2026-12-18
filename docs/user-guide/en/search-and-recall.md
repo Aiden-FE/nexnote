@@ -1,39 +1,22 @@
 ---
 slug: search-and-recall
 order: 4
-title: Search & AI Recall
-summary: Use full-text search for exact matches and progressive recall for AI context.
+title: Search and AI recall
+summary: Search offline and control which notes AI can access.
 ---
 
-There are two ways to find things: full-text search answers "it contains this word", and AI recall answers "it has this meaning but I'm not sure of the wording".
+Press Ctrl+Shift+F or ⌘⇧F. All shows keyword hits in titles, tags, aliases and text first, then adds semantic matches. Select Keywords, Semantic or Tags to narrow results. Use the arrow keys and Enter to open a match.
 
-## Full-text search
+## Offline indexing
 
-Press `⌘⇧F` to open the search panel, which shows live matches with highlighted snippets. Results are grouped by the tier they hit:
+Desktop search runs the bundled multilingual model locally without an API key. Keyword search remains available during indexing. Open Settings → Search and indexing to view progress, pause, resume, rebuild or clear the local semantic index. Clearing preserves notes.
 
-| Tier | Hit location |
-| --- | --- |
-| Title | Page title |
-| Tag | Frontmatter tags |
-| Alias | Frontmatter aliases |
-| Content | Page body |
+## Knowledge access
 
-Chinese supports substring matching, while Latin scripts use prefix matching. Results are ranked by tier and position.
+Enter allowed and excluded vault-relative paths, one per line. Leave the allowed list empty for the whole vault. Exclusions take precedence. Save the scope before granting access.
 
-## AI recall (progressive)
+With access enabled, retrieval skills can add context automatically. Models with tool support can search, read notes and explore links and tags. Retrieved text may be sent to the chat or writing provider. Select a citation such as [K1] to open a note. Expand the sources to distinguish cited notes from other matches.
 
-When you ask AI to work on a page, it first finds related pages. Recall runs in three progressive stages:
+## External embeddings
 
-1. **Keyword prefilter**: use full-text search to gather candidates;
-2. **Relation expansion**: follow wikilinks to add adjacent pages;
-3. **Vector rerank** (optional): if embeddings are configured, reorder by semantic similarity.
-
-Each result carries its source, and the "References" below an answer shows how that context was found.
-
-## Confidence participates in ranking
-
-Recall ranking weighs page confidence (default weight 0.3): steadier, more-linked pages rank higher. The next chapter explains how confidence is computed.
-
-## Retrieval skills
-
-A retrieval skill is a composable retrieval strategy that you can enable, reorder, and tune in Settings. It affects AI recall only, never full-text search.
+Assign Embedding under AI providers and authorize the target separately in Search and indexing. In-scope notes, future changes and search terms will be sent to that service. Switch back to the bundled model to rebuild locally.

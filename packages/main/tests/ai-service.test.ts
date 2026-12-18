@@ -87,7 +87,7 @@ describe('AiService', () => {
       dimensions: 384,
     });
 
-    expect(service.getState().needsOnboarding).toBe(false);
+    expect(service.getState().needsOnboarding).toBe(true);
     expect(service.getState().defaultProfileId).toBeNull();
     await expect(
       service.chatCompletion({ feature: 'chat', messages: [{ role: 'user', content: 'hi' }] }),

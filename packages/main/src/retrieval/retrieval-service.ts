@@ -1,3 +1,4 @@
+import type { SemanticService } from '../semantic/service';
 import type {
   RetrievalOptions,
   RetrievalResponse,
@@ -14,6 +15,7 @@ export interface Embedder {
 }
 
 export interface RetrievalServiceDeps {
+  semantic?: SemanticService;
   index: LinkIndexService;
   embedder?: Embedder;
   /** 后台索引进度回调（状态栏/事件）。 */
@@ -21,7 +23,6 @@ export interface RetrievalServiceDeps {
   /** 向量分批大小。 */
   embedBatchSize?: number;
 }
-
 
 const TIER_BASE: Record<string, number> = { title: 4, tag: 3, alias: 2, content: 1 };
 const LINK_BASE = 0.3;
@@ -105,7 +106,13 @@ export class RetrievalService {
     const blocks = index.allBlocks();
     this.building = (async () => {
       try {
-        this.deps.onStatus?.({ phase: 'building', mode: 'full', blocksTotal: blocks.length, blocksDone: 0, model: index.vectorCoverage().model });
+        this.deps.onStatus?.({
+          phase: 'building',
+          mode: 'full',
+          blocksTotal: blocks.length,
+          blocksDone: 0,
+          model: index.vectorCoverage().model,
+        });
         const perPage = new Map<string, CandidateBlock[]>();
         for (const b of blocks) {
           const list = perPage.get(b.path) ?? [];
@@ -119,15 +126,31 @@ export class RetrievalService {
           if (vectors.length > 0 && vectors[0]) model = vectors[0].model;
           index.replacePageVectors(path, vectors);
           done += pageBlocks.length;
-          this.deps.onStatus?.({ phase: 'building', mode: 'full', blocksTotal: blocks.length, blocksDone: done, model });
+          this.deps.onStatus?.({
+            phase: 'building',
+            mode: 'full',
+            blocksTotal: blocks.length,
+            blocksDone: done,
+            model,
+          });
         }
         if (model) index.setVectorMeta('embedding_model', model);
         index.setVectorMeta('embedding_generation', String(Date.now()));
-        this.deps.onStatus?.({ phase: 'ready', mode: 'full', blocksTotal: blocks.length, blocksDone: blocks.length, model });
+        this.deps.onStatus?.({
+          phase: 'ready',
+          mode: 'full',
+          blocksTotal: blocks.length,
+          blocksDone: blocks.length,
+          model,
+        });
       } catch (e) {
         this.deps.onStatus?.({
-          phase: 'error', mode: 'full', blocksTotal: blocks.length, blocksDone: 0,
-          model: index.vectorCoverage().model, error: e instanceof Error ? e.message : String(e),
+          phase: 'error',
+          mode: 'full',
+          blocksTotal: blocks.length,
+          blocksDone: 0,
+          model: index.vectorCoverage().model,
+          error: e instanceof Error ? e.message : String(e),
         });
         throw e;
       } finally {
@@ -159,8 +182,12 @@ export class RetrievalService {
       }
     } catch (e) {
       this.deps.onStatus?.({
-        phase: 'error', mode: 'incremental', blocksTotal: 0, blocksDone: 0,
-        model: index.vectorCoverage().model, error: e instanceof Error ? e.message : String(e),
+        phase: 'error',
+        mode: 'incremental',
+        blocksTotal: 0,
+        blocksDone: 0,
+        model: index.vectorCoverage().model,
+        error: e instanceof Error ? e.message : String(e),
       });
     }
   }
@@ -176,7 +203,13 @@ export class RetrievalService {
       for (let j = 0; j < batch.length; j += 1) {
         const vec = res.vectors[j];
         if (vec && vec.length === res.dimensions) {
-          out.push({ blockRowid: batch[j]!.blockRowid, blockId: batch[j]!.blockId, blockType: batch[j]!.blockType, vector: vec, model: res.model });
+          out.push({
+            blockRowid: batch[j]!.blockRowid,
+            blockId: batch[j]!.blockId,
+            blockType: batch[j]!.blockType,
+            vector: vec,
+            model: res.model,
+          });
         }
       }
     }
@@ -186,7 +219,8 @@ export class RetrievalService {
   /** 三阶段召回；embedding 不可用时自动降级为两阶段。 */
   async retrieve(options: RetrievalOptions): Promise<RetrievalResponse> {
     const query = options.query.trim();
-    if (!query) return { query, degraded: true, model: null, contextText: '', sources: [], stages: [] };
+    if (!query)
+      return { query, degraded: true, model: null, contextText: '', sources: [], stages: [] };
     const index = this.deps.index;
     const stages: RetrievalStageStats[] = [];
     const pageIdByBlock = new Map<number, number>();
@@ -196,7 +230,13 @@ export class RetrievalService {
 
     // 阶段一：FTS 粗筛（页级 + tier）
     const t0 = Date.now();
-    const ftsHits = index.search(query, ftsLimit);
+    const semantic = this.deps.semantic;
+    const access = semantic?.access;
+    const allowed = (p: string) => !semantic || semantic.allows(p);
+    const ftsHits =
+      options.mode === 'semantic'
+        ? []
+        : index.search(query, ftsLimit).filter((hit) => allowed(hit.path));
     const stage1Paths = ftsHits.map((h) => h.path);
     const tierByPath = new Map(ftsHits.map((h) => [h.path, h.tier]));
     const stage1Blocks = index.blocksForPaths(stage1Paths);
@@ -205,32 +245,103 @@ export class RetrievalService {
       const tier = tierByPath.get(b.path) ?? 'content';
       pageIdByBlock.set(b.blockRowid, b.pageId);
       scored.set(b.blockRowid, {
-        path: b.path, title: b.title, blockId: b.blockId, blockType: b.blockType,
-        snippet: clampSnippet(b.content), score: TIER_BASE[tier] ?? 1,
-        vectorSim: null, confidenceScore: null, via: 'fts',
+        path: b.path,
+        title: b.title,
+        blockId: b.blockId,
+        blockType: b.blockType,
+        position: b.position,
+        snippet: clampSnippet(b.content),
+        score: TIER_BASE[tier] ?? 1,
+        vectorSim: null,
+        confidenceScore: null,
+        via: 'fts',
       });
     }
-    stages.push({ stage: 'fts', candidates: stage1Blocks.length, elapsedMs: Date.now() - t0, enabled: true });
+    stages.push({
+      stage: 'fts',
+      candidates: stage1Blocks.length,
+      elapsedMs: Date.now() - t0,
+      enabled: true,
+    });
 
     // 阶段二：双链 1 跳邻居
     const t1 = Date.now();
-    const neighborPaths = index.neighborPaths(stage1Paths);
+    const neighborPaths = index.neighborPaths(stage1Paths).filter(allowed);
     const neighborBlocks = index.blocksForPaths(neighborPaths).slice(0, 60);
     for (const b of neighborBlocks) {
       if (scored.has(b.blockRowid)) continue;
       pageIdByBlock.set(b.blockRowid, b.pageId);
       scored.set(b.blockRowid, {
-        path: b.path, title: b.title, blockId: b.blockId, blockType: b.blockType,
-        snippet: clampSnippet(b.content), score: LINK_BASE,
-        vectorSim: null, confidenceScore: null, via: 'links',
+        path: b.path,
+        title: b.title,
+        blockId: b.blockId,
+        blockType: b.blockType,
+        position: b.position,
+        snippet: clampSnippet(b.content),
+        score: LINK_BASE,
+        vectorSim: null,
+        confidenceScore: null,
+        via: 'links',
       });
     }
-    stages.push({ stage: 'links', candidates: neighborBlocks.length, elapsedMs: Date.now() - t1, enabled: true });
+    stages.push({
+      stage: 'links',
+      candidates: neighborBlocks.length,
+      elapsedMs: Date.now() - t1,
+      enabled: true,
+    });
 
     // 阶段三：向量重排（失败/未配置 → 降级）
     const t2 = Date.now();
     let degraded = options.disableVector === true;
     let model: string | null = null;
+    if (semantic) {
+      let matches: RetrievalSource[] = [];
+      if (!degraded && options.mode !== 'keyword' && access) {
+        try {
+          matches = await semantic.search(query, true, topK * 2);
+          model = semantic.status.model;
+        } catch {
+          degraded = true;
+        }
+        if (semantic.access !== access)
+          return { query, degraded: true, model: null, sources: [], contextText: '', stages: [] };
+      }
+      degraded = !model || semantic.status.phase === 'error' || !semantic.status.done;
+      const merged = [...scored.values()];
+      for (const row of matches) {
+        const found = merged.find(
+          (x) => x.path === row.path && x.snippet === clampSnippet(row.snippet),
+        );
+        if (found) {
+          found.vectorSim = row.vectorSim;
+          found.score += row.score;
+        } else merged.push(row);
+      }
+      for (const [id, s] of scored) {
+        const page = pageIdByBlock.get(id);
+        const conf = page ? index.getConfidence(page) : null;
+        if (conf) {
+          s.confidenceScore = conf.score;
+          s.score *= 1 - confidenceWeight + (confidenceWeight * conf.score) / 100;
+        }
+      }
+      stages.push({
+        stage: 'vector',
+        enabled: !degraded,
+        candidates: matches.length,
+        elapsedMs: Date.now() - t2,
+      });
+      const sources = merged.sort((a, b) => b.score - a.score).slice(0, topK);
+      return {
+        query,
+        degraded,
+        model,
+        sources,
+        contextText: this.packContext(sources, options.budgetChars ?? 4000),
+        stages,
+      };
+    }
     if (!degraded) {
       try {
         const embedder = this.deps.embedder;
@@ -255,7 +366,8 @@ export class RetrievalService {
               const conf01 = conf ? Math.max(0, Math.min(1, conf.score / 100)) : 1;
               src.confidenceScore = conf ? conf.score : null;
               // 文本基础分 + 向量相似度主导，再乘置信度因子（默认置信度影响 30%）
-              src.score = (src.score + sim * 3) * (1 - confidenceWeight + confidenceWeight * conf01);
+              src.score =
+                (src.score + sim * 3) * (1 - confidenceWeight + confidenceWeight * conf01);
             }
           }
         }
@@ -263,14 +375,19 @@ export class RetrievalService {
         degraded = true;
         model = null;
         stages.push({
-          stage: 'vector', candidates: 0, elapsedMs: Date.now() - t2, enabled: false,
+          stage: 'vector',
+          candidates: 0,
+          elapsedMs: Date.now() - t2,
+          enabled: false,
           note: e instanceof Error ? e.message : String(e),
         });
       }
     }
     if (!stages.some((s) => s.stage === 'vector')) {
       stages.push({
-        stage: 'vector', candidates: scored.size, elapsedMs: Date.now() - t2,
+        stage: 'vector',
+        candidates: scored.size,
+        elapsedMs: Date.now() - t2,
         enabled: !degraded,
         note: degraded ? tCurrent('retrieval.vectorDegraded') : undefined,
       });
