@@ -1,6 +1,12 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sep } from 'node:path';
+import type { AppUpdater } from 'electron-updater';
+import { GitHubProvider } from 'electron-updater/out/providers/GitHubProvider.js';
+import {
+  parseUpdateInfo,
+  type ProviderRuntimeOptions,
+} from 'electron-updater/out/providers/Provider.js';
 import type {
   UpdateChannel,
   UpdateCheckResult,
@@ -25,6 +31,7 @@ export interface UpdaterAdapter {
   autoDownload: boolean;
   autoInstallOnAppQuit: boolean;
   allowDowngrade?: boolean;
+  allowPrerelease?: boolean;
   channel: string;
   checkForUpdates(): Promise<{ updateInfo?: { version?: string; channel?: string } } | null>;
   downloadUpdate(): Promise<unknown>;
@@ -75,12 +82,15 @@ let runCommand: RunCommand = runCommandDefault;
 
 export type UpdateFeedConfig =
   | { provider: 'github'; owner: string; repo: string; channel?: string }
+  | { provider: 'custom'; channel: PrereleaseChannel; updateProvider: typeof PrereleaseProvider }
   | { provider: 'generic'; url: string; channel?: string };
 
+type PrereleaseChannel = Exclude<UpdateChannel, 'stable'>;
 const VALID_CHANNELS: readonly UpdateChannel[] = ['stable', 'beta', 'alpha'] as const;
 export const REPO_OWNER = 'Aiden-FE';
 export const REPO_NAME = 'nexnote';
-export const RELEASES_LATEST_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
+const RELEASES_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases`;
+export const RELEASES_LATEST_URL = `${RELEASES_URL}/latest`;
 
 export function normalizeChannel(raw: unknown): UpdateChannel | undefined {
   const value = typeof raw === 'string' ? (raw.trim().toLowerCase() as UpdateChannel) : undefined;
@@ -143,12 +153,16 @@ function feedConfig(channel: UpdateChannel): UpdateFeedConfig {
       url: `${genericBase}/${channel}`,
       channel: updaterChannel(channel),
     };
-  return {
-    provider: 'github',
-    owner: REPO_OWNER,
-    repo: REPO_NAME,
-    ...(channel === 'stable' ? {} : { channel }),
-  };
+  if (channel !== 'stable')
+    return { provider: 'custom', channel, updateProvider: PrereleaseProvider };
+  return { provider: 'github', owner: REPO_OWNER, repo: REPO_NAME };
+}
+
+function configureChannel(updater: UpdaterAdapter, channel: UpdateChannel): void {
+  updater.channel = updaterChannel(channel);
+  updater.allowDowngrade = false;
+  updater.allowPrerelease = channel !== 'stable';
+  updater.setFeedURL(feedConfig(channel));
 }
 
 const lazyAutoUpdater = (): UpdaterAdapter =>
@@ -221,6 +235,7 @@ let checkOnLaunchSetting = true;
 let installing = false;
 let installTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
+let initialization = 0;
 let updateNetworkHooks: UpdaterNetworkHooks = {};
 let electronApp: ElectronAppLike = (() => {
   try {
@@ -286,6 +301,66 @@ function compareSemVer(a: SemVer, b: SemVer): number {
   return 0;
 }
 
+interface GitHubRelease {
+  tag_name: string;
+  draft: boolean;
+  prerelease: boolean;
+  assets: Array<{ name: string }>;
+}
+
+// The built-in GitHub provider can move from Alpha to Beta or Stable. Resolve
+// the matching tag first and reuse its GitHub download handling and executor.
+class PrereleaseProvider extends GitHubProvider {
+  constructor(
+    private readonly config: { channel: PrereleaseChannel },
+    private readonly appUpdater: AppUpdater,
+    runtime: ProviderRuntimeOptions,
+  ) {
+    super({ provider: 'github', owner: REPO_OWNER, repo: REPO_NAME }, appUpdater, runtime);
+  }
+
+  override async getLatestVersion() {
+    const name = `${this.getCustomChannelName(this.config.channel)}.yml`;
+    let newest: { tag: string; version: string; semver: SemVer } | undefined;
+    const api = new URL(`https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases`);
+    const perPage = 100;
+    api.searchParams.set('per_page', String(perPage));
+    for (let page = 1; ; page += 1) {
+      api.searchParams.set('page', String(page));
+      const raw = await this.httpRequest(api, { Accept: 'application/vnd.github+json' });
+      const releases = JSON.parse(raw ?? 'null') as GitHubRelease[];
+      if (!Array.isArray(releases)) throw new Error('Invalid GitHub releases response');
+      for (const release of releases) {
+        if (release.draft || !release.prerelease) continue;
+        const version = release.tag_name.replace(/^v/, '');
+        const semver = parseSemVer(version);
+        if (semver?.prerelease[0] !== this.config.channel) continue;
+        if (!release.assets.some((asset) => asset.name === name)) continue;
+        if (!newest || compareSemVer(semver, newest.semver) > 0)
+          newest = { tag: release.tag_name, version, semver };
+      }
+      if (releases.length < perPage) break;
+    }
+    const current = this.appUpdater.currentVersion.version;
+    const currentSemVer = parseSemVer(current);
+    if (!newest || (currentSemVer && compareSemVer(newest.semver, currentSemVer) <= 0))
+      return {
+        version: current,
+        tag: `v${current}`,
+        files: [],
+        path: '',
+        sha512: '',
+        releaseDate: '',
+      };
+
+    const manifest = new URL(`${RELEASES_URL}/download/${encodeURIComponent(newest.tag)}/${name}`);
+    const info = parseUpdateInfo(await this.httpRequest(manifest), name, manifest);
+    if (info?.version !== newest.version)
+      throw new Error(`Update manifest does not match ${newest.tag}`);
+    return { ...info, tag: newest.tag, channel: this.config.channel };
+  }
+}
+
 function isStrictlyNewer(version: unknown): version is string {
   const remote = parseSemVer(version);
   const current = parseSemVer(electronApp.getVersion());
@@ -315,6 +390,7 @@ export function initAutoUpdater(
 ): void {
   clearInstallTimer();
   generation += 1;
+  const runInitialization = ++initialization;
   const persistedChannel = settings.channel;
   if (persistedChannel && !VALID_CHANNELS.includes(persistedChannel))
     log(`[updater] 非法持久化通道 ${persistedChannel}，使用打包默认值`);
@@ -333,10 +409,7 @@ export function initAutoUpdater(
   const a = getAdapter();
   a.autoDownload = autoDownloadSetting;
   a.autoInstallOnAppQuit = false;
-  a.allowDowngrade = false;
-  a.channel = updaterChannel(activeChannel);
-  if (testUpdateUrl && allowedUpdateBase(testUpdateUrl, true))
-    a.setFeedURL(feedConfig(activeChannel));
+  configureChannel(a, activeChannel);
   const runGeneration = generation;
   a.on('login', (...args) => {
     const authInfo = args[0] as { isProxy?: boolean } | undefined;
@@ -351,7 +424,7 @@ export function initAutoUpdater(
     else callback();
   });
   a.on('error', (...args) => {
-    if (runGeneration !== generation) return;
+    if (runInitialization !== initialization) return;
     const retry = downloadInFlight ? 'download' : 'check';
     downloadInFlight = false;
     emit(
@@ -362,10 +435,10 @@ export function initAutoUpdater(
     );
   });
   a.on('checking-for-update', () => {
-    if (runGeneration === generation) emit('checking', tCurrent('updates.checking'));
+    if (runInitialization === initialization) emit('checking', tCurrent('updates.checking'));
   });
   a.on('update-available', (...args) => {
-    if (runGeneration !== generation) return;
+    if (runInitialization !== initialization) return;
     const info = args[0] as { version?: string; channel?: string } | undefined;
     if (!info) return;
     if (info.channel && normalizeChannel(info.channel) !== activeChannel) return;
@@ -377,20 +450,20 @@ export function initAutoUpdater(
     emit('available', tCurrent('updates.available', { version: info.version }));
   });
   a.on('update-not-available', () => {
-    if (runGeneration !== generation) return;
+    if (runInitialization !== initialization) return;
     availableVersion = undefined;
     downloadedVersion = undefined;
     downloadInFlight = false;
     emit('up-to-date', tCurrent('updates.upToDate', { version: electronApp.getVersion() }));
   });
   a.on('download-progress', (...args) => {
-    if (runGeneration === generation) {
+    if (runInitialization === initialization) {
       const p = args[0] as { percent?: number } | undefined;
       emit('downloading', tCurrent('updates.downloading'), p?.percent ?? 0);
     }
   });
   a.on('update-downloaded', (...args) => {
-    if (runGeneration !== generation) return;
+    if (runInitialization !== initialization) return;
     const info = args[0] as { version?: string; channel?: string } | undefined;
     if (info?.channel && normalizeChannel(info.channel) !== activeChannel) return;
     if (info?.version && (!isStrictlyNewer(info.version) || info.version !== availableVersion))
@@ -415,12 +488,7 @@ export function setUpdateChannel(channel: UpdateChannel): UpdateCheckResult {
   availableVersion = undefined;
   downloadedVersion = undefined;
   downloadInFlight = false;
-  if (electronApp.isPackaged) {
-    const a = getAdapter();
-    a.channel = updaterChannel(channel);
-    a.allowDowngrade = false;
-    if (testUpdateUrl && allowedUpdateBase(testUpdateUrl, true)) a.setFeedURL(feedConfig(channel));
-  }
+  if (electronApp.isPackaged) configureChannel(getAdapter(), channel);
   return emit('channel-switched', tCurrent('updates.channelSwitched', { channel }));
 }
 export function getUpdateSettings(): UpdateSettings {
@@ -545,7 +613,11 @@ export async function installUpdate(): Promise<UpdateInstallResult> {
           ? tCurrent('updates.macSignatureAdhoc')
           : tCurrent('updates.macSignatureInvalid');
       try {
-        await platformAdapter.openExternal(RELEASES_LATEST_URL);
+        await platformAdapter.openExternal(
+          activeChannel === 'stable'
+            ? RELEASES_LATEST_URL
+            : `${RELEASES_URL}/tag/v${availableVersion}`,
+        );
       } catch (e) {
         emit('error', e instanceof Error ? e.message : String(e));
         throw e;
