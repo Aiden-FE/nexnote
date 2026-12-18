@@ -817,6 +817,37 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'git:doctor:confirmExplanation': doctorExecute,
   'git:sync': () => null,
   'index:backlinks': indexBacklinks,
+  'index:semanticSearch': object(['query'], [stringField('query')]),
+  'index:semantic': (payload) => {
+    if (isPlainObject(payload)) {
+      if (
+        ['status', 'rebuild', 'clear', 'pause', 'resume', 'disable', 'local', 'external'].includes(
+          String(payload.action),
+        ) &&
+        typeof payload.action === 'string'
+      )
+        return null;
+      if (
+        payload.action === 'scope' &&
+        typeof payload.share === 'boolean' &&
+        [payload.include, payload.exclude].every(
+          (a) =>
+            Array.isArray(a) &&
+            a.length < 1000 &&
+            a.every(
+              (p) =>
+                typeof p === 'string' &&
+                p.length > 0 &&
+                p.length <= 4096 &&
+                !p.includes('\\') &&
+                !p.split('/').some((x) => ['.', '..', ''].includes(x)),
+            ),
+        )
+      )
+        return null;
+    }
+    return invalid(tCurrent('validation.error.PAYLOAD_OBJECT'));
+  },
   'index:search': indexQuery,
   'index:jumpTo': indexQuery,
   'index:tags': indexTags,

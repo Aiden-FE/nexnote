@@ -33,11 +33,14 @@ export interface RetrievalSource {
   confidenceScore: number | null;
   /** 该来源主要由哪个阶段命中。 */
   via: RetrievalStageName;
+  position?: number;
+  citation?: string;
   /** DEV-014：该来源由哪个检索 Skill 召回（跨 Skill 合并重排溯源）。 */
   skillId?: string;
 }
 
 export interface RetrievalOptions {
+  mode?: 'hybrid' | 'keyword' | 'semantic';
   query: string;
   /** 最终返回来源数（默认 8）。 */
   topK?: number;
@@ -74,3 +77,24 @@ export interface RetrievalIndexStatusPayload {
   model: string | null;
   error?: string;
 }
+export interface SemanticSettings {
+  enabled: boolean;
+  paused: boolean;
+  external: boolean;
+  share: boolean;
+  include: string[];
+  exclude: string[];
+}
+export interface SemanticStatus extends SemanticSettings {
+  phase: 'idle' | 'building' | 'ready' | 'error';
+  done: number;
+  total: number;
+  model: string;
+  remote?: string;
+}
+export type SemanticAction =
+  | {
+      action:
+        'status' | 'rebuild' | 'clear' | 'pause' | 'resume' | 'disable' | 'local' | 'external';
+    }
+  | { action: 'scope'; share: boolean; include: string[]; exclude: string[] };

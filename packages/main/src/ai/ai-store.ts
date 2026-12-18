@@ -265,7 +265,7 @@ export class AiStore {
         embedding: this.data.features.embedding,
       },
       translationTargetLanguage: this.data.translationTargetLanguage,
-      needsOnboarding: this.data.profiles.length === 0,
+      needsOnboarding: !this.firstChatCapableProfile(),
       setupPromptDismissed: this.data.setupPromptDismissed,
       embeddingFingerprint: this.data.embeddingFingerprint,
       embeddingGeneration: this.data.embeddingGeneration,

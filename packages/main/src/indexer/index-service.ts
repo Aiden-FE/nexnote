@@ -1121,6 +1121,20 @@ export class LinkIndexService {
   }
 
   /** 全部块（向量全量构建用）。 */
+  semanticTags() {
+    const rows = this.db
+      ?.prepare(
+        'SELECT pages.path AS path,tags.tag_name AS tag FROM tags JOIN pages ON pages.id=tags.page_id ORDER BY tags.tag_name',
+      )
+      .all() as Array<{ path: string; tag: string }> | undefined;
+    const tags = new Map<string, string[]>();
+    for (const { path, tag } of rows ?? []) {
+      const values = tags.get(path) ?? [];
+      values.push(tag);
+      tags.set(path, values);
+    }
+    return tags;
+  }
   allBlocks(): CandidateBlock[] {
     const db = this.db;
     if (!db) return [];

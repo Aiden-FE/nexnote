@@ -470,7 +470,12 @@ export class AiService {
 
     // 维度回写 → embedding 指纹/generation 变更检测（索引重建标记，DEV-011 消费）
     // 仅在 state 实际变化时广播 ai:configChanged，保证已打开窗口同步 dimensions/generation
-    const changed = this.deps.store.recordEmbeddingDimensions(dimensions);
+    const active = this.deps.store.get();
+    const target = active.features.embedding;
+    const same = target
+      ? target.profileId === profile.id && target.model === model
+      : active.defaultProfileId === profile.id && profile.defaultModel === model;
+    const changed = same && this.deps.store.recordEmbeddingDimensions(dimensions);
     if (changed) this.emitConfigChanged();
 
     return { vectors, dimensions, model, profileId: profile.id };

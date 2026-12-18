@@ -78,6 +78,9 @@ export function createBuiltinTools(deps: BuiltinToolDeps): AgentTool[] {
     },
   };
 
+  return [searchTool, listPagesTool, ...createDocumentTools(deps)];
+}
+export function createDocumentTools(deps: Pick<BuiltinToolDeps, 'document'>): AgentTool[] {
   const editSelectionTool: AgentTool = {
     source: 'agent',
     definition: {
@@ -159,5 +162,5 @@ export function createBuiltinTools(deps: BuiltinToolDeps): AgentTool[] {
       return { path: input.path, operation: 'append', chars: input.content.length };
     },
   };
-  return [searchTool, listPagesTool, editSelectionTool, appendDocumentTool];
+  return [editSelectionTool, appendDocumentTool];
 }

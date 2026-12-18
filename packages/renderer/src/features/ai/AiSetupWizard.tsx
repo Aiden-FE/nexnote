@@ -61,14 +61,6 @@ const PROVIDER_PRESETS: Array<{
     baseUrl: '',
     icon: Bot,
   },
-  {
-    id: 'local-embedding',
-    titleKey: 'ai.wizard.presets.localEmbedding.title',
-    descKey: 'ai.wizard.presets.localEmbedding.description',
-    kind: 'local-embedding',
-    baseUrl: 'local://embedding',
-    icon: Server,
-  },
 ];
 
 type Step = 'provider' | 'connection' | 'test' | 'model';
@@ -144,7 +136,6 @@ function WizardBody({
     if (!isEdit) {
       setBaseUrl(p.baseUrl);
       if (!name) setName(t(p.titleKey));
-      if (id === 'local-embedding') setModel('local-hash-384');
     }
     invalidateTest();
     setStep('connection');
@@ -251,16 +242,6 @@ function WizardBody({
             assignment: { profileId: saved.id, model: chatModel },
           }).catch(() => undefined);
         }
-        const embedModel =
-          kind === 'local-embedding'
-            ? 'local-hash-384'
-            : models.find((m) => m.toLowerCase().includes('embed'));
-        if (embedModel) {
-          await invoke('ai:features:set', {
-            feature: 'embedding',
-            assignment: { profileId: saved.id, model: embedModel },
-          }).catch(() => undefined);
-        }
       }
       const input = apiKeyInput();
       if (input) input.value = '';
@@ -349,9 +330,7 @@ function WizardBody({
         <div className="min-h-0 flex-1 overflow-auto px-5 py-4 text-sm">
           {step === 'provider' && (
             <div data-testid="ai-wizard-provider" className="space-y-2">
-              <p className="mb-3 text-muted-foreground">
-                {tr('ai.wizard.providerDescription')}
-              </p>
+              <p className="mb-3 text-muted-foreground">{tr('ai.wizard.providerDescription')}</p>
               {PROVIDER_PRESETS.map((p) => (
                 <button
                   key={p.id}
@@ -449,7 +428,9 @@ function WizardBody({
                     setCredentialRevision((revision) => revision + 1);
                     invalidateTest();
                   }}
-                  placeholder={editing?.hasApiKey ? tr('ai.wizard.apiKey.savedPlaceholder') : 'sk-…'}
+                  placeholder={
+                    editing?.hasApiKey ? tr('ai.wizard.apiKey.savedPlaceholder') : 'sk-…'
+                  }
                   autoComplete="off"
                 />
               </Field>
@@ -458,9 +439,7 @@ function WizardBody({
 
           {step === 'test' && (
             <div data-testid="ai-wizard-test" className="space-y-3">
-              <p className="text-muted-foreground">
-                {tr('ai.wizard.testDescription')}
-              </p>
+              <p className="text-muted-foreground">{tr('ai.wizard.testDescription')}</p>
               <Button
                 data-testid="ai-wizard-test-btn"
                 variant="outline"

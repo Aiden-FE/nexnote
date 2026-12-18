@@ -21,6 +21,7 @@ let pendingMeta: ChatTurnMeta | null = null;
 let status: ChatSessionStatus = 'complete';
 let lastError: string | undefined;
 let subscribed = false;
+let early: Map<string, Array<() => void>> | null = null;
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -75,50 +76,58 @@ export function initChatRuntime(): void {
   if (subscribed) return;
   subscribed = true;
   onEvent('agent:runEvent', ({ runId: sid, event }) => {
-    if (sid !== runId || !working) return;
-    const assistant = working.turns[working.turns.length - 1];
-    if (!assistant || assistant.role !== 'assistant') return;
-    if (event.type === 'context') {
-      pendingMeta = {
-        sources: event.sources as ChatTurnMeta['sources'],
-        degraded: event.degraded,
-        retrievalModel: event.retrievalModel ?? null,
-      };
-    } else if (event.type === 'start') {
-      useChatStore.getState().setModelLabel(event.model);
-      working.meta.model = event.model;
-    } else if (event.type === 'delta') {
-      // 模型开始出字说明执行阶段已结束：收起「执行中」指示。
-      useChatStore.getState().setRunningTool(null);
-      assistant.content += event.text;
-      sync();
-    } else if (event.type === 'tool') {
-      // 注意：`started` 在模型发起调用时就会到达（早于审批），此时文案还不能说
-      // 「已批准」。执行中标记由审批回调置位；`completed` 也不清除——工具返回后
-      // 模型还要再写一段回复，那段时间同样需要可见反馈（由 delta/finalize 收尾）。
-      if (event.status === 'denied' || event.status === 'failed') {
+    const deliver = () => {
+      if (sid !== runId || !working) return;
+      const assistant = working.turns[working.turns.length - 1];
+      if (!assistant || assistant.role !== 'assistant') return;
+      if (event.type === 'context') {
+        pendingMeta = {
+          sources: event.sources as ChatTurnMeta['sources'],
+          degraded: event.degraded,
+          retrievalModel: event.retrievalModel ?? null,
+        };
+      } else if (event.type === 'start') {
+        useChatStore.getState().setModelLabel(event.model);
+        working.meta.model = event.model;
+      } else if (event.type === 'delta') {
+        // 模型开始出字说明执行阶段已结束：收起「执行中」指示。
         useChatStore.getState().setRunningTool(null);
+        assistant.content += event.text;
+        sync();
+      } else if (event.type === 'tool') {
+        // 注意：`started` 在模型发起调用时就会到达（早于审批），此时文案还不能说
+        // 「已批准」。执行中标记由审批回调置位；`completed` 也不清除——工具返回后
+        // 模型还要再写一段回复，那段时间同样需要可见反馈（由 delta/finalize 收尾）。
+        if (event.status === 'denied' || event.status === 'failed') {
+          useChatStore.getState().setRunningTool(null);
+        }
+        sync();
+      } else if (event.type === 'approvalRequired') {
+        // 主进程 gateway 在执行写工具前发审批请求：渲染层显示 banner。
+        useChatStore.getState().setPendingApproval({
+          approvalId: event.approvalId,
+          tool: event.tool,
+          summary: event.summary,
+          expiresAt: event.expiresAt,
+        });
+      } else if (event.type === 'done') {
+        finalizeStream('complete');
+      } else if (event.type === 'error') {
+        const message = `${event.message}${event.code ? `（${event.code}）` : ''}`;
+        useChatStore.getState().setError(message);
+        finalizeStream('failed', message);
       }
-      sync();
-    } else if (event.type === 'approvalRequired') {
-      // 主进程 gateway 在执行写工具前发审批请求：渲染层显示 banner。
-      useChatStore.getState().setPendingApproval({
-        approvalId: event.approvalId,
-        tool: event.tool,
-        summary: event.summary,
-        expiresAt: event.expiresAt,
-      });
-    } else if (event.type === 'done') {
-      finalizeStream('complete');
-    } else if (event.type === 'error') {
-      const message = `${event.message}${event.code ? `（${event.code}）` : ''}`;
-      useChatStore.getState().setError(message);
-      finalizeStream('failed', message);
-    }
+    };
+    if (early) {
+      const events = early.get(sid) ?? [];
+      events.push(deliver);
+      early.set(sid, events);
+    } else deliver();
   });
 }
 
 async function cancelActiveStream(): Promise<void> {
+  early = null;
   const id = runId;
   runId = null;
   if (id) await invoke('agent:cancel', { runId: id }).catch(() => undefined);
@@ -208,9 +217,22 @@ export async function sendMessage(rawText: string): Promise<void> {
   await persist(session, 'streaming');
 
   // 上下文正文与 skill 选择透传给主进程；主进程负责 Skill 验证、召回和 prompt 组装。
-  const contextText = useChatStore
-    .getState()
-    .chips.map((chip) => chip.text)
+  const chips = useChatStore.getState().chips;
+  const policy = chips.length
+    ? await invoke('index:semantic', { action: 'status' }).catch(() => null)
+    : null;
+  const contextText = chips
+    .filter((chip) => {
+      if (!chip.auto && !chip.path) return true;
+      if (!policy || !chip.path) return false;
+      const match = (p: string) => chip.path === p || chip.path?.startsWith(p + '/');
+      return (
+        (!chip.auto || policy.share) &&
+        !policy.exclude.some(match) &&
+        (!policy.include.length || policy.include.some(match))
+      );
+    })
+    .map((chip) => chip.text)
     .filter(Boolean)
     .join('\n\n');
   const prior = session.turns.slice(0, session.turns.length - 2);
@@ -219,6 +241,8 @@ export async function sendMessage(rawText: string): Promise<void> {
   messages.push({ role: 'user', content });
 
   try {
+    const events = new Map<string, Array<() => void>>();
+    early = events;
     const { runId: sid } = await invoke('agent:run:chat', {
       messages,
       skillIds: getSelectedSkillIds(),
@@ -226,8 +250,15 @@ export async function sendMessage(rawText: string): Promise<void> {
       permissionMode: session.meta.permissionMode ?? 'conversation',
       contextPaths: activePageRef()?.path ? [activePageRef()!.path] : [],
     });
+    if (early !== events || working !== session) {
+      await invoke('agent:cancel', { runId: sid });
+      return;
+    }
+    early = null;
     runId = sid;
+    events.get(sid)?.forEach((deliver) => deliver());
   } catch (e) {
+    early = null;
     runId = null;
     useChatStore.getState().setStreaming(false);
     useChatStore.getState().setError(errorMessage(e));

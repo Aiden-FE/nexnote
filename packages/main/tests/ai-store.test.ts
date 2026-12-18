@@ -205,7 +205,7 @@ describe('AiStore（Profile 存储 + 密钥安全）', () => {
     });
     const localOnly = store.getState();
     expect(localOnly.defaultProfileId).toBeNull();
-    expect(localOnly.needsOnboarding).toBe(false); // embedding setup is usable without chat.
+    expect(localOnly.needsOnboarding).toBe(true); // Semantic search cannot provide chat.
     store.setFeatureAssignment('embedding', { profileId: local.id, model: 'local-hash-384' });
     expect(store.getState().features.embedding?.profileId).toBe(local.id);
     expect(() => store.setDefaultProfile(local.id)).toThrow(/不能作为全局聊天默认/);

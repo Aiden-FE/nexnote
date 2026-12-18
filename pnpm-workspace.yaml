@@ -11,6 +11,7 @@ onlyBuiltDependencies:
   - dugite
   - better-sqlite3
 allowBuilds:
+  onnxruntime-node: false
   dugite: true
   better-sqlite3: true
   electron-winstaller: true

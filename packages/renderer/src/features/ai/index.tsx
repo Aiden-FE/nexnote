@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot } from 'lucide-react';
+import { SemanticSettingsPanel } from '../search/SemanticSettings';
+import { Search, Bot } from 'lucide-react';
 import { settingsSectionRegistry, commandRegistry } from '../../registries';
 import {
   fetchAiStateOnce,
@@ -24,6 +25,14 @@ import { openTranslationWorkbench } from './translation';
 
 initAiConfig();
 
+settingsSectionRegistry.register({
+  id: 'semantic',
+  title: 'semantic.title',
+  titleIsKey: true,
+  icon: Search,
+  order: 14,
+  render: SemanticSettingsPanel,
+});
 settingsSectionRegistry.register({
   id: 'ai',
   title: 'settings.section.ai',

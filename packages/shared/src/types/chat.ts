@@ -6,6 +6,8 @@ export type ChatTurnRole = 'user' | 'assistant';
 
 /** 单条参考来源（DEV-011 RetrievalSource 的可持久化子集）。 */
 export interface ChatSourceRef {
+  citation?: string;
+  position?: number;
   path: string;
   title: string;
   blockId: string | null;

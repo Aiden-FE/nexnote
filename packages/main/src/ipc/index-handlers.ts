@@ -18,6 +18,12 @@ export function registerIndexHandlers(registrar: IpcRegistrar): void {
   registrar.register('index:backlinks', ({ pagePath }, services) =>
     ok(services.index.backlinks(pagePath)),
   );
+  registrar.register('index:semantic', (request, services) =>
+    ok(services.semantic!.command(request)),
+  );
+  registrar.register('index:semanticSearch', async ({ query }, services) =>
+    ok(await services.semantic!.search(query)),
+  );
   registrar.register('index:search', ({ query, limit }, services) =>
     ok(services.index.search(query, limit)),
   );
