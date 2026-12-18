@@ -521,11 +521,14 @@ async function bootstrap(): Promise<void> {
   const mainWindow = windows.createMainWindow();
   // DEV-096：原生应用菜单（macOS 系统菜单栏），取代渲染层 FileMenuBar。
   windows.buildApplicationMenu();
+  try {
+    windows.createTray();
+  } catch (error) {
+    log('Could not create the Windows tray icon', error);
+  }
   // DEV-074：二进制编辑器宿主挂到主窗口（WebContentsView 子视图满铺内容区）。
   binaryEditors.attach(mainWindow);
-  // Cancelling close also cancels Electron's pending app.quit(). A regular
-  // macOS window close keeps the app alive. Resume an explicit Quit only
-  // after the last save and the release of the vault lease.
+  // Explicit Quit must resume after asynchronous editor saves and vault draining.
   let quitRequested = false;
   app.on('before-quit', () => {
     quitRequested = true;
@@ -534,7 +537,7 @@ async function bootstrap(): Promise<void> {
     let closing = false;
     win.on('close', (event) => {
       event.preventDefault();
-      if (closing) return;
+      if (closing || (!quitRequested && windows?.hideMainToTray(win))) return;
       closing = true;
       void vaultSession
         .prepareExit(async () => {
@@ -542,13 +545,14 @@ async function bootstrap(): Promise<void> {
           win.destroy();
         })
         .then(() => {
-          if (process.platform === 'darwin' && quitRequested) app.quit();
+          if (quitRequested) app.quit();
         })
         .catch((error: unknown) => {
           closing = false;
           quitRequested = false;
           log('Save failed; keeping the window open', error);
-          if (!win.isDestroyed())
+          if (!win.isDestroyed()) {
+            windows?.focusMain();
             void dialog.showMessageBox(win, {
               type: 'error',
               title: tCurrent('app.dialog.binaryFlush.title'),
@@ -556,6 +560,7 @@ async function bootstrap(): Promise<void> {
               detail: error instanceof Error ? error.message : String(error),
               buttons: [tCurrent('app.dialog.binaryFlush.button')],
             });
+          }
         });
     });
   }
@@ -569,10 +574,10 @@ async function bootstrap(): Promise<void> {
       }
     }
   });
+  app.on('window-all-closed', () => {
+    if (!quitRequested && process.platform !== 'darwin') app.quit();
+  });
 }
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
 
 app.on('web-contents-created', (_event, contents) => {
   // 兜底：任何 webContents 都不允许被导航去未知 origin（与窗口层校验双保险）

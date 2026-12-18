@@ -953,62 +953,56 @@ function DoctorDialog({
         </p>
       )}
       {error && <p className="mt-1 text-[10px] text-destructive">{error}</p>}
-      <div className="mt-2 flex flex-wrap gap-2">
-        {isContinueRepair ? (
-          <>
+      {(isContinueRepair || canRepair) && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {isContinueRepair ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onOneClickRepair}
+                className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
+              >
+                {busy ? tr('git.doctor.busy.resolving') : tr('git.doctor.repair')}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onRepairAction('preserve-local-and-abort')}
+                className="rounded border px-2 py-1 text-xs disabled:opacity-60"
+                title={tr('git.doctor.title.continueRepair')}
+              >
+                {tr('git.doctor.preserveAbort')}
+              </button>
+            </>
+          ) : canRepair && isRebaseRepair ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onRepairAction('preserve-local-and-abort')}
+                className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
+              >
+                {busy ? tr('git.doctor.busy.preserving') : tr('git.doctor.preserveAbortRebase')}
+              </button>
+            </>
+          ) : canRepair ? (
             <button
               type="button"
               disabled={busy}
               onClick={onOneClickRepair}
               className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
+              title={isCommitRepair ? tr('git.doctor.action.commitDetail') : undefined}
             >
-              {busy ? tr('git.doctor.busy.resolving') : tr('git.doctor.repair')}
+              {busy
+                ? tr('git.doctor.busy.repairing')
+                : isCommitRepair
+                  ? tr(commitPrepared ? 'git.doctor.confirmCommit' : 'git.doctor.action.commit')
+                  : tr('git.doctor.repair')}
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onRepairAction('preserve-local-and-abort')}
-              className="rounded border px-2 py-1 text-xs disabled:opacity-60"
-              title={tr('git.doctor.title.continueRepair')}
-            >
-              {tr('git.doctor.preserveAbort')}
-            </button>
-          </>
-        ) : canRepair && isRebaseRepair ? (
-          <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onRepairAction('preserve-local-and-abort')}
-              className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
-            >
-              {busy ? tr('git.doctor.busy.preserving') : tr('git.doctor.preserveAbortRebase')}
-            </button>
-          </>
-        ) : canRepair ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onOneClickRepair}
-            className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-60"
-            title={isCommitRepair ? tr('git.doctor.action.commitDetail') : undefined}
-          >
-            {busy
-              ? tr('git.doctor.busy.repairing')
-              : isCommitRepair
-                ? tr(commitPrepared ? 'git.doctor.confirmCommit' : 'git.doctor.action.commit')
-                : tr('git.doctor.repair')}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          title={tr('git.doctor.dismissHint')}
-          onClick={onDismiss}
-          className="rounded border px-2 py-1 text-xs"
-        >
-          {tr('git.doctor.dismiss')}
-        </button>
-      </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

@@ -202,7 +202,16 @@ const binaryHostSetActive: PayloadValidator = (payload) => {
   if (payload === null) return null;
   return binaryHostRef(payload);
 };
-const binaryHostSetOccluded = object(['occluded'], [booleanField('occluded')]);
+const tabContextMenu = object(
+  ['x', 'y', 'hasDocument', 'canCloseOthers', 'canCloseRight'],
+  [
+    finiteNumberField('x'),
+    finiteNumberField('y'),
+    booleanField('hasDocument'),
+    booleanField('canCloseOthers'),
+    booleanField('canCloseRight'),
+  ],
+);
 const binaryHostSetBounds: PayloadValidator = (payload) => {
   const refCheck = binaryHostRef(payload);
   if (refCheck) return refCheck;
@@ -841,6 +850,7 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'settings:importShortcuts': settingsImportShortcuts,
   'settings:search': settingsSearch,
   'settings:saveExportFile': settingsSaveExportFile,
+  'app:showTabContextMenu': tabContextMenu,
   'app:setUpdateChannel': updateChannel,
   'app:setUpdateSettings': updateSettingsPatch,
   // DOCX（DEV-098 撤销仓库内编辑后仅导入转块文档 / 导出）
@@ -873,7 +883,6 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'binary:host:ready': () => null,
   'binary:host:setActive': binaryHostSetActive,
   'binary:host:setBounds': binaryHostSetBounds,
-  'binary:host:setOccluded': binaryHostSetOccluded,
   'binary:mindmapTheme:set': binaryMindmapThemeSet,
   'binary:mindmapStructure:set': binaryMindmapStructureSet,
   'binary:editorTheme': binaryEditorTheme,

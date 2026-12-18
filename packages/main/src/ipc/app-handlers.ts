@@ -8,6 +8,9 @@ import type {
 import type { IpcRegistrar } from './registrar';
 
 export function registerAppHandlers(registrar: IpcRegistrar): void {
+  registrar.register('app:showTabContextMenu', async (request, services, { senderId }) =>
+    ok(await services.windows.showTabContextMenu(request, senderId)),
+  );
   registrar.register('app:getInfo', async (_payload, services): Promise<Result<AppInfo>> =>
     ok(services.appInfo()),
   );

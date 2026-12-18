@@ -85,7 +85,6 @@ export const BINARY_CHANNELS = [
   'binary:host:ready',
   'binary:host:setActive',
   'binary:host:setBounds',
-  'binary:host:setOccluded',
   'binary:editorTheme',
   'binary:mindmapTheme:set',
   'binary:mindmapStructure:set',
@@ -159,14 +158,6 @@ export interface BinaryChannelMap {
   'binary:host:setActive': {
     request: { kind: BinaryKind; path: string } | null;
     response: Result<{ active: boolean }>;
-  };
-  /**
-   * 临时遮挡宿主：主窗口 DOM 浮层（如 Tab 右键菜单）打开时摘除原生 WebContentsView，
-   * 关闭后恢复；不改变 activeKey，也不销毁宿主会话。
-   */
-  'binary:host:setOccluded': {
-    request: { occluded: boolean };
-    response: Result<{ applied: true }>;
   };
   /**
    * DEV-074 宿主边界：BinaryTabView 上报占位矩形（窗口内容区坐标），

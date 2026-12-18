@@ -521,12 +521,22 @@
    否则 mouseleave 会隐藏手柄；该元素透明铺到手柄右上、贴 chevron 列内侧。 */
 .nexnote-drag-handle__bridge {
   position: absolute;
-  inset: 0;
-  width: 2.1rem;
-  height: 1.6rem;
-  transform: translate(100%, 0);
+  top: 0;
+  left: 100%;
+  width: calc(3.75rem - 1.6rem + 1px);
+  height: 100%;
   pointer-events: auto;
   background: transparent;
+}
+
+.nexnote-block-drop-indicator {
+  position: absolute;
+  z-index: 9;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--primary);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .nexnote-slash-menu {
@@ -1097,6 +1107,7 @@
 /* 折叠 chevron overlay 容器：与编辑器宿主的 gutter 列同位（绝对定位、贴左上）。 */
 .nexnote-fold-overlay {
   position: absolute;
+  z-index: 11;
   inset: 0;
   pointer-events: none;
 }

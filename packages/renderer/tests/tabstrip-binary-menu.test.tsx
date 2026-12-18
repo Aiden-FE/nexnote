@@ -56,38 +56,34 @@ afterEach(() => {
   useTabStore.setState({ tabs: [], activeTabId: null });
 });
 
-describe('Tab 右键菜单与二进制宿主遮挡', () => {
+describe('Tab 右键菜单与二进制编辑器', () => {
   it.each([
     ['xlsx', 'report.xlsx', 'Report'],
     ['mindmap', 'plan.xmind', 'Plan'],
-  ] as const)('%s 菜单打开时摘除原生宿主，关闭后恢复', (kind, pagePath, title) => {
-    useTabStore.getState().openBinaryTab(pagePath, title, kind);
+  ] as const)('%s 在原生菜单打开和取消时保留当前会话', async (kind, pagePath, title) => {
+    const tab = useTabStore.getState().openBinaryTab(pagePath, title, kind);
+    invoke.mockResolvedValue(null);
     mount();
-    rightClickBinaryTab(pagePath);
+    await act(async () => rightClickBinaryTab(pagePath));
 
-    expect(document.querySelector('[data-testid="tab-context-menu"]')).not.toBeNull();
-    expect(invoke).toHaveBeenCalledWith('binary:host:setOccluded', { occluded: true });
-
-    act(() => {
-      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('app:showTabContextMenu', {
+      x: 24,
+      y: 12,
+      hasDocument: true,
+      canCloseOthers: false,
+      canCloseRight: false,
     });
-
-    expect(document.querySelector('[data-testid="tab-context-menu"]')).toBeNull();
-    expect(invoke).toHaveBeenLastCalledWith('binary:host:setOccluded', { occluded: false });
+    expect(useTabStore.getState().activeTabId).toBe(tab.id);
   });
 
-  it.each([
-    ['xlsx', 'report.xlsx', 'Report'],
-    ['mindmap', 'plan.xmind', 'Plan'],
-  ] as const)('%s 菜单仍打开时卸载标签栏会恢复宿主', (kind, pagePath, title) => {
-    useTabStore.getState().openBinaryTab(pagePath, title, kind);
+  it('原生菜单的关闭动作指向被右键点击的非活动文档', async () => {
+    const other = useTabStore.getState().openPageTab('notes.md', 'Notes');
+    const active = useTabStore.getState().openBinaryTab('report.xlsx', 'Report', 'xlsx');
+    invoke.mockResolvedValue('close');
     mount();
-    rightClickBinaryTab(pagePath);
-    invoke.mockClear();
+    await act(async () => rightClickBinaryTab('notes.md'));
 
-    act(() => root?.unmount());
-    root = null;
-
-    expect(invoke).toHaveBeenCalledWith('binary:host:setOccluded', { occluded: false });
+    expect(useTabStore.getState().tabs.some((tab) => tab.id === other.id)).toBe(false);
+    expect(useTabStore.getState().activeTabId).toBe(active.id);
   });
 });

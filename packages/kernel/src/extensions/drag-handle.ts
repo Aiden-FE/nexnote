@@ -2,11 +2,13 @@ import type { Editor } from '@tiptap/core';
 import { DragHandle } from '@tiptap/extension-drag-handle';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { offset, shift } from '@floating-ui/dom';
+import { Plugin } from '@tiptap/pm/state';
+import { bindBlockDrop, type BlockDrag } from './block-reorder';
 import type { Middleware } from '@floating-ui/dom';
 
 /**
  * 块拖拽手柄：块左侧 ⠿ 手柄。
- * - 按住拖动 = 经 ProseMirror 原生 drop 重排块顺序
+ * - 按住拖动 = 在正文或左侧 gutter 按块间位置重排
  * - 单击 = 打开块菜单（DEV-017；点击回调由内核块菜单注入）
  *
  * DEV-061：手柄与标题折叠 chevron 共享编辑器宿主级 gutter（默认宽度 3.75rem）；
@@ -34,9 +36,8 @@ export function topLevelBlockIdAt(editor: Editor, pos: number): string | null {
   const { doc } = editor.state;
   const safe = Math.min(Math.max(pos, 0), doc.content.size);
   const $pos = doc.resolve(safe);
-  if ($pos.depth < 1) return null;
-  const node: ProseMirrorNode = $pos.node(1);
-  const id = (node.attrs as { blockId?: string }).blockId;
+  const node = $pos.depth > 0 ? $pos.node(1) : $pos.nodeAfter;
+  const id = node?.attrs.blockId;
   return typeof id === 'string' && id.length > 0 ? id : null;
 }
 
@@ -53,15 +54,47 @@ type DragHandleClick = (e: MouseEvent, pos: number, blockId: string | null, edit
  * - `shift`（padding）：贴边自动收紧，避免窄分栏把 wrapper 推出宿主。
  */
 export function buildDragHandleMiddleware(): Middleware[] {
-  const mainAxis = (EDITOR_GUTTER_WIDTH_REM - EDITOR_GUTTER_HANDLE_COLUMN_REM) * 16;
-  return [offset({ mainAxis }), shift({ padding: 4 })];
+  return [
+    offset(({ elements }) => {
+      const { ownerDocument } = elements.floating;
+      const fontSize = ownerDocument.defaultView?.getComputedStyle(
+        ownerDocument.documentElement,
+      ).fontSize;
+      const rem = Number.parseFloat(fontSize ?? '') || 16;
+      return { mainAxis: (EDITOR_GUTTER_WIDTH_REM - EDITOR_GUTTER_HANDLE_COLUMN_REM) * rem };
+    }),
+    shift({ padding: 4 }),
+  ];
 }
 
 export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHandle {
   // onNodeChange 是手柄真实命中块的单一事实来源；手柄本身位于正文外侧，
   // 点击坐标不能再用 posAtCoords 反查（会命中相邻块或返回 null）。
-  let hovered: { editor: Editor; pos: number; blockId: string | null } | null = null;
-  return DragHandle.configure({
+  let hovered: {
+    editor: Editor;
+    pos: number;
+    node: ProseMirrorNode;
+    blockId: string | null;
+  } | null = null;
+  let drag: BlockDrag | null = null;
+  const finishDrag = () => {
+    drag = null;
+  };
+  return DragHandle.extend({
+    addProseMirrorPlugins() {
+      return [
+        ...(this.parent?.() ?? []),
+        new Plugin({
+          view(view) {
+            const host = view.dom.parentElement;
+            if (!host) return {};
+            const unbind = bindBlockDrop(view, host, () => drag, finishDrag);
+            return { destroy: unbind };
+          },
+        }),
+      ];
+    },
+  }).configure({
     render() {
       const handle = document.createElement('div');
       handle.className = 'nexnote-drag-handle';
@@ -98,8 +131,24 @@ export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHa
       const pos = (payload as { pos?: number }).pos;
       hovered =
         node && typeof pos === 'number' && pos >= 0
-          ? { editor, pos, blockId: topLevelBlockIdAt(editor, pos) }
+          ? { editor, pos, node, blockId: topLevelBlockIdAt(editor, pos) }
           : null;
+    },
+    onElementDragStart(event) {
+      const current = hovered;
+      if (!current) return;
+      const { doc } = current.editor.state;
+      const $pos = doc.resolve(current.pos);
+      const from = $pos.depth > 0 ? $pos.before(1) : current.pos;
+      const node = doc.nodeAt(from);
+      if (node !== current.node || node.type.name === 'frontmatter') {
+        event.preventDefault();
+        return;
+      }
+      drag = { doc, from };
+    },
+    onElementDragEnd() {
+      finishDrag();
     },
     computePositionConfig: {
       placement: 'left-start',
