@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { sep } from 'node:path';
+import { parseXml } from 'builder-util-runtime';
 import type { AppUpdater } from 'electron-updater';
 import { GitHubProvider } from 'electron-updater/out/providers/GitHubProvider.js';
 import {
@@ -301,13 +302,6 @@ function compareSemVer(a: SemVer, b: SemVer): number {
   return 0;
 }
 
-interface GitHubRelease {
-  tag_name: string;
-  draft: boolean;
-  prerelease: boolean;
-  assets: Array<{ name: string }>;
-}
-
 // The built-in GitHub provider can move from Alpha to Beta or Stable. Resolve
 // the matching tag first and reuse its GitHub download handling and executor.
 class PrereleaseProvider extends GitHubProvider {
@@ -321,43 +315,47 @@ class PrereleaseProvider extends GitHubProvider {
 
   override async getLatestVersion() {
     const name = `${this.getCustomChannelName(this.config.channel)}.yml`;
-    let newest: { tag: string; version: string; semver: SemVer } | undefined;
-    const api = new URL(`https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases`);
-    const perPage = 100;
-    api.searchParams.set('per_page', String(perPage));
-    for (let page = 1; ; page += 1) {
-      api.searchParams.set('page', String(page));
-      const raw = await this.httpRequest(api, { Accept: 'application/vnd.github+json' });
-      const releases = JSON.parse(raw ?? 'null') as GitHubRelease[];
-      if (!Array.isArray(releases)) throw new Error('Invalid GitHub releases response');
-      for (const release of releases) {
-        if (release.draft || !release.prerelease) continue;
-        const version = release.tag_name.replace(/^v/, '');
-        const semver = parseSemVer(version);
-        if (semver?.prerelease[0] !== this.config.channel) continue;
-        if (!release.assets.some((asset) => asset.name === name)) continue;
-        if (!newest || compareSemVer(semver, newest.semver) > 0)
-          newest = { tag: release.tag_name, version, semver };
-      }
-      if (releases.length < perPage) break;
-    }
     const current = this.appUpdater.currentVersion.version;
     const currentSemVer = parseSemVer(current);
-    if (!newest || (currentSemVer && compareSemVer(newest.semver, currentSemVer) <= 0))
-      return {
-        version: current,
-        tag: `v${current}`,
-        files: [],
-        path: '',
-        sha512: '',
-        releaseDate: '',
-      };
-
-    const manifest = new URL(`${RELEASES_URL}/download/${encodeURIComponent(newest.tag)}/${name}`);
-    const info = parseUpdateInfo(await this.httpRequest(manifest), name, manifest);
-    if (info?.version !== newest.version)
-      throw new Error(`Update manifest does not match ${newest.tag}`);
-    return { ...info, tag: newest.tag, channel: this.config.channel };
+    const raw = await this.httpRequest(new URL(`${RELEASES_URL}.atom`), {
+      Accept: 'application/atom+xml',
+    });
+    if (!raw) throw new Error('Empty GitHub releases feed');
+    const prefix = `${RELEASES_URL}/tag/`;
+    const candidates = new Map<string, { version: string; semver: SemVer }>();
+    for (const entry of parseXml(raw).getElements('entry')) {
+      const href = entry.elementOrNull('link')?.attributes?.href;
+      if (!href?.startsWith(prefix)) continue;
+      const tag = href.slice(prefix.length);
+      const version = tag.replace(/^v/, '');
+      const semver = parseSemVer(version);
+      if (semver?.prerelease[0] !== this.config.channel) continue;
+      if (currentSemVer && compareSemVer(semver, currentSemVer) <= 0) continue;
+      candidates.set(tag, { version, semver });
+    }
+    const newestFirst = [...candidates].sort(([, a], [, b]) => compareSemVer(b.semver, a.semver));
+    for (const [tag, { version }] of newestFirst) {
+      const manifest = new URL(`${RELEASES_URL}/download/${encodeURIComponent(tag)}/${name}`);
+      let data: string | null;
+      try {
+        data = await this.httpRequest(manifest);
+      } catch (error) {
+        // Atom includes tags that have no published assets yet.
+        if (error instanceof Error && 'statusCode' in error && error.statusCode === 404) continue;
+        throw error;
+      }
+      const info = parseUpdateInfo(data, name, manifest);
+      if (info?.version !== version) throw new Error(`Update manifest does not match ${tag}`);
+      return { ...info, tag, channel: this.config.channel };
+    }
+    return {
+      version: current,
+      tag: `v${current}`,
+      files: [],
+      path: '',
+      sha512: '',
+      releaseDate: '',
+    };
   }
 }
 

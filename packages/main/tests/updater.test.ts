@@ -66,22 +66,15 @@ afterEach(() => {
 });
 
 describe('channel resolution', () => {
-  it('checks Alpha after switching a packaged stable installation with newer Beta and Stable releases', async () => {
+  it('checks Alpha after switching from Stable with newer Beta, Stable and unpublished Alpha tags', async () => {
     const { adapter } = makeAdapter();
-    const tags = ['v0.0.44', 'v0.0.44-beta.1', 'v0.0.43-alpha.3', 'v0.0.42'];
+    const tags = ['v0.0.44', 'v0.0.44-beta.1', 'v0.0.43-alpha.3', 'v0.0.43-alpha.4', 'v0.0.42'];
     const releaseUrl = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases`;
     const alphaYml = `${releaseUrl}/download/v0.0.43-alpha.3/alpha.yml`;
     const manifest = `version: 0.0.43-alpha.3\nfiles:\n  - url: NexNote.exe\n    sha512: checksum\n`;
     const request = vi.fn(async (options: { hostname: string; path: string }) => {
       if (options.hostname === 'api.github.com') {
-        return JSON.stringify(
-          tags.map((tag_name) => ({
-            tag_name,
-            draft: false,
-            prerelease: tag_name.includes('-'),
-            assets: [{ name: 'alpha.yml' }],
-          })),
-        );
+        throw Object.assign(new Error('API rate limit exceeded'), { statusCode: 403 });
       }
       const url = `https://${options.hostname}${options.path}`;
       if (url === `${releaseUrl}.atom`) {
@@ -89,7 +82,7 @@ describe('channel resolution', () => {
       }
       if (url === `${releaseUrl}/latest`) return JSON.stringify({ tag_name: 'v0.0.42' });
       if (url === alphaYml) return manifest;
-      throw new Error(`404 ${url}`);
+      throw Object.assign(new Error(`404 ${url}`), { statusCode: 404 });
     });
     const runtime = {
       platform: 'win32',
@@ -115,9 +108,11 @@ describe('channel resolution', () => {
       channel: 'alpha',
       version: '0.0.43-alpha.3',
     });
-    expect(request.mock.calls.map(([options]) => options.path)).toContain(
+    expect(request.mock.calls.map(([options]) => options.path)).toEqual([
+      new URL(`${releaseUrl}.atom`).pathname,
+      new URL(`${releaseUrl}/download/v0.0.43-alpha.4/alpha.yml`).pathname,
       new URL(alphaYml).pathname,
-    );
+    ]);
     expect(provider.resolveFiles(await provider.getLatestVersion())[0]?.url.href).toBe(
       `${releaseUrl}/download/v0.0.43-alpha.3/NexNote.exe`,
     );
