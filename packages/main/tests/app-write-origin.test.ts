@@ -112,11 +112,12 @@ describe('VaultFsService 应用写入登记', () => {
     expect(service.isRecentAppWrite(abs('b.md'))).toBe(true);
   });
 
-  it('登记随 TTL 过期（短 TTL 注入 + 真实等待）', async () => {
-    const service = new VaultFsService(() => vaultRoot, new AppWriteTracker(30, 10));
+  it('登记随 TTL 过期', async () => {
+    let now = 1_000;
+    const service = new VaultFsService(() => vaultRoot, new AppWriteTracker(30, 10, () => now));
     await service.writeTextFile('short-ttl.md', '# x\n');
     expect(service.isRecentAppWrite(abs('short-ttl.md'))).toBe(true);
-    await new Promise((r) => setTimeout(r, 50));
+    now += 31;
     expect(service.isRecentAppWrite(abs('short-ttl.md'))).toBe(false);
   });
 });
