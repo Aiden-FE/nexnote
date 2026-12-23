@@ -30,17 +30,14 @@ export class ShortcutRuntime {
   setOverrides(overrides: ShortcutOverride[], defaults: readonly ShortcutOverride[]): void {
     this.bindings.clear();
     const overrideMap = new Map(overrides.map((o) => [o.commandId, o]));
-    for (const def of defaults) {
-      const ov = overrideMap.get(def.commandId);
-      if (ov?.disabled) continue;
-      const key = ov?.key || def.key;
-      if (key) this.bindings.set(def.commandId, this.canonicalizeForPlatform(key));
+    // Dispatch uses insertion order, so explicit user bindings take precedence.
+    for (const override of overrideMap.values()) {
+      if (!override.disabled && override.key)
+        this.bindings.set(override.commandId, this.canonicalizeForPlatform(override.key));
     }
-    // 只在 override 中出现的（新增命令）
-    for (const ov of overrides) {
-      if (!this.bindings.has(ov.commandId) && !ov.disabled && ov.key) {
-        this.bindings.set(ov.commandId, this.canonicalizeForPlatform(ov.key));
-      }
+    for (const def of defaults) {
+      if (overrideMap.get(def.commandId)?.disabled || this.bindings.has(def.commandId)) continue;
+      if (def.key) this.bindings.set(def.commandId, this.canonicalizeForPlatform(def.key));
     }
   }
 

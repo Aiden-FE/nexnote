@@ -1,7 +1,8 @@
 import { openMatch } from '../../../lib/open-match';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronDown,
+  Ellipsis,
+  History,
   AlertTriangle,
   CornerDownLeft,
   FileDown,
@@ -21,7 +22,8 @@ import { useChatStore } from './chat-store';
 import { ContextChips } from './ContextChips';
 import { RetrievalSources } from '../retrieval/RetrievalSources';
 import { insertAtActiveCursor, useActiveInsertionMode } from '../../../editor/caret-insert';
-import { useTabStore } from '../../../stores/tab-store';
+import { useUiStore } from '../../../stores/ui-store';
+import { ToolbarTooltip } from '../../../editor/toolbar/Tooltip';
 import { openSettings } from '../../../lib/open-settings';
 import { openDocumentTab } from '../../../lib/open-document';
 import { cn } from '../../../lib/utils';
@@ -29,6 +31,7 @@ import { Button } from '../../../components/ui/button';
 import {
   initChatRuntime,
   openSession,
+  openDocumentChat,
   saveActiveAsDocument,
   searchSessions,
   sendMessage,
@@ -36,7 +39,7 @@ import {
   stopStream,
   setPermissionMode,
 } from './chat-runtime';
-import { addSelectionContext, refreshAutoDocumentChip } from './chat-context-bridge';
+import { watchAutoDocumentContext } from './chat-context-bridge';
 import { ChatSkillPicker } from '../../skills/ChatSkillPicker';
 import { DockPopover } from './DockPopover';
 import { t, useI18n } from '../../../lib/i18n';
@@ -89,6 +92,27 @@ function TurnView({ turn }: { turn: ChatTurn }) {
             })
           : turn.content) || <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
       </div>
+      {!isUser && turn.meta?.knowledgeStatus && (
+        <div
+          data-testid="chat-knowledge-status"
+          role="status"
+          className="mt-1 text-[11px] text-muted-foreground"
+        >
+          {tr(`chat.knowledge.${turn.meta.knowledgeStatus}`)}
+          {turn.meta.knowledgeStatus === 'unauthorized' && (
+            <button
+              type="button"
+              className="ml-1 text-primary underline"
+              onClick={() => openSettings('semantic')}
+            >
+              {tr('semantic.scope')}
+            </button>
+          )}
+        </div>
+      )}
+      {!isUser && turn.meta?.degraded && (
+        <p className="mt-1 text-[11px] text-muted-foreground">{tr('chat.knowledge.degraded')}</p>
+      )}
       {!isUser && turn.content && (
         <div className="mt-1 flex w-full flex-col gap-1">
           <div className="flex items-center gap-2">
@@ -148,6 +172,7 @@ function HistoryMenu() {
   const summaries = useChatStore((s) => s.summaries);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const close = useCallback(() => setOpen(false), []);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   // 打开历史面板或修改搜索词时由主进程过滤（会话量可增长，不在渲染层全量持有）。
@@ -158,22 +183,25 @@ function HistoryMenu() {
 
   return (
     <>
-      <Button
-        ref={triggerRef}
-        variant="ghost"
-        size="sm"
-        data-testid="chat-history"
-        aria-haspopup="true"
-        aria-expanded={open}
-        className="h-7 gap-1 px-2 text-[11px]"
-        onClick={() => setOpen((v) => !v)}
-      >
-        {tr('chat.history.title')} <ChevronDown className="size-3" />
-      </Button>
+      <ToolbarTooltip text={tr('chat.history.title')}>
+        <Button
+          ref={triggerRef}
+          variant="ghost"
+          size="sm"
+          data-testid="chat-history"
+          aria-haspopup="true"
+          aria-expanded={open}
+          className="size-7 p-0"
+          aria-label={tr('chat.history.title')}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <History className="size-3.5" />
+        </Button>
+      </ToolbarTooltip>
       <DockPopover
         open={open}
         anchorRef={triggerRef}
-        onClose={() => setOpen(false)}
+        onClose={close}
         testId="chat-history-menu"
         className="max-h-72 w-64 overflow-auto rounded-md border bg-popover p-1 text-[12px] text-popover-foreground shadow-md"
         placement="bottom"
@@ -201,7 +229,8 @@ function HistoryMenu() {
             data-status={s.status}
             onClick={() => {
               void openSession(s.path);
-              setOpen(false);
+              close();
+              triggerRef.current?.focus();
             }}
             className="block w-full truncate rounded px-2 py-1.5 text-left hover:bg-accent"
             title={s.path}
@@ -231,28 +260,97 @@ function HistoryMenu() {
   );
 }
 
+function ChatActionsMenu({ canExport, onExport }: { canExport: boolean; onExport: () => void }) {
+  const tr = useI18n();
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <>
+      <ToolbarTooltip text={tr('chat.toolbar.more')}>
+        <Button
+          ref={triggerRef}
+          variant="ghost"
+          size="sm"
+          className="size-7 p-0"
+          aria-label={tr('chat.toolbar.more')}
+          data-testid="chat-more-actions"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Ellipsis className="size-4" />
+        </Button>
+      </ToolbarTooltip>
+      <DockPopover
+        open={open}
+        anchorRef={triggerRef}
+        onClose={close}
+        placement="bottom"
+        testId="chat-actions-menu"
+        className="w-48 rounded-md border bg-popover p-1 shadow-md"
+      >
+        <div role="menu" aria-label={tr('chat.toolbar.more')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            role="menuitem"
+            data-testid="chat-save-doc"
+            className="w-full justify-start"
+            disabled={!canExport}
+            onClick={() => {
+              close();
+              triggerRef.current?.focus();
+              onExport();
+            }}
+          >
+            <FileDown className="size-3.5" /> {tr('chat.export.label')}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            role="menuitem"
+            className="w-full justify-start"
+            onClick={() => {
+              close();
+              openSettings('ai');
+            }}
+          >
+            <Settings2 className="size-3.5" /> {tr('chat.aiSettings')}
+          </Button>
+        </div>
+      </DockPopover>
+    </>
+  );
+}
+
 export function ChatDock() {
   const tr = useI18n();
   const active = useChatStore((s) => s.active);
   const streaming = useChatStore((s) => s.streaming);
+  const switching = useChatStore((s) => s.switching);
   const error = useChatStore((s) => s.error);
   const modelLabel = useChatStore((s) => s.modelLabel);
   const sessionStatus = useChatStore((s) => s.sessionStatus);
   const pendingAsk = useChatStore((s) => s.pendingAsk);
   const permissionMode = useChatStore((s) => s.permissionMode);
-  const [input, setInput] = useState('');
+  const input = useChatStore((s) => s.input);
+  const setInput = useChatStore((s) => s.setInput);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const requestFocus = useUiStore((s) => s.aiChatFocusRequested);
+  useEffect(() => {
+    if (!requestFocus) return;
+    inputRef.current?.focus();
+    useUiStore.setState({ aiChatFocusRequested: false });
+  }, [requestFocus]);
 
   useEffect(() => {
     initChatRuntime();
     void searchSessions();
-    refreshAutoDocumentChip();
-    // 激活 tab / 面板切换时刷新「当前文档」自动 chip。
-    const unsubTab = useTabStore.subscribe(() => refreshAutoDocumentChip());
-    return () => {
-      unsubTab();
-    };
+    return watchAutoDocumentContext();
   }, []);
 
   // 外部（双链/历史切换）打开会话时无需动作；「询问 AI」载荷在此消费。
@@ -260,11 +358,8 @@ export function ChatDock() {
     if (!pendingAsk) return;
     const payload = useChatStore.getState().consumeAsk();
     if (!payload) return;
-    const ensure = useChatStore.getState().active ? Promise.resolve() : startNewSession();
-    void ensure.then(() => {
-      addSelectionContext(payload);
-      refreshAutoDocumentChip();
-      inputRef.current?.focus();
+    void openDocumentChat(payload).then((opened) => {
+      if (opened) inputRef.current?.focus();
     });
   }, [pendingAsk]);
 
@@ -274,10 +369,10 @@ export function ChatDock() {
 
   const send = useCallback(() => {
     const text = input;
-    if (!text.trim() || streaming) return;
+    if (!text.trim() || streaming || switching) return;
     setInput('');
     void sendMessage(text);
-  }, [input, streaming]);
+  }, [input, setInput, streaming, switching]);
 
   const saveAsDoc = useCallback(async () => {
     const path = await saveActiveAsDocument(true);
@@ -286,65 +381,54 @@ export function ChatDock() {
 
   const hasTurns = (active?.turns.length ?? 0) > 0;
   const placeholder = useMemo(
-    () => tr(active ? 'chat.input.placeholder.active' : 'chat.input.placeholder.new'),
+    () =>
+      tr(active ? 'chat.input.placeholder.active' : 'chat.input.placeholder.new', {
+        shortcut: navigator.platform.startsWith('Mac') ? '⌘Enter' : 'Ctrl+Enter',
+      }),
     [active, tr],
   );
 
   return (
     <div data-testid="chat-dock" className="flex h-full min-h-0 flex-col gap-2">
-      <div className="flex shrink-0 items-center gap-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          data-testid="chat-new"
-          className="h-7 gap-1 px-2 text-[11px]"
-          onClick={() => {
-            void startNewSession();
-            inputRef.current?.focus();
-          }}
-        >
-          <MessageSquarePlus className="size-3.5" /> {tr('chat.new')}
-        </Button>
+      <div
+        data-testid="chat-toolbar"
+        className="flex min-w-0 shrink-0 flex-wrap items-center gap-1"
+      >
+        <ToolbarTooltip text={tr('chat.new')}>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="chat-new"
+            className="size-7 p-0"
+            aria-label={tr('chat.new')}
+            onClick={() => {
+              void startNewSession();
+              inputRef.current?.focus();
+            }}
+          >
+            <MessageSquarePlus className="size-3.5" />
+          </Button>
+        </ToolbarTooltip>
         <HistoryMenu />
-        <label
-          className="flex items-center gap-1 text-[11px] text-muted-foreground"
-          title={tr('chat.permission.toolTitle')}
-        >
-          {tr('chat.permission.title')}
+        <ToolbarTooltip text={tr(`chat.permission.${permissionMode}`)}>
           <select
             data-testid="chat-permission-mode"
             aria-label={tr('chat.permission.ariaLabel')}
             value={permissionMode}
-            disabled={!active || streaming}
+            disabled={!active || streaming || switching}
             onChange={(e) => void setPermissionMode(e.target.value as ChatPermissionMode)}
-            className="h-7 rounded border bg-transparent px-1 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            className={cn(
+              'h-7 w-20 rounded border bg-card px-1 text-[11px] focus-visible:ring-2 focus-visible:ring-ring/40',
+              permissionMode === 'full' && 'border-destructive/60 font-semibold text-destructive',
+            )}
           >
-            <option value="conversation">{tr('chat.permission.conversation')}</option>
-            <option value="edit">{tr('chat.permission.edit')}</option>
-            <option value="full">{tr('chat.permission.full')}</option>
+            <option value="conversation">{tr('chat.permission.short.conversation')}</option>
+            <option value="edit">{tr('chat.permission.short.edit')}</option>
+            <option value="full">{tr('chat.permission.short.full')}</option>
           </select>
-        </label>
-        <Button
-          variant="ghost"
-          size="sm"
-          data-testid="chat-save-doc"
-          className="h-7 gap-1 px-2 text-[11px] disabled:opacity-40"
-          disabled={!hasTurns || streaming}
-          onClick={() => void saveAsDoc()}
-          title={tr('chat.export.title')}
-        >
-          <FileDown className="size-3.5" /> {tr('chat.export.label')}
-        </Button>
+        </ToolbarTooltip>
         <ChatSkillPicker />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto h-7 w-7 p-0"
-          aria-label={tr('chat.aiSettings')}
-          onClick={() => openSettings('ai')}
-        >
-          <Settings2 className="size-3.5" />
-        </Button>
+        <ChatActionsMenu canExport={hasTurns && !streaming} onExport={() => void saveAsDoc()} />
       </div>
 
       <PendingApprovalBanner />
@@ -358,13 +442,9 @@ export function ChatDock() {
           <div className="flex size-11 items-center justify-center rounded-full bg-muted">
             <Sparkles className="size-5 text-primary" />
           </div>
-          <p className="text-sm font-medium">{tr('chat.empty.title')}</p>
           <p className="max-w-60 text-[11px] leading-relaxed text-muted-foreground">
             {tr('chat.empty.description')}
           </p>
-          <Button data-testid="chat-empty-start" size="sm" onClick={() => void startNewSession()}>
-            <MessageSquarePlus className="size-3.5" /> {tr('chat.empty.start')}
-          </Button>
         </div>
       ) : (
         <>
@@ -402,56 +482,59 @@ export function ChatDock() {
               </div>
             )}
           </div>
-
-          <ContextChips />
-
-          <form
-            className="flex shrink-0 items-end gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              send();
-            }}
-          >
-            <textarea
-              ref={inputRef}
-              data-testid="chat-input"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              rows={2}
-              placeholder={placeholder}
-              className="max-h-32 min-h-[2.5rem] flex-1 resize-none rounded-md border bg-transparent px-2.5 py-2 text-[13px] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-            />
-            {streaming ? (
-              <Button
-                data-testid="chat-stop"
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-9 px-2 text-[12px]"
-                onClick={() => stopStream()}
-              >
-                {tr('chat.stop')}
-              </Button>
-            ) : (
-              <Button
-                data-testid="chat-send"
-                type="submit"
-                size="sm"
-                className="h-9 px-3 text-[12px]"
-                disabled={!input.trim()}
-              >
-                {tr('chat.send')}
-              </Button>
-            )}
-          </form>
         </>
       )}
+      {!active && error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <ContextChips />
+      <form
+        className="flex shrink-0 items-end gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <textarea
+          ref={inputRef}
+          data-testid="chat-input"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          rows={2}
+          placeholder={placeholder}
+          className="max-h-32 min-h-[2.5rem] min-w-0 flex-1 resize-none rounded-md border bg-transparent px-2.5 py-2 text-[13px] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        />
+        {streaming ? (
+          <Button
+            data-testid="chat-stop"
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 px-2 text-[12px]"
+            onClick={() => stopStream()}
+          >
+            {tr('chat.stop')}
+          </Button>
+        ) : (
+          <Button
+            data-testid="chat-send"
+            type="submit"
+            size="sm"
+            className="h-9 px-3 text-[12px]"
+            disabled={!input.trim() || switching}
+          >
+            {tr('chat.send')}
+          </Button>
+        )}
+      </form>
     </div>
   );
 }

@@ -271,6 +271,33 @@ describe('块编辑工具栏（DEV-035）', () => {
     }
   });
 
+  it('converts the current paragraph to an explicit fold from the toolbar', async () => {
+    installBridge('# 测试页\n\n正文一段\n\n后续段落\n');
+    await mount(<EditorView tab={blockTab} />);
+    await vi.waitFor(() => expect(getActiveEditor()).not.toBeNull());
+    const kernel = getActiveEditor()!;
+    const buttons = ['0', '1', '2', '3', '4', '5', '6'];
+    for (const level of buttons) {
+      act(() => {
+        kernel.editor.commands.setTextSelection(kernel.editor.state.doc.firstChild!.nodeSize + 1);
+      });
+      act(() => entry('menu:toggle-block')?.click());
+      const action = menuItem('block:toggle:' + level);
+      expect(action).not.toBeNull();
+      await act(async () => {
+        action?.click();
+      });
+      expect(kernel.getMarkdown()).toContain(
+        level === '0' ? '<summary' : '<summary data-level="' + level + '"',
+      );
+      expect(kernel.editor.state.doc.child(2).textContent).toBe('后续段落');
+      expect(document.querySelector('.nexnote-fold-overlay__toggle')).not.toBeNull();
+      await act(async () => {
+        kernel.undo();
+      });
+    }
+  });
+
   it('Renderer 挂载的真实 TipTap slash 注入项使用 canonical metadata，输入可达且安全插入', async () => {
     installBridge('# 测试页\n\n正文一段 \n');
     usePluginStore.setState({

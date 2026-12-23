@@ -242,8 +242,10 @@ describe('审批 banner', () => {
     await flushAsync();
     const dock = document.querySelector('[data-testid="chat-dock"]');
     expect(dock).not.toBeNull();
-    expect(dock?.textContent).toContain('AI chat');
-    expect(dock?.textContent).toContain('New chat');
+    expect(dock?.textContent).toContain('Ask a question');
+    expect(dock?.querySelector('[data-testid="chat-new"]')?.getAttribute('aria-label')).toBe(
+      'New chat',
+    );
     expect(dock?.textContent).not.toMatch(/[一-鿿]/);
   });
 

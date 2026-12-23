@@ -205,6 +205,9 @@ export class AgentGateway {
       return { runId };
     }
     let skillContext = '';
+    if (scenario === 'chat' && state.access === '' && this.deps.skills) {
+      emit({ type: 'context', sources: [], degraded: false, knowledgeStatus: 'unauthorized' });
+    }
     if (
       scenario !== 'translation' &&
       state.access !== '' &&
@@ -258,7 +261,14 @@ export class AgentGateway {
             .join('\n')
             .slice(0, 2000)
         : retrieved.contextText;
-      emit({ type: 'context', sources: state.sources, degraded: retrieved.degraded });
+      emit({
+        type: 'context',
+        sources: state.sources,
+        degraded: retrieved.degraded,
+        ...(state.sources.length === 0 && {
+          knowledgeStatus: retrieved.usedSkillIds.length ? 'no-match' : 'no-enabled-skills',
+        }),
+      });
     }
     const context = [request.contextText?.trim(), skillContext.trim()].filter(Boolean).join('\n\n');
     // translation/writing 场景的 prompt 模板全部由主进程持有。

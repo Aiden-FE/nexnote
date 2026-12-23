@@ -66,6 +66,7 @@ export interface TabContextMenuRequest {
 
 export const APP_CHANNELS = [
   'app:showTabContextMenu',
+  'app:showFileMenu',
   'app:getInfo',
   'app:checkForUpdates',
   'app:downloadUpdate',
@@ -82,6 +83,7 @@ export interface AppChannelMap {
     request: TabContextMenuRequest;
     response: Result<TabContextMenuAction | null>;
   };
+  'app:showFileMenu': { request: { x: number; y: number }; response: Result<void> };
   'app:getInfo': { request: void; response: Result<AppInfo> };
   'app:checkForUpdates': { request: void; response: Result<UpdateCheckResult> };
   'app:downloadUpdate': { request: void; response: Result<UpdateCheckResult> };

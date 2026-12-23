@@ -308,7 +308,9 @@ function editableEntries(
   mode: 'block' | 'source',
   headingState?: HeadingActionState,
 ): ToolbarEntrySpec[] {
-  const primary = editorActionsForMode(mode).filter((action) => action.group === 'primary');
+  const primary = editorActionsForMode(mode).filter(
+    (action) => action.group === 'primary' && !action.id.startsWith('block:toggle:'),
+  );
   return [
     actionEntry(UNDO_ID),
     actionEntry(REDO_ID),
@@ -324,9 +326,25 @@ function editableEntries(
 export function blockToolbarEntries(options: {
   sourceModeToggle: boolean;
   headingState?: HeadingActionState;
+  toggleState?: HeadingActionState;
   inTable?: boolean;
 }): ToolbarEntrySpec[] {
   const entries = editableEntries('block', options.headingState);
+  entries.splice(3, 0, {
+    kind: 'menu',
+    id: 'menu:toggle-block',
+    label: t('toolbar.menu.toggleBlock'),
+    icon: (
+      <span className="text-xs" aria-hidden="true">
+        ▸
+      </span>
+    ),
+    priority: 'secondary',
+    items: Array.from({ length: 7 }, (_, level) => ({
+      ...subItem('block:toggle:' + level),
+      ...options.toggleState,
+    })),
+  });
   // DEV-086：光标位于表格内时，把 4 个表格上下文动作折叠为单一「表格」菜单（替代 DEV-070 的平铺）。
   if (options.inTable) {
     const tableMenu: ToolbarMenuSpec = {

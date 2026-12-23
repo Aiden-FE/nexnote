@@ -1,4 +1,4 @@
-import { PanelLeftClose, PanelLeftOpen, Settings2, FolderGit2, LogOut } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Settings2, LogOut } from 'lucide-react';
 import { useRegistryItems, sidebarPanelRegistry } from '../registries';
 import { openSettings } from '../lib/open-settings';
 import { useUiStore } from '../stores/ui-store';
@@ -75,46 +75,41 @@ export function Sidebar() {
         style={{ width: sidebarWidth }}
         className="flex h-full shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground"
       >
-        {/* 头部：vault 名 + 面板切换 */}
-        <div className="flex h-10 items-center gap-1.5 border-b border-sidebar-border px-2.5">
-          <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate text-sm font-medium" title={vault?.root}>
-            {vault?.name ?? t('sidebar.noVault')}
-          </span>
+        <div className="flex min-h-9 shrink-0 items-center gap-1 border-b border-sidebar-border px-1.5">
           <button
             type="button"
             title={t('sidebar.collapse')}
             aria-label={t('sidebar.collapse')}
             onClick={() => toggleSidebar()}
-            className="ml-auto rounded p-1 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+            className="shrink-0 rounded p-1 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
           >
             <PanelLeftClose className="size-4" />
           </button>
-        </div>
-
-        {/* 面板页签 */}
-        <div className="flex items-center gap-0.5 border-b border-sidebar-border px-1.5 py-1">
-          {panels.map((panel) => {
-            const Icon = panel.icon;
-            const isActive = active?.id === panel.id;
-            return (
-              <button
-                key={panel.id}
-                type="button"
-                onClick={() => setActiveSidebarPanel(panel.id)}
-                className={cn(
-                  'flex items-center gap-1.5 rounded px-2 py-1 text-xs',
-                  isActive
-                    ? 'bg-sidebar-accent text-foreground'
-                    : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground',
-                )}
-              >
-                <Icon className="size-3.5" />
-                {panelTitle(panel.title, panel.titleIsKey)}
-                {panel.renderBadge ? <panel.renderBadge /> : null}
-              </button>
-            );
-          })}
+          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+            {panels.map((panel) => {
+              const Icon = panel.icon;
+              const isActive = active?.id === panel.id;
+              return (
+                <button
+                  key={panel.id}
+                  type="button"
+                  title={panelTitle(panel.title, panel.titleIsKey)}
+                  aria-label={panelTitle(panel.title, panel.titleIsKey)}
+                  aria-pressed={isActive}
+                  onClick={() => setActiveSidebarPanel(panel.id)}
+                  className={cn(
+                    'flex shrink-0 items-center gap-0.5 rounded p-1.5 text-xs',
+                    isActive
+                      ? 'bg-sidebar-accent text-foreground'
+                      : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground',
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  {panel.renderBadge ? <panel.renderBadge /> : null}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* 面板内容插槽 */}
@@ -141,11 +136,14 @@ export function Sidebar() {
           <button
             type="button"
             onClick={() => void invoke('vault:close').catch(() => undefined)}
-            title={t('sidebar.switchVault')}
-            className="ml-auto flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+            title={vault ? t('sidebar.switchVault') + ' · ' + vault.name : t('sidebar.switchVault')}
+            aria-label={
+              vault ? t('sidebar.switchVault') + ' · ' + vault.name : t('sidebar.switchVault')
+            }
+            className="ml-auto flex min-w-0 items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
           >
-            <LogOut className="size-3.5" />
-            {t('sidebar.switchVault.short')}
+            <LogOut className="size-3.5 shrink-0" />
+            <span className="truncate">{vault?.name ?? t('sidebar.switchVault.short')}</span>
           </button>
         </div>
       </aside>

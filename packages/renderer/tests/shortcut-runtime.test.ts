@@ -35,6 +35,21 @@ function modE(target: EventTarget, preventDefault = false): KeyboardEvent {
   return event;
 }
 
+it('gives a custom binding on Ctrl+J precedence over the AI default', () => {
+  const runtime = new ShortcutRuntime('other');
+  const target = document.createElement('button');
+  const calls: string[] = [];
+  runtime.registerCommand('ai.toggleChat', () => calls.push('chat'));
+  runtime.registerCommand('custom', () => calls.push('custom'));
+  runtime.attach(target);
+  runtime.setOverrides(
+    [{ commandId: 'custom', key: 'Ctrl+J', disabled: false }],
+    [{ commandId: 'ai.toggleChat', key: 'Mod+J', disabled: false }],
+  );
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, cancelable: true }));
+  expect(calls).toEqual(['custom']);
+});
+
 describe('ShortcutRuntime（DEV-020 源码模式 ⌘/Ctrl+E）', () => {
   beforeEach(() => {
     document.body.innerHTML = '';

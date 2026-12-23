@@ -147,6 +147,7 @@ export interface SettingSearchEntry {
 
 export const DEFAULT_SHORTCUTS: readonly ShortcutOverride[] = [
   { commandId: 'app.palette', key: 'Mod+K', disabled: false },
+  { commandId: 'ai.toggleChat', key: 'Mod+J', disabled: false },
   { commandId: 'search.open', key: 'Mod+Shift+F', disabled: false },
   { commandId: 'app.save', key: 'Mod+S', disabled: false },
   { commandId: 'editor.toggleSourceMode', key: 'Mod+E', disabled: false },

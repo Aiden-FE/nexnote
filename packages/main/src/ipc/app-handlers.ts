@@ -11,6 +11,10 @@ export function registerAppHandlers(registrar: IpcRegistrar): void {
   registrar.register('app:showTabContextMenu', async (request, services, { senderId }) =>
     ok(await services.windows.showTabContextMenu(request, senderId)),
   );
+  registrar.register('app:showFileMenu', async (anchor, services, { senderId }) => {
+    services.windows.showFileMenu(anchor, senderId);
+    return ok(undefined);
+  });
   registrar.register('app:getInfo', async (_payload, services): Promise<Result<AppInfo>> =>
     ok(services.appInfo()),
   );

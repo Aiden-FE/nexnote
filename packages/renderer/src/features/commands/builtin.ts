@@ -1,4 +1,5 @@
 import { commandRegistry } from '../../registries';
+import { AI_CHAT_COMMAND_ID, toggleAiChat } from '../ai/chat/ai-dock-command';
 import { openWorkspaceTab, useTabStore } from '../../stores/tab-store';
 import { useUiStore } from '../../stores/ui-store';
 import { useThemeStore } from '../../theme/theme-store';
@@ -212,6 +213,14 @@ commandRegistry.register({
   category: 'command.category.view',
   keywords: ['dock', 'ai'],
   run: () => ui.getState().toggleDock(),
+});
+
+commandRegistry.register({
+  id: AI_CHAT_COMMAND_ID,
+  title: 'command.ai.toggleChat',
+  category: 'command.category.ai',
+  keywords: ['chat', 'dock', '侧栏', '对话'],
+  run: toggleAiChat,
 });
 
 commandRegistry.register({

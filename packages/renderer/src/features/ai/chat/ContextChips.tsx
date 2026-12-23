@@ -127,8 +127,10 @@ function AddMenu() {
           data-testid="context-add-selection"
           onClick={() => {
             const page = activePageRef();
+            const selected = activeSelectionText();
+            if (!selected) return;
             addSelectionContext({
-              selectionText: sel,
+              selectionText: selected,
               docTitle: page?.title ?? null,
               docPath: page?.path ?? null,
             });

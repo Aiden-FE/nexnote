@@ -72,6 +72,9 @@ export class ChatService {
         title: session.meta.title,
         model: session.meta.model ?? null,
         turnCount: session.turns.length,
+        ...(session.meta.sourceDocumentPath && {
+          sourceDocumentPath: session.meta.sourceDocumentPath,
+        }),
         updatedAt: session.meta.updatedAt,
         status: session.status,
       });

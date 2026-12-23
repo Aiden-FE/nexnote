@@ -36,11 +36,15 @@ interface ChatState {
   /** 当前会话末次持久化状态（未完成/取消/失败可见并可恢复）。 */
   sessionStatus: ChatSessionStatus;
   streaming: boolean;
+  switching: boolean;
+  vaultRevision: number;
   error: string | null;
   /** 流式回答使用的模型标签。 */
   modelLabel: string | null;
   /** 上下文注入 chips。 */
   chips: ChatContextChip[];
+  input: string;
+  setInput(input: string): void;
   /** 「询问 AI」进入时的选区载荷（dock 打开后消费）。 */
   pendingAsk: AskPayload | null;
   /** Agent 工具待审批（renderer 显示 banner；用户点批准/拒绝后清除）。 */
@@ -75,9 +79,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
   isDraft: false,
   sessionStatus: 'complete',
   streaming: false,
+  switching: false,
+  vaultRevision: 0,
   error: null,
   modelLabel: null,
   chips: [],
+  input: '',
+  setInput: (input) => set({ input }),
   pendingAsk: null,
   pendingApproval: null,
   runningTool: null,
@@ -86,7 +94,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setPermissionMode: (permissionMode) => set({ permissionMode }),
   setSummaries: (summaries) => set({ summaries }),
   setActive: (active, isDraft, status = 'complete') =>
-    set({ active, isDraft, sessionStatus: status, error: null }),
+    set({ active, isDraft, sessionStatus: status }),
   setStreaming: (streaming) => set({ streaming }),
   setError: (error) => set({ error }),
   setModelLabel: (label) => set({ modelLabel: label }),
@@ -125,8 +133,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
   reset: () =>
-    set({
+    set((state) => ({
+      vaultRevision: state.vaultRevision + 1,
+      switching: false,
       active: null,
+      summaries: [],
+      pendingAsk: null,
+      input: '',
       permissionMode: 'conversation',
       isDraft: false,
       sessionStatus: 'complete',
@@ -136,7 +149,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       chips: [],
       pendingApproval: null,
       runningTool: null,
-    }),
+    })),
 }));
 
 let chipSeq = 0;

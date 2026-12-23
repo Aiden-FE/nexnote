@@ -1,8 +1,7 @@
-import { PanelRightClose, Sparkles } from 'lucide-react';
+import { PanelRightClose } from 'lucide-react';
 import { useRegistryItems, dockPanelRegistry } from '../registries';
 import { useUiStore } from '../stores/ui-store';
 import { Resizer } from './Resizer';
-import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 
 /**
@@ -28,6 +27,7 @@ export function DockHost() {
 
   const active = panels.find((p) => p.id === activeDockPanelId) ?? panels[0];
   const ActiveContent = active?.render;
+  const ActiveIcon = active?.icon;
 
   return (
     <>
@@ -43,47 +43,42 @@ export function DockHost() {
         style={{ width: dockWidth }}
         className="flex h-full shrink-0 flex-col border-l bg-card text-card-foreground"
       >
-        <div className="flex h-10 items-center gap-1.5 border-b px-2.5 text-sm">
-          <Sparkles className="size-3.5 text-muted-foreground" />
-          <span className="font-medium">
-            {active ? panelTitle(active.title, active.titleIsKey) : 'Dock'}
-          </span>
+        <div className="flex min-h-9 shrink-0 items-center gap-1.5 border-b px-2 text-xs">
+          {ActiveIcon && <ActiveIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+          {active &&
+            (panels.length > 1 ? (
+              <select
+                value={active.id}
+                aria-label={t('dock.switchPanel')}
+                onChange={(event) => setActiveDockPanel(event.currentTarget.value)}
+                className="min-w-0 flex-1 truncate rounded bg-card p-1"
+              >
+                {panels.map((panel) => (
+                  <option value={panel.id} key={panel.id}>
+                    {panelTitle(panel.title, panel.titleIsKey)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="truncate font-medium">
+                {panelTitle(active.title, active.titleIsKey)}
+              </span>
+            ))}
           <button
             type="button"
             title={t('dock.collapse')}
             aria-label={t('dock.collapse')}
-            onClick={() => toggleDock()}
+            onClick={() => {
+              toggleDock();
+              requestAnimationFrame(() =>
+                document.querySelector<HTMLElement>('[data-testid="open-ai-dock"]')?.focus(),
+              );
+            }}
             className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <PanelRightClose className="size-4" />
           </button>
         </div>
-
-        {/* dock 面板页签（多面板预留） */}
-        {panels.length > 1 && (
-          <div className="flex items-center gap-0.5 border-b px-1.5 py-1">
-            {panels.map((panel) => {
-              const Icon = panel.icon;
-              const isActive = active?.id === panel.id;
-              return (
-                <button
-                  key={panel.id}
-                  type="button"
-                  onClick={() => setActiveDockPanel(panel.id)}
-                  className={cn(
-                    'flex items-center gap-1.5 rounded px-2 py-1 text-xs',
-                    isActive
-                      ? 'bg-accent text-accent-foreground'
-                      : 'text-muted-foreground hover:bg-accent/60',
-                  )}
-                >
-                  <Icon className="size-3.5" />
-                  {panelTitle(panel.title, panel.titleIsKey)}
-                </button>
-              );
-            })}
-          </div>
-        )}
 
         <div
           data-testid={`dock-panel-${active?.id ?? 'empty'}`}

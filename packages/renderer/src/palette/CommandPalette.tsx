@@ -1,3 +1,4 @@
+import { AI_CHAT_COMMAND_ID, useAiChatShortcutLabel } from '../features/ai/chat/ai-dock-command';
 import { openDocumentTab } from '../lib/open-document';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search } from 'lucide-react';
@@ -64,6 +65,7 @@ export function CommandPalette() {
 function PaletteInner() {
   const setOpen = usePaletteStore((s) => s.setOpen);
   const t = useI18n();
+  const aiShortcut = useAiChatShortcutLabel();
   const commands = useRegistryItems(commandRegistry);
   const jumpResults = useUiStore((s) => s.jumpResults);
   const [query, setQuery] = useState('');
@@ -190,9 +192,9 @@ function PaletteInner() {
             >
               <span className="flex-1 truncate">{t(cmd.title, cmd.titleParams)}</span>
               <span className="text-[11px] text-muted-foreground">{t(cmd.category)}</span>
-              {cmd.shortcut && (
+              {(cmd.id === AI_CHAT_COMMAND_ID ? aiShortcut : cmd.shortcut) && (
                 <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                  {cmd.shortcut}
+                  {cmd.id === AI_CHAT_COMMAND_ID ? aiShortcut : cmd.shortcut}
                 </kbd>
               )}
               {index === safeIndex && <CornerDownLeft className="size-3.5 text-muted-foreground" />}

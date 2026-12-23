@@ -1128,9 +1128,11 @@ export async function runSmokeIfEnabled(): Promise<void> {
       );
       await capture('22-DEV-033-chat-history');
 
-      await waitFor(
-        () => !document.querySelector<HTMLButtonElement>('[data-testid="chat-save-doc"]')?.disabled,
-      );
+      document.querySelector<HTMLButtonElement>('[data-testid="chat-more-actions"]')?.click();
+      await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>('[data-testid="chat-save-doc"]');
+        return !!button && !button.disabled;
+      });
       document.querySelector<HTMLButtonElement>('[data-testid="chat-save-doc"]')?.click();
       const exportedPath = 'DEV-033 会话.md';
       check(

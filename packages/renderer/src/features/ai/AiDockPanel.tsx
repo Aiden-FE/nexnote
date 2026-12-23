@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useUiStore } from '../../stores/ui-store';
 import { Bot, Sparkles } from 'lucide-react';
 import { useAiConfig, needsOnboarding } from './ai-config';
 import { ChatDock } from './chat/ChatDock';
@@ -15,12 +16,22 @@ export function AiDockPanel() {
   const t = useI18n();
   const state = useAiConfig((s) => s.state);
   const load = useAiConfig((s) => s.load);
+  const configureRef = useRef<HTMLButtonElement>(null);
+  const requestFocus = useUiStore((s) => s.aiChatFocusRequested);
+  const onboarding = needsOnboarding(state);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  if (needsOnboarding(state)) {
+  useEffect(() => {
+    if (onboarding && requestFocus) {
+      configureRef.current?.focus();
+      useUiStore.setState({ aiChatFocusRequested: false });
+    }
+  }, [onboarding, requestFocus]);
+
+  if (onboarding) {
     return (
       <div
         data-testid="ai-dock-empty"
@@ -35,7 +46,12 @@ export function AiDockPanel() {
         <p className="max-w-56 text-xs leading-relaxed text-muted-foreground">
           {t('ai.dock.description')}
         </p>
-        <Button data-testid="ai-dock-configure" size="sm" onClick={() => openSettings('ai')}>
+        <Button
+          ref={configureRef}
+          data-testid="ai-dock-configure"
+          size="sm"
+          onClick={() => openSettings('ai')}
+        >
           <Bot className="size-3.5" />
           {t('ai.dock.configure')}
         </Button>
