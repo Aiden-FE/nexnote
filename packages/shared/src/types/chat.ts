@@ -30,6 +30,7 @@ export interface ChatStageStat {
 /** 持久化在 AI 回答上的召回来源元数据（重开会话后仍可展示「参考来源」）。 */
 export interface ChatTurnMeta {
   sources?: ChatSourceRef[];
+  knowledgeStatus?: 'unauthorized' | 'no-match' | 'no-enabled-skills';
   stages?: ChatStageStat[];
   /** true = embedding 不可用，回答时已降级为两阶段召回。 */
   degraded?: boolean;
@@ -50,6 +51,8 @@ export interface ChatSessionMeta {
   title: string;
   /** 对话 Profile id；null = 走 chat 功能默认指派。 */
   profileId?: string | null;
+  /** Vault-relative source for conversations started from a document. */
+  sourceDocumentPath?: string;
   model?: string | null;
   /** 会话级 Chat Dock Agent 权限；缺省兼容为对话模式。 */
   permissionMode?: ChatPermissionMode;
@@ -74,6 +77,7 @@ export interface ChatSummary {
   title: string;
   model: string | null;
   turnCount: number;
+  sourceDocumentPath?: string;
   updatedAt: string;
   /** 末次持久化时的流式状态标记。 */
   status: ChatSessionStatus;

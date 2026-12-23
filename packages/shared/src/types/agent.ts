@@ -46,7 +46,13 @@ export interface AgentRunRequest {
 export type AgentRunEvent =
   | { type: 'start'; model: string }
   | { type: 'fallback'; runtime: AgentRuntimeKind }
-  | { type: 'context'; sources: unknown[]; degraded: boolean; retrievalModel?: string | null }
+  | {
+      type: 'context';
+      sources: unknown[];
+      degraded: boolean;
+      retrievalModel?: string | null;
+      knowledgeStatus?: 'unauthorized' | 'no-match' | 'no-enabled-skills';
+    }
   | { type: 'delta'; text: string }
   | { type: 'reasoningDelta'; text: string }
   | { type: 'tool'; tool: string; status: ToolActivityStatus; summary?: string }

@@ -3,7 +3,8 @@ import { DragHandle } from '@tiptap/extension-drag-handle';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { offset, shift } from '@floating-ui/dom';
 import { Plugin } from '@tiptap/pm/state';
-import { bindBlockDrop, type BlockDrag } from './block-reorder';
+import { bindBlockDrop, isListItem, type BlockDrag } from './block-reorder';
+import { mountListItemDragHandle } from './list-item-drag-handle';
 import type { Middleware } from '@floating-ui/dom';
 
 /**
@@ -89,9 +90,20 @@ export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHa
           view(view) {
             const host = view.dom.parentElement;
             if (!host) return {};
-            const topLevelDrag = () =>
-              drag && drag.doc.resolve(drag.from).depth === 0 ? drag : null;
-            const unbind = bindBlockDrop(view, host, topLevelDrag, finishDrag);
+            const managedDrag = () =>
+              drag &&
+              (drag.doc.resolve(drag.from).depth === 0 || isListItem(drag.doc.nodeAt(drag.from)))
+                ? drag
+                : null;
+            const unbind = bindBlockDrop(view, host, managedDrag, finishDrag);
+            const unmountListHandle = mountListItemDragHandle(
+              view,
+              host,
+              (listDrag) => {
+                drag = listDrag;
+              },
+              finishDrag,
+            );
             const crossFoldToggle = (event: MouseEvent) => {
               if (
                 event.relatedTarget instanceof Element &&
@@ -109,6 +121,7 @@ export function createKernelDragHandle(onClick?: DragHandleClick): typeof DragHa
                 view.dom.removeEventListener('mouseleave', crossFoldToggle, true);
                 host.removeEventListener('mouseleave', leaveHost);
                 unbind();
+                unmountListHandle();
               },
             };
           },

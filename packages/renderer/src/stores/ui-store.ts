@@ -13,6 +13,7 @@ interface UiState {
   sidebarCollapsed: boolean;
   activeSidebarPanelId: string | null;
   dockVisible: boolean;
+  aiChatFocusRequested: boolean;
   dockWidth: number;
   activeDockPanelId: string | null;
   /** 页面树折叠目录（vault 相对路径；持久化到 vault 配置，DEV-003） */
@@ -61,6 +62,7 @@ export const useUiStore = create<UiState>((set) => ({
   activeSidebarPanelId: null,
   // 与 defaultVaultLayout 一致：AI Dock 默认收起，状态栏/命令入口手动展开
   dockVisible: false,
+  aiChatFocusRequested: false,
   dockWidth: 320,
   activeDockPanelId: null,
   treeCollapsedDirs: [],

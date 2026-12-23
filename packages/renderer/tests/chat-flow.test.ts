@@ -14,9 +14,10 @@ interface StreamListener {
 
 const SESSION_PATH = `.nexnote/sessions/${'a'.repeat(64)}.txt`;
 
+const NEW_SESSION_PATH = `.nexnote/sessions/${'b'.repeat(64)}.txt`;
 function newSession(): ChatSession {
   return {
-    path: SESSION_PATH,
+    path: NEW_SESSION_PATH,
     meta: {
       id: 'c-1',
       title: '新对话',
@@ -53,7 +54,13 @@ const retrieval: RetrievalResponse = {
   ],
 };
 
-function installBridge(options: { failSave?: boolean } = {}) {
+function installBridge(
+  options: {
+    failSave?: boolean;
+    historyDocumentPath?: string;
+    cancel?: () => Promise<void>;
+  } = {},
+) {
   const listeners: Record<string, Set<StreamListener>> = {};
   const saveCalls: Array<{ session: ChatSession; status?: string; error?: string }> = [];
   const listQueries: Array<string | undefined> = [];
@@ -68,11 +75,13 @@ function installBridge(options: { failSave?: boolean } = {}) {
     title: '历史会话',
     model: null,
     turnCount: 2,
+    sourceDocumentPath: options.historyDocumentPath,
     updatedAt: '2026-09-01T00:00:00.000Z',
     status: 'cancelled',
   };
   (window as unknown as { nexnote: unknown }).nexnote = {
     invoke: vi.fn(async (channel: string, payload?: unknown) => {
+      if (channel === 'agent:cancel') await options.cancel?.();
       if (channel === 'chat:new') return { ok: true, data: newSession() };
       if (channel === 'chat:save') {
         const call = payload as { session: ChatSession; status?: string; error?: string };
@@ -101,7 +110,12 @@ function installBridge(options: { failSave?: boolean } = {}) {
           data: {
             ...newSession(),
             path: (payload as { path: string }).path,
-            meta: { ...newSession().meta, id: 'c-9', title: '历史会话' },
+            meta: {
+              ...newSession().meta,
+              id: 'c-9',
+              title: '历史会话',
+              sourceDocumentPath: options.historyDocumentPath,
+            },
             turns: [
               { role: 'user', content: '旧问' },
               { role: 'assistant', content: '' },
@@ -260,6 +274,104 @@ describe('对话 dock 运行时（JSONL 会话：流式 → 来源 → 自动保
     expect(payload?.selectionText).toBe('选中的这段文字');
     expect(payload?.docTitle).toBe('当前笔记');
     expect(payload?.docPath).toBe('当前笔记.md');
+  });
+
+  it('routes a document attachment away from an unrelated history session', async () => {
+    const bridge = installBridge();
+    const { runtime, store } = await loadModules();
+    runtime.initChatRuntime();
+    await runtime.openSession(SESSION_PATH);
+    store.useChatStore.getState().setInput('unsent A');
+    await runtime.openDocumentChat({
+      selectionText: 'paragraph B',
+      docTitle: 'B',
+      docPath: 'B.md',
+    });
+    const chat = store.useChatStore.getState();
+    expect(chat.active?.meta.sourceDocumentPath).toBe('B.md');
+    expect(chat.active?.turns).toEqual([]);
+    expect(chat.chips.map((chip) => chip.text)).toEqual(['paragraph B']);
+    expect(chat.input).toBe('');
+    expect(bridge.startCalls).toEqual([]);
+    await runtime.openSession(SESSION_PATH);
+    expect(store.useChatStore.getState().input).toBe('unsent A');
+    expect(store.useChatStore.getState().chips).toEqual([]);
+  });
+
+  it('reopens the recent session for the exact document path', async () => {
+    const bridge = installBridge({ historyDocumentPath: '资料/B.md' });
+    const { runtime, store } = await loadModules();
+    const opened = await runtime.openDocumentChat({
+      selectionText: 'another question about B',
+      docTitle: 'B',
+      docPath: '资料/B.md',
+    });
+    expect(opened).toBe(true);
+    const current = store.useChatStore.getState();
+    expect(current.active?.path).toBe(SESSION_PATH);
+    expect(current.active?.turns[0]?.content).toBe('旧问');
+    expect(current.chips.map((chip) => chip.path)).toEqual(['资料/B.md']);
+    expect(bridge.startCalls).toEqual([]);
+  });
+
+  it('blocks sending during a document session switch while the old stream is cancelling', async () => {
+    let release = () => {};
+    const cancellation = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const bridge = installBridge({ cancel: () => cancellation });
+    const { runtime, store } = await loadModules();
+    runtime.initChatRuntime();
+    await runtime.openSession(SESSION_PATH);
+    await runtime.sendMessage('question about A');
+    const opening = runtime.openDocumentChat({
+      selectionText: 'paragraph B',
+      docTitle: 'B',
+      docPath: 'B.md',
+    });
+    await vi.waitFor(() => {
+      const chat = store.useChatStore.getState();
+      expect(chat.switching).toBe(true);
+      expect(chat.streaming).toBe(false);
+    });
+    await runtime.sendMessage('do not send from old session');
+    release();
+    expect(await opening).toBe(true);
+    expect(bridge.startCalls).toHaveLength(1);
+    expect(store.useChatStore.getState().active?.turns).toEqual([]);
+    expect(store.useChatStore.getState().streaming).toBe(false);
+  });
+
+  it('does not label text from the old editor with the next document path', async () => {
+    installBridge();
+    const { store } = await loadModules();
+    const { useTabStore } = await import('../src/stores/tab-store');
+    const { registerEditor } = await import('../src/editor/active-editor');
+    const { refreshAutoDocumentChip } = await import('../src/features/ai/chat/chat-context-bridge');
+    const { createEditor } = await import('@nexnote/kernel');
+    const host = document.createElement('div');
+    document.body.append(host);
+    const retainedEditor = createEditor(host, {
+      initialMarkdown: 'A private note',
+      dragHandle: false,
+    });
+    const registration = registerEditor(retainedEditor, 'a');
+    const tabs = [
+      { id: 'a', kind: 'page' as const, title: 'A', pagePath: 'private/A.md', createdAt: 1 },
+      { id: 'b', kind: 'page' as const, title: 'B', pagePath: 'public/B.md', createdAt: 2 },
+    ];
+    try {
+      useTabStore.setState({ tabs, activeTabId: 'a' });
+      refreshAutoDocumentChip();
+      expect(store.useChatStore.getState().chips[0]).toMatchObject({ path: 'private/A.md' });
+      useTabStore.setState({ activeTabId: 'b' });
+      refreshAutoDocumentChip();
+      expect(store.useChatStore.getState().chips).toEqual([]);
+    } finally {
+      registration.unregister();
+      retainedEditor.destroy();
+      host.remove();
+    }
   });
 
   it('en-US：会话自动保存失败按词典成文并进入 chat store error', async () => {

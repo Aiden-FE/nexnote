@@ -18,6 +18,7 @@ import type { SecretVault } from '../src/ai/secret-store';
 import { OpenAIProtocolAdapter } from '../src/ai/provider/openai';
 import type { ChatTool } from '../src/ai/provider/types';
 import { AgentGateway } from '../src/agent/gateway';
+import { SkillService } from '../src/skills/skill-service';
 import { AuditStore } from '../src/agent/audit-store';
 import { ToolRegistry } from '../src/agent/tool-registry';
 import { createBuiltinTools } from '../src/agent/builtin-tools';
@@ -276,6 +277,59 @@ describe('DEV-032 SDK 原生工具循环', () => {
       expect(deps.doctor.diagnose).not.toHaveBeenCalled();
       expect(deps.doctor.execute).not.toHaveBeenCalled();
       expect(of('tool').some((e) => e.event.status === 'completed')).toBe(false);
+    },
+  );
+
+  it.each([false, true])(
+    'reports retrieval availability for an explicit skill when sharing is %s',
+    async (share) => {
+      const { ai, spy } = await configuredAi();
+      const dir = await tmp();
+      await writeFile(path.join(dir, 'travel.md'), 'Taxi fares require receipt TR-901.');
+      await writeFile(path.join(dir, 'excluded.md'), 'Taxi fares require secret EXCLUDED-904.');
+      const index = new LinkIndexService();
+      index.setRoot(dir);
+      const semantic = new SemanticService(
+        index,
+        ai,
+        async (texts) => texts.map(() => [1, 0]),
+        dir,
+      );
+      try {
+        semantic.sync();
+        semantic.command({ action: 'scope', share, include: [], exclude: ['excluded.md'] });
+        await vi.waitFor(() => expect(semantic.status.phase).toBe('ready'));
+        const retrieval = new RetrievalService({ index, semantic });
+        const retrieve = vi.fn(retrieval.retrieve.bind(retrieval));
+        const events: RunEvent[] = [];
+        const gateway = new AgentGateway({
+          ai,
+          tools: new ToolRegistry(knowledgeTools(index, retrieval, semantic)),
+          skills: new SkillService({ retrieve }),
+          knowledgeAccess: () => semantic.access,
+          audit: new AuditStore(),
+          sendEvent: (_channel, payload) => events.push(payload as RunEvent),
+        });
+        const { runId } = await gateway.run('chat', {
+          messages: [{ role: 'user', content: 'What does travel say about taxi fares?' }],
+          skillIds: ['builtin.retrieval'],
+        });
+        await waitForRun(events, runId);
+        expect(spy.count(CHAT_PATH)).toBe(1);
+        expect(retrieve).toHaveBeenCalledTimes(share ? 1 : 0);
+        const context = events.find((e) => e.event.type === 'context')?.event;
+        expect(context).toMatchObject(
+          share
+            ? { type: 'context', sources: [{ path: 'travel.md' }] }
+            : { type: 'context', knowledgeStatus: 'unauthorized', sources: [] },
+        );
+        const payload = JSON.stringify(mock.requests.at(-1)?.body);
+        expect(payload).not.toContain('EXCLUDED-904');
+        expect(payload.includes('TR-901')).toBe(share);
+      } finally {
+        semantic.close();
+        index.close();
+      }
     },
   );
 

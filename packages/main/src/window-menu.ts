@@ -13,6 +13,7 @@ export function buildApplicationMenuTemplate(
   const t = (key: string): string => translate(catalog, key, language);
   return [
     {
+      id: 'file',
       label: t('app.menu.file'),
       submenu: [
         {

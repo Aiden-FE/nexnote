@@ -79,6 +79,8 @@ describe('ChatService 会话内部 JSONL 存储（ADR-0007）', () => {
         },
       },
     ]);
+    a.meta.sourceDocumentPath = '研发/概念.md';
+    await chats.saveChat(a);
     const b = await saved('双链怎么用', [{ role: 'user', content: 'y' }]);
 
     // 模拟重启：新的服务实例只依赖磁盘上的 sessions 目录
@@ -86,6 +88,7 @@ describe('ChatService 会话内部 JSONL 存储（ADR-0007）', () => {
     const list = await restarted.listChats();
     expect(list.map((s) => s.title)).toEqual(['双链怎么用', '块编辑器是什么']);
 
+    expect(list.map((s) => s.sourceDocumentPath)).toEqual([undefined, '研发/概念.md']);
     const hits = await restarted.listChats('双链');
     expect(hits.map((s) => s.title)).toEqual(['双链怎么用']);
 
@@ -98,7 +101,7 @@ describe('ChatService 会话内部 JSONL 存储（ADR-0007）', () => {
     reopened.turns.push({ role: 'user', content: '再问一句' });
     await restarted.saveChat(reopened, 'streaming');
     const appended = await fs.readTextFile(a.path);
-    expect(appended.trim().split('\n')).toHaveLength(2);
+    expect(appended.trim().split('\n')).toHaveLength(3);
     const again = await new ChatService(
       new VaultFsService(() => vaultRoot),
       () => vaultRoot,

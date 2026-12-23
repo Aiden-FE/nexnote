@@ -13,6 +13,38 @@ export interface BlockDrag {
 interface BlockDrop {
   pos: number;
   y: number;
+  bounds?: DOMRect;
+}
+
+export function isListItem(node: ProseMirrorNode | null): boolean {
+  return node?.type.name === 'listItem' || node?.type.name === 'taskItem';
+}
+
+function findListItemDrop(view: EditorView, drag: BlockDrag, event: DragEvent): BlockDrop | null {
+  const source = drag.doc.resolve(drag.from);
+  if (source.parent.childCount < 2) return null;
+  const list = view.nodeDOM(source.before());
+  if (!(list instanceof HTMLElement)) return null;
+  const bounds = list.getBoundingClientRect();
+  const { clientX: x, clientY: y } = event;
+  const gutter =
+    Number.parseFloat(getComputedStyle(list.ownerDocument.documentElement).fontSize) * 2;
+  if (y < bounds.top || y > bounds.bottom || x < bounds.left - gutter || x > bounds.right)
+    return null;
+  // A nested list is its own sorting context.
+  const overList = event.target instanceof Element ? event.target.closest('ul,ol') : null;
+  if (overList && overList !== list) return null;
+  let before: BlockDrop | null = null;
+  let after: BlockDrop | null = null;
+  source.parent.forEach((item, offset) => {
+    const pos = source.start() + offset;
+    const row = view.nodeDOM(pos);
+    if (!(row instanceof HTMLElement) || before) return;
+    const rect = row.getBoundingClientRect();
+    if (y < (rect.top + rect.bottom) / 2) before = { pos, y: rect.top, bounds };
+    else after = { pos: pos + item.nodeSize, y: rect.bottom, bounds };
+  });
+  return before ?? after;
 }
 
 /** Resolve a vertical pointer position to a boundary between visible top-level blocks. */
@@ -51,6 +83,10 @@ export function moveBlockNode(tr: Transaction, from: number, pos: number): numbe
   if (pos >= from && pos <= end) return null;
 
   const dest = tr.doc.resolve(pos);
+  if (isListItem(node)) {
+    const source = tr.doc.resolve(from);
+    if (source.parent !== dest.parent || source.start() !== dest.start()) return null;
+  }
   const index = dest.index();
   if (dest.parent.type.name === 'toggle' && index === 0) return null;
   if (!dest.parent.canReplaceWith(index, index, node.type)) return null;
@@ -75,7 +111,9 @@ export function bindBlockDrop(
 
   const target = (event: DragEvent, drag: BlockDrag): BlockDrop | null => {
     if (!view.editable || drag.doc !== view.state.doc) return null;
-    const hit = findBlockDrop(view, event.clientY);
+    const hit = isListItem(drag.doc.nodeAt(drag.from))
+      ? findListItemDrop(view, drag, event)
+      : findBlockDrop(view, event.clientY);
     const size = drag.doc.nodeAt(drag.from)?.nodeSize ?? 0;
     if (!hit || (hit.pos >= drag.from && hit.pos <= drag.from + size)) return null;
     return hit;
@@ -84,7 +122,7 @@ export function bindBlockDrop(
   const dragover = (event: DragEvent) => {
     const drag = getDrag();
     if (!drag) return;
-    if (toggleSummaryAtDragTarget(event.target)) {
+    if (!isListItem(drag.doc.nodeAt(drag.from)) && toggleSummaryAtDragTarget(event.target)) {
       indicator.hidden = true;
       return;
     }
@@ -95,7 +133,7 @@ export function bindBlockDrop(
     indicator.hidden = !hit;
     if (!hit) return;
     const hostRect = host.getBoundingClientRect();
-    const content = view.dom.getBoundingClientRect();
+    const content = hit.bounds ?? view.dom.getBoundingClientRect();
     indicator.style.left = `${content.left - hostRect.left}px`;
     indicator.style.width = `${content.width}px`;
     indicator.style.top = `${hit.y - hostRect.top}px`;
@@ -104,7 +142,7 @@ export function bindBlockDrop(
   const drop = (event: DragEvent) => {
     const drag = getDrag();
     if (!drag) return;
-    if (toggleSummaryAtDragTarget(event.target)) {
+    if (!isListItem(drag.doc.nodeAt(drag.from)) && toggleSummaryAtDragTarget(event.target)) {
       indicator.hidden = true;
       return;
     }

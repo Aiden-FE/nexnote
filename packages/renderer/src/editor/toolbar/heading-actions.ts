@@ -76,6 +76,26 @@ export function blockHeadingCapability(kernel: EditorKernelInstance | null): {
   return { enabled: true };
 }
 
+export function toggleLevelFromAction(id: string): number | null {
+  const match = /^block:toggle:([0-6])$/.exec(id);
+  return match ? Number(match[1]) : null;
+}
+
+export function blockToggleRange(
+  kernel: EditorKernelInstance | null,
+): { from: number; to: number } | null {
+  if (!kernel?.editor.isEditable) return null;
+  const { $from, $to } = kernel.editor.state.selection;
+  if (!$from.depth || $from.depth !== $to.depth || $from.start() !== $to.start()) return null;
+  const summary = $from.parent;
+  if (summary.type.name !== 'paragraph' && summary.type.name !== 'heading') return null;
+  const container = $from.node(-1);
+  if (container.type.name !== 'doc' && container.type.name !== 'toggle') return null;
+  const depth =
+    container.type.name === 'toggle' && $from.index(-1) === 0 ? $from.depth - 1 : $from.depth;
+  return { from: $from.before(depth), to: $from.after(depth) };
+}
+
 export function applyBlockTypeAction(kernel: EditorKernelInstance, id: string): boolean {
   const capability = blockHeadingCapability(kernel);
   if (!capability.enabled) return false;

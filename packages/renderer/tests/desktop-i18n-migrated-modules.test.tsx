@@ -126,16 +126,22 @@ describe('ADR-0023 阶段②：已迁移模块真实渲染为 en-US', () => {
       </VaultContext.Provider>,
     );
     const text = container.textContent ?? '';
-    expect(text).toContain('Pages');
     expect(text).toContain('Settings');
-    expect(text).toContain('Switch knowledge base');
+    const labels = Array.from(container.querySelectorAll('[data-testid="app-sidebar"] button')).map(
+      (button) => button.getAttribute('aria-label') ?? button.getAttribute('title'),
+    );
+    expect(labels.some((label) => label?.startsWith('Close the current knowledge base'))).toBe(
+      true,
+    );
     // 四个内置侧栏面板标签都在注册表里，逐个核验 titleIsKey → 成文
     for (const label of ['Pages', 'Linked Mentions', 'Tags', 'Graph'])
-      expect(text).toContain(label);
+      expect(labels).toContain(label);
     // 侧栏框架自身（按钮/底栏）无中文；面板内部内容不在本断言
     expect(
-      container.querySelector('[data-testid="app-sidebar"] > .border-b, [data-tour="settings"]')
-        ?.textContent,
+      container
+        .querySelector('[data-testid="app-sidebar"] > .border-b, [data-tour="settings"]')
+        ?.querySelector('button')
+        ?.getAttribute('aria-label'),
     ).toBeTruthy();
     expect(
       container.querySelector('[data-tour="settings"]')?.closest('div')?.textContent,

@@ -882,6 +882,7 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'settings:search': settingsSearch,
   'settings:saveExportFile': settingsSaveExportFile,
   'app:showTabContextMenu': tabContextMenu,
+  'app:showFileMenu': object(['x', 'y'], [finiteNumberField('x'), finiteNumberField('y')]),
   'app:setUpdateChannel': updateChannel,
   'app:setUpdateSettings': updateSettingsPatch,
   // DOCX（DEV-098 撤销仓库内编辑后仅导入转块文档 / 导出）

@@ -31,6 +31,15 @@ const MIN_HEIGHT = 600;
 const DEFAULT_WIDTH = 1360;
 const DEFAULT_HEIGHT = 860;
 
+function popupAnchor(win: BrowserWindow, point: { x: number; y: number }) {
+  const zoom = win.webContents.getZoomFactor();
+  const { width, height } = win.getContentBounds();
+  return {
+    x: Math.max(0, Math.min(width - 1, Math.round(point.x * zoom))),
+    y: Math.max(0, Math.min(height - 1, Math.round(point.y * zoom))),
+  };
+}
+
 /** 校验保存的窗口边界仍落在可用显示区内。 */
 function sanitizeBounds(saved: WindowBounds | null): WindowBounds | null {
   if (!saved) return null;
@@ -99,6 +108,8 @@ export class WindowManager {
         spellcheck: false,
       },
     });
+
+    if (process.platform === 'win32') win.setMenuBarVisibility(false);
 
     win.once('ready-to-show', () => {
       if (saved?.maximized) win.maximize();
@@ -221,14 +232,9 @@ export class WindowManager {
       const menu = Menu.buildFromTemplate(items);
       this.tabContextMenu = menu;
 
-      const zoom = win.webContents.getZoomFactor();
-      const [width, height] = win.getContentSize();
-      const anchor = (value: number, size: number): number =>
-        Math.max(0, Math.min(size - 1, Math.round(value * zoom)));
       menu.popup({
         window: win,
-        x: anchor(request.x, width),
-        y: anchor(request.y, height),
+        ...popupAnchor(win, request),
         callback: () => {
           if (this.tabContextMenu === menu) this.tabContextMenu = null;
           resolve(null);
@@ -237,12 +243,21 @@ export class WindowManager {
     });
   }
 
-  /** DEV-096：构建并设置原生应用菜单（macOS 系统菜单栏）。 */
+  showFileMenu(anchor: { x: number; y: number }, senderId: number): void {
+    const win = this.getMainWindow();
+    if (process.platform !== 'win32' || !win?.isVisible() || win.webContents.id !== senderId)
+      return;
+    const fileMenu = Menu.getApplicationMenu()?.getMenuItemById('file')?.submenu;
+    fileMenu?.popup({ window: win, ...popupAnchor(win, anchor) });
+  }
+
+  /** Keep native menu accelerators on Windows while hiding the persistent menu bar. */
   buildApplicationMenu(): void {
     const send = (action: MenuAction): void => this.sendToMainWindow('menu:action', action);
     const template = buildApplicationMenuTemplate(getCurrentLanguage(), send);
     const menu = Menu.buildFromTemplate(template);
     Menu.setApplicationMenu(menu);
+    if (process.platform === 'win32') this.getMainWindow()?.setMenuBarVisibility(false);
     this.updateTrayMenu();
   }
 }

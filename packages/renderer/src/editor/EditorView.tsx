@@ -114,6 +114,9 @@ import {
 import {
   applyBlockTypeAction,
   blockHeadingCapability,
+  toggleLevelFromAction,
+  blockToggleRange,
+  COMPLEX_HEADING_SELECTION_REASON,
   headingLevelFromAction,
 } from './toolbar/heading-actions';
 import { parseBlockOutline, type OutlineEntry } from './outline';
@@ -1073,6 +1076,13 @@ export function EditorView({ tab }: EditorViewProps) {
       const { from, to } = v.state.selection;
       return from === to ? '' : v.state.doc.textBetween(from, to, '\n');
     };
+    const toggleLevel = toggleLevelFromAction(id);
+    if (toggleLevel !== null) {
+      const kernel = kernelRef.current;
+      const range = blockToggleRange(kernel);
+      if (kernel && range) kernel.convertBlock('toggle' + toggleLevel, range.from, range.to);
+      return;
+    }
     if (id === PARAGRAPH_ID || headingLevelFromAction(id) !== null) {
       if (kernelRef.current) applyBlockTypeAction(kernelRef.current, id);
       return;
@@ -1233,6 +1243,11 @@ export function EditorView({ tab }: EditorViewProps) {
         entries={blockToolbarEntries({
           sourceModeToggle: tab.format === 'markdown',
           headingState: blockHeadingState,
+          toggleState: {
+            disabled: () => !blockToggleRange(getActiveEditor()),
+            disabledReason: () =>
+              blockToggleRange(getActiveEditor()) ? undefined : t(COMPLEX_HEADING_SELECTION_REASON),
+          },
           inTable,
         })}
         onCommand={runToolbarCommand}

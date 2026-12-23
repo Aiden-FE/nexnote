@@ -1,22 +1,33 @@
 import { computeEditorActionContext } from '@nexnote/kernel';
 import { invoke } from '../../../lib/ipc';
-import { getActiveEditor } from '../../../editor/active-editor';
+import { getEditorForTab, subscribeActiveEditor } from '../../../editor/active-editor';
+import {
+  getSourceEditorForTab,
+  subscribeActiveSourceEditor,
+} from '../../../editor/source/active-source-editor';
 import { useTabStore } from '../../../stores/tab-store';
 import { titleFromPath } from '../../../editor/title-sync';
 import { useChatStore, nextChipId, type AskPayload } from './chat-store';
 import { tCurrent } from '@nexnote/shared';
 
 /** 当前激活 tab 中打开的页面（无则 null）。 */
-export function activePageRef(): { path: string; title: string } | null {
+export function activePageRef(): { tabId: string; path: string; title: string } | null {
   const { tabs, activeTabId } = useTabStore.getState();
-  const tab = tabs.find((t) => t.id === activeTabId) ?? tabs.at(-1);
+  const tab = tabs.find((t) => t.id === activeTabId);
   if (!tab || tab.kind !== 'page' || !tab.pagePath) return null;
-  return { path: tab.pagePath, title: tab.title || titleFromPath(tab.pagePath) };
+  return { tabId: tab.id, path: tab.pagePath, title: tab.title || titleFromPath(tab.pagePath) };
 }
 
 /** 读取当前活动编辑器的选区文本（折叠选区返回空串）。 */
 export function activeSelectionText(): string {
-  const kernel = getActiveEditor();
+  const page = activePageRef();
+  if (!page) return '';
+  const source = getSourceEditorForTab(page.tabId)?.view;
+  if (source) {
+    const { from, to } = source.state.selection.main;
+    return source.state.sliceDoc(from, to);
+  }
+  const kernel = getEditorForTab(page.tabId);
   if (!kernel) return '';
   const ctx = computeEditorActionContext(kernel.editor.view, 'selection');
   return ctx.target === 'selection' ? ctx.text : '';
@@ -30,8 +41,13 @@ export function refreshAutoDocumentChip(): void {
   const store = useChatStore.getState();
   const kept = store.chips.filter((c) => !(c.auto && c.kind === 'document'));
   const ref = activePageRef();
-  const markdown = getActiveEditor()?.getMarkdown() ?? '';
-  if (ref && markdown.trim()) {
+  const markdown = ref
+    ? (getSourceEditorForTab(ref.tabId)?.getText() ??
+      getEditorForTab(ref.tabId)?.getMarkdown() ??
+      '')
+    : '';
+  const source = store.active?.meta.sourceDocumentPath;
+  if (ref && (!source || source === ref.path) && markdown.trim()) {
     kept.push({
       id: nextChipId('doc'),
       kind: 'document',
@@ -42,6 +58,18 @@ export function refreshAutoDocumentChip(): void {
     });
   }
   store.setChips(kept);
+}
+
+export function watchAutoDocumentContext(): () => void {
+  refreshAutoDocumentChip();
+  const subscriptions = [
+    useTabStore.subscribe(refreshAutoDocumentChip),
+    subscribeActiveEditor(refreshAutoDocumentChip),
+    subscribeActiveSourceEditor(refreshAutoDocumentChip),
+  ];
+  return () => {
+    for (const unsubscribe of subscriptions) unsubscribe();
+  };
 }
 
 /** 「询问 AI」：把选区作为上下文 chip 加入。 */
@@ -66,6 +94,10 @@ export async function addPageContext(
   title: string,
   kind: 'page' | 'backlink',
 ): Promise<void> {
+  const { active, vaultRevision } = useChatStore.getState();
   const text = await invoke('fs:readTextFile', { path });
-  useChatStore.getState().addChip({ id: nextChipId(kind), kind, label: title, path, text });
+  const current = useChatStore.getState();
+  if (current.vaultRevision !== vaultRevision || current.active?.meta.id !== active?.meta.id)
+    return;
+  current.addChip({ id: nextChipId(kind), kind, label: title, path, text });
 }

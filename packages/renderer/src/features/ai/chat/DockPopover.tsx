@@ -76,7 +76,10 @@ export function DockPopover({
 
     updatePosition();
     const frame = requestAnimationFrame(updatePosition);
-    const onScroll = () => onClose();
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && popoverRef.current?.contains(event.target)) return;
+      onClose();
+    };
     const onResize = () => onClose();
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onResize);
@@ -96,6 +99,11 @@ export function DockPopover({
     window.dispatchEvent(new CustomEvent('dock-popover-open', { detail: id }));
     window.addEventListener('dock-popover-open', closeOther);
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        !(event.target instanceof Node) ||
+        (!popoverRef.current?.contains(event.target) && !triggerRef.current?.contains(event.target))
+      )
+        return;
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
@@ -105,7 +113,7 @@ export function DockPopover({
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       const items = Array.from(
         popoverRef.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), [role="menuitem"]',
+          'button:not(:disabled), input:not(:disabled), [role="menuitem"]:not(:disabled):not([aria-disabled="true"])',
         ) ?? [],
       );
       if (items.length === 0) return;
