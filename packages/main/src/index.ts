@@ -4,6 +4,7 @@ import { knowledgeTools } from './semantic/tools';
 import { app, net, powerMonitor, dialog, ipcMain, safeStorage, session, shell } from 'electron';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mkdirSync } from 'node:fs';
 import { AppStore } from './vault/app-store';
 import { VaultSession } from './vault/vault-session';
 import { VaultCoordinator } from './sync/coordinator';
@@ -58,6 +59,8 @@ function log(...args: unknown[]): void {
 // 冒烟模式：隔离 userData，保证每次运行都是干净首启动（走向导）
 if (isSmokeMode) {
   const smokeUserData = join(tmpdir(), `nexnote-smoke-${Date.now()}`);
+  // The single-instance lock is created before SmokeController.init() runs on Windows.
+  mkdirSync(smokeUserData, { recursive: true });
   app.setPath('userData', smokeUserData);
   log('smoke mode: userData isolated at', smokeUserData);
 }

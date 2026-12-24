@@ -60,6 +60,10 @@ interface Check {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** 宽屏常规窗口：大于 Relay compact 阈值 1280，验证三栏内联布局。 */
+const REGULAR_WINDOW = { width: 1360, height: 860 };
+/** 最小支持窗口：Relay 在此宽度使用 rail + 按需覆盖层。 */
+const MIN_WINDOW = { width: 960, height: 600 };
 
 function taskFirstLineCenter(root: Element): number | null {
   const checkbox = root.querySelector<HTMLInputElement>(
@@ -176,6 +180,16 @@ export async function runSmokeIfEnabled(): Promise<void> {
     );
 
     // ── 3. 首次工作区布局 ─────────────────────────────────────
+    // 冒烟窗口大小取决于 runner 显示器。先显式设到宽屏常规尺寸，再断言 Relay 的默认布局；
+    // 窄窗行为在工具栏段落用最小窗口单独验证。
+    const regularResize = await bridge.setWindowSize(REGULAR_WINDOW.width, REGULAR_WINDOW.height);
+    const regularReady = await waitFor(() => {
+      const app = document.querySelector('[data-smoke-ready="workspace"]');
+      return (
+        app?.getAttribute('data-compact') === 'false' &&
+        !!document.querySelector('[data-testid="right-dock"]')
+      );
+    }, 5_000);
     const treeRow = (rel: string): Element | null =>
       document.querySelector(`[data-testid="tree-row"][data-path="${CSS.escape(rel)}"]`);
     const sidebar = !!document.querySelector('[data-testid="app-sidebar"]');
@@ -183,9 +197,11 @@ export async function runSmokeIfEnabled(): Promise<void> {
     const dock = !!document.querySelector('[data-testid="right-dock"]');
     const statusbar = !!document.querySelector('[data-testid="status-bar"]');
     check(
-      '首次工作区为侧栏 + 单栏主区（Dock 默认关闭）',
-      sidebar && main && !dock,
-      `sb=${sidebar} main=${main} dock=${dock}`,
+      '宽屏首次工作区为 rail + 页面面板 + 单栏主区 + 默认展开 Dock',
+      regularResize.ok && regularReady && sidebar && main && dock,
+      `resize=${regularResize.ok} sb=${sidebar} main=${main} dock=${dock} compact=${document
+        .querySelector('[data-smoke-ready="workspace"]')
+        ?.getAttribute('data-compact')}`,
     );
     check(
       '主区只有一个 tab 栈（无分隔线 / 无第二 Pane）',
@@ -198,7 +214,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       '侧栏至少一个面板已注册（按合并后 DEV-003 实际面板为准）',
       document.querySelectorAll('[data-testid^="sidebar-panel-"]').length >= 1,
     );
-    check('Dock AI 面板已注册（默认收起）', dockPanelRegistry.get('ai-chat') !== undefined);
+    check('Dock AI 面板已注册（宽屏默认展开）', dockPanelRegistry.get('ai-chat') !== undefined);
     check(
       'Dock Git 时间线面板已注册（DEV-007）',
       dockPanelRegistry.get('git-timeline') !== undefined,
@@ -735,7 +751,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
           const clearTab = document.querySelector<HTMLButtonElement>('[data-testid="color-clear"]');
           if (!clearTab) return 'no-clear';
           clearTab.click();
-          const markdown = await readSaved(value => !hasTextColor(value) && !hasHighlight(value));
+          const markdown = await readSaved((value) => !hasTextColor(value) && !hasHighlight(value));
           const clearOk =
             !markdown.toLowerCase().includes('color: #e06666') &&
             !markdown.toLowerCase().includes('background-color: #ffd966');
@@ -1236,30 +1252,41 @@ export async function runSmokeIfEnabled(): Promise<void> {
     })();
     check('Tab 标题截断并以 title 展示完整名称', tabTooltipOk);
 
-    // 窄窗：主窗口收到最小宽度 + 侧栏最宽 + Dock 打开 → 编辑区极窄，动作必须收进「更多」。
-    // 恢复用常规尺寸（与主进程默认窗口一致），窄窗断言之外的用例继续在常规宽度下运行。
-    const REGULAR_WINDOW = { width: 1360, height: 860 };
-    useUiStore.getState().setDockVisible(true);
+    // Relay 窄窗（≤1280）：上下文面板与 Dock 改为按需覆盖层，不挤正文；960×600 下工具栏仍有充裕宽度。
+    // 恢复用常规尺寸，窄窗之外的用例继续在宽屏三栏布局运行。
     useUiStore.getState().setSidebarWidth(SIDEBAR_MAX_WIDTH);
-    const resized = await bridge.setWindowSize(960, 600);
+    const resized = await bridge.setWindowSize(MIN_WINDOW.width, MIN_WINDOW.height);
     check('冒烟可调整主窗口到最小尺寸', resized.ok, resized.error);
-    // A width from before the resize is not proof that ResizeObserver has run.
-    await waitFor(() => {
-      const row = toolbarActions();
-      return !!row && row.clientWidth > 0 && row.scrollWidth <= row.clientWidth + 1 &&
-        !!row.querySelector('[data-testid="toolbar-more"]');
+    const compactReady = await waitFor(() => {
+      const app = document.querySelector('[data-smoke-ready="workspace"]');
+      return app?.getAttribute('data-compact') === 'true';
     }, 5_000);
+    await sleep(200);
     const actionsRow = toolbarActions();
     check(
-      '窄窗下工具栏不横向裁切（单行保持）',
-      !!actionsRow && actionsRow.scrollWidth <= actionsRow.clientWidth + 1,
-      `scroll=${actionsRow?.scrollWidth ?? -1} client=${actionsRow?.clientWidth ?? -1}`,
+      'Relay 窄窗保持正文宽度，工具栏单行不裁切且 AI 入口常驻',
+      compactReady &&
+        !!actionsRow &&
+        actionsRow.clientWidth > 500 &&
+        actionsRow.scrollWidth <= actionsRow.clientWidth + 1 &&
+        !!document.querySelector('[data-testid="toolbar-entry-ai"]') &&
+        !document.querySelector('.nx-context-panel') &&
+        !document.querySelector('[data-testid="right-dock"]'),
+      `compact=${compactReady} scroll=${actionsRow?.scrollWidth ?? -1} client=${actionsRow?.clientWidth ?? -1}`,
     );
     const moreButton = (): HTMLButtonElement | null =>
       document.querySelector<HTMLButtonElement>('[data-testid="toolbar-more"]');
-    check('窄窗下出现「更多」溢出入口', !!moreButton());
+    // 最小窗口下布局刻意不让工具栏被挤窄；为仍在真实渲染进程中覆盖 Priority+ 溢出，
+    // 临时把动作行可用的最大宽度限到 180px（不改产品布局，随后恢复）。这等价于旧窄窗下
+    // 主区被侧栏与 Dock 夹挤时动作行能得到的空间。
+    if (actionsRow) actionsRow.style.maxWidth = '180px';
+    const overflowReady = await waitFor(
+      () => !!moreButton() && !!actionsRow && actionsRow.clientWidth <= 181,
+      5_000,
+    );
+    check('工具栏可用宽度受限时出现「更多」溢出入口', overflowReady);
     check(
-      '窄窗下 AI 入口整体折叠（工具栏无 AI 触发器）',
+      '空间不足时 AI 入口整体折叠（工具栏无 AI 触发器）',
       !document.querySelector('[data-testid="toolbar-entry-ai"]'),
     );
 
@@ -1284,7 +1311,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       ...overflowGroups,
     ]);
     check(
-      '全部动作在窄窗下可达（工具栏或「更多」）',
+      '全部动作在空间受限时可达（工具栏或「更多」）',
       BLOCK_TOOLBAR_ACTIONS.every((id) => reachable.has(id)),
       [...reachable].join(' | '),
     );
@@ -1345,7 +1372,8 @@ export async function runSmokeIfEnabled(): Promise<void> {
     }
     check('溢出动作可从「更多」执行', overflowExecuted, overflowAction ?? '(none overflowed)');
 
-    // 恢复：Dock 收起、侧栏宽度还原、窗口尺寸还原。
+    // 恢复：撤掉测试限宽、Dock 收起、侧栏宽度还原、窗口尺寸还原。
+    if (actionsRow) actionsRow.style.maxWidth = '';
     useUiStore.getState().setDockVisible(false);
     useUiStore.getState().setSidebarWidth(260);
     await bridge.setWindowSize(REGULAR_WINDOW.width, REGULAR_WINDOW.height);
@@ -1763,9 +1791,14 @@ export async function runSmokeIfEnabled(): Promise<void> {
       );
       check(
         'Markdown H1 改名同步页面树与 Tab',
-        await waitFor(() => !!treeRow('源码模式改名页.md') && !treeRow(markdownPath) &&
-          useTabStore.getState().tabs.find((t) => t.pagePath === '源码模式改名页.md')?.title ===
-            '源码模式改名页',15000),
+        await waitFor(
+          () =>
+            !!treeRow('源码模式改名页.md') &&
+            !treeRow(markdownPath) &&
+            useTabStore.getState().tabs.find((t) => t.pagePath === '源码模式改名页.md')?.title ===
+              '源码模式改名页',
+          15000,
+        ),
       );
       const wikilinkReady = await waitFor(
         () => !!document.querySelector('[data-testid="live-preview"] [data-wikilink-target]'),
@@ -2029,8 +2062,12 @@ export async function runSmokeIfEnabled(): Promise<void> {
       // 反链角标：默认面板不变（页面树），角标只随激活文档出现
       check(
         '补全/角标不改变默认面板（仍为页面树）',
-        !!document.querySelector('[data-testid="sidebar-panel-pages"]') &&
-          !document.querySelector('[data-testid="sidebar-panel-backlinks"]'),
+        document
+          .querySelector('[data-testid="sidebar-panel-pages"]')
+          ?.getAttribute('aria-pressed') === 'true' &&
+          document
+            .querySelector('[data-testid="sidebar-panel-backlinks"]')
+            ?.getAttribute('aria-pressed') === 'false',
       );
       await openDocumentTab('源码模式跳转目标.md');
       const badgeOf = (): string | null =>
@@ -2455,12 +2492,14 @@ export async function runSmokeIfEnabled(): Promise<void> {
       renameTypedOk,
       `menu=${renameMenuOpen} btn=${!!renameMenuBtn} value=${renameInput?.value ?? '(none)'}`,
     );
-    const renameVisible = await waitFor(() => !!treeRow('研究/改名后.md') && !treeRow('研究/外部笔记.md'), 15000);
+    const renameVisible = await waitFor(
+      () => !!treeRow('研究/改名后.md') && !treeRow('研究/外部笔记.md'),
+      15000,
+    );
     const renamedLinkSource = await invoke('fs:readTextFile', { path: '链接源.md' });
     check(
       '重命名：树实时更新，wikilink 已替换',
-      renameVisible &&
-        renamedLinkSource.includes('[[改名后]]'),
+      renameVisible && renamedLinkSource.includes('[[改名后]]'),
       `linkSource=${renamedLinkSource.slice(-40)}`,
     );
     await waitFor(
@@ -2510,16 +2549,17 @@ export async function runSmokeIfEnabled(): Promise<void> {
       configRaw.includes('"treeCollapsedDirs"') && configRaw.includes('折叠测试'),
     );
 
-    // 侧栏宽度可调（验收：宽度可调）
+    // 侧栏宽度可调（验收：宽度可调）。Relay 的 app-sidebar 包含 58px rail + 内容面板；
+    // 这里断言调整前后的总宽增量等于请求的 40px，而不是把总宽误当面板宽。
     const widthBefore =
       document.querySelector('[data-testid="app-sidebar"]')?.getBoundingClientRect().width ?? 0;
-    useUiStore.getState().setSidebarWidth(widthBefore + 40);
+    useUiStore.getState().setSidebarWidth(useUiStore.getState().sidebarWidth + 40);
     await sleep(200);
     const widthAfter =
       document.querySelector('[data-testid="app-sidebar"]')?.getBoundingClientRect().width ?? 0;
     check(
       '侧栏宽度可调',
-      Math.abs(widthAfter - (widthBefore + 40)) < 2,
+      Math.abs(widthAfter - widthBefore - 40) < 2,
       `${widthBefore} -> ${widthAfter}`,
     );
     await capture('11-tree-final');
@@ -2579,28 +2619,39 @@ export async function runSmokeIfEnabled(): Promise<void> {
 
     const graphSurface = document.querySelector<HTMLElement>('.react-flow__renderer');
     if (graphSurface) {
-      check('图谱 2000 条边完成初始布局', await waitFor(
-        () => document.querySelectorAll('.react-flow__edge').length >= (graphSeed.links ?? 2000),
-        30000,
-      ));
+      check(
+        '图谱 2000 条边完成初始布局',
+        await waitFor(
+          () => document.querySelectorAll('.react-flow__edge').length >= (graphSeed.links ?? 2000),
+          30000,
+        ),
+      );
       // The initial full rebuild can finish before the watcher delivers the
       // same 500 additions. Check that batch separately from steady zoom FPS.
       let settledSince = 0;
       let lastIndex = useIndexStore.getState().status;
       let lastTree = usePageTreeStore.getState().entries;
-      check('图谱批量写入后页面树和索引均已就绪', await waitFor(() => {
-        const { graphStatus, status } = useIndexStore.getState();
-        const { entries } = usePageTreeStore.getState();
-        if (lastTree !== entries || status !== lastIndex || graphStatus !== 'ready' ||
-          status.phase !== 'ready' || entries.filter((e) => e.path.startsWith('graph/') && e.kind === 'file').length < 500) {
-          settledSince = 0;
-          lastTree = entries;
-          lastIndex = status;
-          return false;
-        }
-        settledSince ||= performance.now();
-        return performance.now() - settledSince >= 500;
-      }, 30000));
+      check(
+        '图谱批量写入后页面树和索引均已就绪',
+        await waitFor(() => {
+          const { graphStatus, status } = useIndexStore.getState();
+          const { entries } = usePageTreeStore.getState();
+          if (
+            lastTree !== entries ||
+            status !== lastIndex ||
+            graphStatus !== 'ready' ||
+            status.phase !== 'ready' ||
+            entries.filter((e) => e.path.startsWith('graph/') && e.kind === 'file').length < 500
+          ) {
+            settledSince = 0;
+            lastTree = entries;
+            lastIndex = status;
+            return false;
+          }
+          settledSince ||= performance.now();
+          return performance.now() - settledSince >= 500;
+        }, 30000),
+      );
       await new Promise<void>((resolve) => {
         let frames = 0;
         const ready = () => {
@@ -2619,7 +2670,10 @@ export async function runSmokeIfEnabled(): Promise<void> {
       const originalTransform = viewport?.style.transform;
       let zoomed = false;
       let cachedEdges = 0;
-      while (performance.now() - startedAt < durationMs || (wheels < 50 && performance.now() - startedAt < 5000)) {
+      while (
+        performance.now() - startedAt < durationMs ||
+        (wheels < 50 && performance.now() - startedAt < 5000)
+      ) {
         wheels += 1;
         const pane = document.querySelector<HTMLElement>('.react-flow__pane') ?? graphSurface;
         const tick = performance.now();
@@ -2641,7 +2695,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
         if (cache) cachedEdges = Math.max(cachedEdges, Number(cache.dataset.graphEdges));
       }
       const sample = { frames, wheels };
-      const fps = sample.frames * 1000 / (performance.now() - startedAt);
+      const fps = (sample.frames * 1000) / (performance.now() - startedAt);
       check(
         '500 节点 / 2000 边连续交互 FPS ≥ 30',
         fps >= 30 && sample.wheels >= 50 && zoomed && cachedEdges >= 2000,
@@ -2651,9 +2705,13 @@ export async function runSmokeIfEnabled(): Promise<void> {
         '缩放结束后恢复全部图谱矢量边',
         await waitFor(() => {
           const edges = viewport?.querySelector<HTMLElement>('.react-flow__edges');
-          return !!edges && !viewport?.querySelector('canvas[data-graph-edges]') &&
-            getComputedStyle(edges).opacity === '1' && getComputedStyle(edges).display !== 'none' &&
-            edges.querySelectorAll('.react-flow__edge-path').length >= (graphSeed.links ?? 2000);
+          return (
+            !!edges &&
+            !viewport?.querySelector('canvas[data-graph-edges]') &&
+            getComputedStyle(edges).opacity === '1' &&
+            getComputedStyle(edges).display !== 'none' &&
+            edges.querySelectorAll('.react-flow__edge-path').length >= (graphSeed.links ?? 2000)
+          );
         }),
       );
     } else {
