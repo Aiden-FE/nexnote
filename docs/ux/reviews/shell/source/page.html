@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>NexNote · 05 Shell 方向评审</title>
+  <link rel="icon" href="__FAVICON__">
+  <style>
+__CSS__
+  </style>
+</head>
+<body data-chrome="review">
+  <div class="icon-sprite-wrap" hidden aria-hidden="true">
+__ICON_SPRITE__
+  </div>
+  <main class="review-stage" aria-label="NexNote Shell 方向原型">
+    <section class="app-shell" id="app" aria-label="NexNote 桌面端原型"></section>
+  </main>
+
+  <aside class="review-bar" id="reviewBar" aria-label="原型评审控制">
+    <div class="review-id">
+      <span class="review-no">05</span>
+      <span><strong>Shell 方向评审</strong><small id="reviewSubtitle">Relay · 普通页面 · 亮色</small></span>
+      <button class="review-collapse" id="reviewCollapse" type="button" aria-label="收起评审控制" aria-expanded="true">−</button>
+    </div>
+    <div class="review-controls" id="reviewControls">
+      <div class="review-group" role="group" aria-label="方向">
+        <span class="review-label">方向</span>
+        <button type="button" data-review-set="direction" data-value="folio">Folio</button>
+        <button type="button" data-review-set="direction" data-value="relay">Relay</button>
+        <button type="button" data-review-set="direction" data-value="studio">Studio</button>
+      </div>
+      <div class="review-group" role="group" aria-label="场景">
+        <span class="review-label">场景</span>
+        <button type="button" data-review-set="scene" data-value="page">普通页</button>
+        <button type="button" data-review-set="scene" data-value="empty">空库</button>
+      </div>
+      <div class="review-group" role="group" aria-label="主题">
+        <span class="review-label">主题</span>
+        <button type="button" data-review-set="theme" data-value="light">亮色</button>
+        <button type="button" data-review-set="theme" data-value="dark">暗色</button>
+      </div>
+      <div class="review-group" role="group" aria-label="窗口">
+        <span class="review-label">窗口</span>
+        <button type="button" data-review-set="viewport" data-value="wide">1440+</button>
+        <button type="button" data-review-set="viewport" data-value="narrow">960×600</button>
+      </div>
+      <div class="review-group" role="group" aria-label="平台">
+        <span class="review-label">平台</span>
+        <button type="button" data-review-set="platform" data-value="win">Windows</button>
+        <button type="button" data-review-set="platform" data-value="mac">macOS</button>
+      </div>
+      <button type="button" class="review-link" id="cleanPreview">净屏预览</button>
+    </div>
+  </aside>
+  <div id="overlayRoot"></div>
+  <div id="toastRoot" class="toast-root" aria-live="polite"></div>
+  <script>window.__NX_ASSETS__ = __ASSET_JSON__; window.__NX_THEMES__ = __THEME_JSON__;</script>
+  <script>
+__JS__
+  </script>
+</body>
+</html>
