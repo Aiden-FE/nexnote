@@ -257,8 +257,6 @@ export function createEditor(
         if (node.attrs.blockId === targetBlockId) target = pos;
       });
       if (from < 0 || target < 0) return false;
-      const moving = doc.nodeAt(from)!;
-      const to = from + moving.nodeSize;
       const dest = target + (side === 'after' ? doc.nodeAt(target)!.nodeSize : 0);
       if (moveBlockNode(tr, from, dest) === null) return false;
       editor.view.dispatch(tr.scrollIntoView());

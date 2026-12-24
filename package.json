@@ -1,7 +1,7 @@
 {
   "name": "nexnote",
   "productName": "NexNote",
-  "version": "0.0.40",
+  "version": "0.0.43-alpha.8",
   "private": true,
   "description": "NexNote - local-first knowledge base desktop app (block editor x wikilinks x git x AI)",
   "author": "NexNote",
@@ -77,7 +77,11 @@
     "@napi-rs/keyring-darwin-x64": "1.3.0",
     "@napi-rs/keyring-linux-x64-gnu": "1.3.0",
     "@napi-rs/keyring-win32-x64-msvc": "1.3.0",
-    "dugite": "^3.2.3"
+    "dugite": "^3.2.3",
+    "sqlite-vec-darwin-arm64": "0.1.7",
+    "sqlite-vec-darwin-x64": "0.1.7",
+    "sqlite-vec-linux-x64": "0.1.7",
+    "sqlite-vec-windows-x64": "0.1.7"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.0",

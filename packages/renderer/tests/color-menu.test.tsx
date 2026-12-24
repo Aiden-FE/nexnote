@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { ColorMenu } from '../src/editor/toolbar/ColorMenu';
 import { FORMAT_TEXT_COLOR, FORMAT_BACKGROUND_COLOR } from '../src/editor/interactions/format-ids';
 import { applyColorAction, runFormatAction } from '../src/editor/interactions/formatting';
-import { createEditor } from '@nexnote/kernel';
+import { createEditor, type EditorKernelInstance } from '@nexnote/kernel';
 import { setCurrentLanguage } from '@nexnote/shared';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,6 +18,7 @@ afterEach(() => {
     container.remove();
   });
   mountedRoots.length = 0;
+  mountedEditors.splice(0).forEach((kernel) => kernel.destroy());
   document.body.replaceChildren();
 });
 
@@ -34,6 +35,13 @@ const mountedRoots: Array<{
   root: ReturnType<typeof createRoot>;
   container: HTMLDivElement;
 }> = [];
+const mountedEditors: EditorKernelInstance[] = [];
+
+function createTestEditor(initialMarkdown: string): EditorKernelInstance {
+  const kernel = createEditor(document.createElement('div'), { initialMarkdown });
+  mountedEditors.push(kernel);
+  return kernel;
+}
 
 describe('字体颜色 / 背景色（验收问题 1）', () => {
   it('工具栏渲染单触发器，初始不展开面板', () => {
@@ -124,16 +132,14 @@ describe('字体颜色 / 背景色（验收问题 1）', () => {
   });
 
   it('非法色值与非颜色动作 id 被拒绝', () => {
-    const kernel = createEditor(document.createElement('div'), { initialMarkdown: '文本' });
+    const kernel = createTestEditor('文本');
     expect(applyColorAction(FORMAT_TEXT_COLOR, 'red', kernel)).toBe(false);
     expect(applyColorAction('format:bold', '#ff0000', kernel)).toBe(false);
     expect(applyColorAction(FORMAT_TEXT_COLOR, '#ff0000', null)).toBe(false);
   });
 
   it('applyColorAction 真实应用颜色到内核并可清除', () => {
-    const kernel = createEditor(document.createElement('div'), {
-      initialMarkdown: '一段彩色文字。',
-    });
+    const kernel = createTestEditor('一段彩色文字。');
     const pos = kernel.editor.state.doc.textContent.indexOf('彩色');
     act(() => {
       kernel.editor
@@ -157,9 +163,7 @@ describe('字体颜色 / 背景色（验收问题 1）', () => {
 
   it('未带色值的颜色命令打开选择器并选中对应 tab，选中文本后可应用背景色', () => {
     const onApply = vi.fn();
-    const kernel = createEditor(document.createElement('div'), {
-      initialMarkdown: '选中这一段。',
-    });
+    const kernel = createTestEditor('选中这一段。');
     const container = mount(
       <ColorMenu
         onApply={(id, color) => {

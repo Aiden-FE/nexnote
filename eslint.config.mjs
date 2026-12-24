@@ -14,6 +14,8 @@ export default tseslint.config(
       '.wt/**',
       'build/**',
       'scripts/**',
+      // 静态离线评审原型的源码由独立的浏览器回归脚本验证，不参与产品构建。
+      'docs/ux/reviews/**/source/**',
     ],
   },
   js.configs.recommended,

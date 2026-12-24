@@ -9,7 +9,9 @@ overrides:
   vite>esbuild: 0.27.7
 
 patchedDependencies:
-  '@fortune-sheet/core@1.0.4': 2e2bead8d1df2c11fe2300e4a9365d3a04ea4db393e418b125b7e703d998737b
+  '@fortune-sheet/core@1.0.4':
+    hash: 2e2bead8d1df2c11fe2300e4a9365d3a04ea4db393e418b125b7e703d998737b
+    path: patches/@fortune-sheet__core@1.0.4.patch
 
 importers:
 
@@ -143,6 +145,18 @@ importers:
       dugite:
         specifier: ^3.2.3
         version: 3.2.3
+      sqlite-vec-darwin-arm64:
+        specifier: 0.1.7
+        version: 0.1.7
+      sqlite-vec-darwin-x64:
+        specifier: 0.1.7
+        version: 0.1.7
+      sqlite-vec-linux-x64:
+        specifier: 0.1.7
+        version: 0.1.7
+      sqlite-vec-windows-x64:
+        specifier: 0.1.7
+        version: 0.1.7
 
   apps/website:
     dependencies:
