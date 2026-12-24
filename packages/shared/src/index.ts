@@ -14,6 +14,7 @@ export * from './markdown/wikilink';
 export * from './markdown/links';
 export * from './markdown/code-languages';
 export * from './editor/editor-actions';
+export * from './theme-presets';
 // Settings utils（纯函数，主/渲染共用）
 export { mergeGlobalPatch, mergeVaultPatch, normalizeShortcut } from './settings/settings-utils';
 // 桌面端消息目录（ADR-0023）：语义 key + zh-CN / en-US 两份词典，主/渲染共用

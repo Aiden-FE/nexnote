@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { defaultVaultLayout } from './vault';
 
 describe('defaultVaultLayout', () => {
-  it('首次打开为单 tab 栈且默认关闭 Dock（DEV-020 移除 split 字段）', () => {
+  it('05 · Relay：宽屏默认打开上下文台，保留单 tab 栈并移除旧 split 字段', () => {
     const layout = defaultVaultLayout() as unknown as Record<string, unknown>;
 
-    expect(layout.dockVisible).toBe(false);
+    expect(layout.dockVisible).toBe(true);
+    expect(layout.dockWidth).toBe(340);
     expect(layout.splitEnabled).toBeUndefined();
     expect(layout.splitRatio).toBeUndefined();
   });

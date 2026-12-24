@@ -2,74 +2,107 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* ── shadcn/ui 主题令牌（neutral 基色，oklch）────────────────── */
+/* ── 05 · Relay「指挥台」主题令牌 ────────────────────────────────
+   --nx-* 是 12 套主题的原始语义角色：ThemeProvider 按预设写到根节点。
+   这里保留 Relay 亮 / 暗基础值作为无脚本回退；旧 shadcn 名称全部只做别名。 */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-accent: oklch(0.95 0 0);
-}
+  --nx-bg: #eef1f7;
+  --nx-bg-elevated: #fafbfe;
+  --nx-bg-soft: #f0f3f9;
+  --nx-ink: #141b2e;
+  --nx-ink-2: #3e4961;
+  --nx-muted: #56637d;
+  --nx-line: #d9dfec;
+  --nx-line-strong: #b8c2d6;
+  --nx-accent: #a34420;
+  --nx-accent-ink: #fffaf5;
+  --nx-accent-soft: #fff0e9;
+  --nx-link: #3d4592;
+  --nx-focus: #6360d9;
+  --nx-ok: #1c7654;
+  --nx-ok-soft: #e4f2eb;
+  --nx-warn: #955e10;
+  --nx-danger: #b83e3f;
+  --nx-hover: #e5eaf4;
+  --nx-selection: #dcdffb;
+  --nx-paper: #fafbfe;
+  --nx-shadow-color: 15 23 42;
+  --nx-chrome-bg: #17203c;
+  --nx-chrome-fg: #f4f6fc;
+  --nx-chrome-line: #303c60;
+  --nx-chrome-muted: #9daac9;
+  --nx-mat: #e8edf5;
+  --nx-mat-glow: rgb(255 255 255 / 48%);
+  --nx-rail: #17203c;
+  --nx-rail-ink: #f4f6fc;
+  --nx-rail-muted: #9daac9;
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --sidebar: oklch(0.185 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-accent: oklch(0.25 0 0);
-}
+  --background: var(--nx-bg);
+  --foreground: var(--nx-ink);
+  --card: var(--nx-bg-elevated);
+  --card-foreground: var(--nx-ink);
+  --popover: var(--nx-bg-elevated);
+  --popover-foreground: var(--nx-ink);
+  --primary: var(--nx-accent);
+  --primary-foreground: var(--nx-accent-ink);
+  --secondary: var(--nx-bg-soft);
+  --secondary-foreground: var(--nx-ink);
+  --muted: var(--nx-bg-soft);
+  --muted-foreground: var(--nx-muted);
+  --accent: var(--nx-hover);
+  --accent-foreground: var(--nx-ink);
+  --destructive: var(--nx-danger);
+  --destructive-foreground: #fffaf5;
+  --border: var(--nx-line);
+  --input: var(--nx-line-strong);
+  --ring: var(--nx-focus);
+  --sidebar: var(--nx-bg-elevated);
+  --sidebar-foreground: var(--nx-ink);
+  --sidebar-border: var(--nx-line);
+  --sidebar-accent: var(--nx-hover);
 
-/* ── 编辑器桥接令牌：未来 TipTap/ProseMirror 样式只消费这些变量 ── */
-:root {
+  /* 编辑器桥接令牌：编辑内核只消费这些变量，不拥有主题实现。 */
   --editor-font-family: var(--font-sans);
   --editor-font-size: 16px;
   --editor-line-height: 1.75;
   --editor-content-width: 46rem;
-  --editor-muted-foreground: var(--muted-foreground);
-  --editor-code-background: var(--muted);
-  --editor-selection: oklch(0.7 0.12 250 / 25%);
-  --editor-link: oklch(0.546 0.245 262.881);
+  --editor-muted-foreground: var(--nx-ink-2);
+  --editor-code-background: var(--nx-bg-soft);
+  --editor-selection: var(--nx-selection);
+  --editor-link: var(--nx-link);
 }
 
 .dark {
-  --editor-selection: oklch(0.65 0.12 250 / 35%);
-  --editor-link: oklch(0.746 0.16 232.661);
+  --nx-bg: #0d1322;
+  --nx-bg-elevated: #121a2d;
+  --nx-bg-soft: #18223a;
+  --nx-ink: #edf1fb;
+  --nx-ink-2: #b5c0d8;
+  --nx-muted: #8390ab;
+  --nx-line: #24304b;
+  --nx-line-strong: #3b4867;
+  --nx-accent: #ff9671;
+  --nx-accent-ink: #2a150d;
+  --nx-accent-soft: #3e2b29;
+  --nx-link: #aaa8ff;
+  --nx-focus: #a8a5ff;
+  --nx-ok: #66caa0;
+  --nx-ok-soft: #18372f;
+  --nx-warn: #dfad62;
+  --nx-danger: #ff8d88;
+  --nx-hover: #202c47;
+  --nx-selection: #333c78;
+  --nx-paper: #121a2d;
+  --nx-shadow-color: 0 0 0;
+  --nx-chrome-bg: #080e1c;
+  --nx-chrome-fg: #eef2fc;
+  --nx-chrome-line: #263351;
+  --nx-chrome-muted: #8e9ab6;
+  --nx-mat: #0d1322;
+  --nx-mat-glow: rgb(46 65 114 / 28%);
+  --nx-rail: #080e1c;
+  --nx-rail-ink: #eef2fc;
+  --nx-rail-muted: #8e9ab6;
 }
 
 @theme inline {
@@ -97,8 +130,8 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent: var(--sidebar-accent);
   --font-sans:
-    system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+    var(--font-ui, 'Aptos', 'Segoe UI Variable Text', 'Segoe UI'), 'Noto Sans', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
 }
 
@@ -1406,4 +1439,702 @@
 .nexnote-markdown-preview .ProseMirror img {
   max-width: 100%;
   height: auto;
+}
+
+/* ── 05 · Settings → Appearance / theme library ─────────────────────
+   12 cards are the visible face of the single ThemeProvider token source. */
+.nx-theme-gallery {
+  color: var(--foreground);
+}
+
+.nx-theme-gallery-top {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.nx-theme-group-heading {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 16px 0 8px;
+}
+
+.nx-theme-gallery-top .nx-theme-group-heading {
+  margin: 0;
+}
+
+.nx-theme-group-heading strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.nx-theme-group-heading span {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.nx-theme-count {
+  background: var(--nx-accent-soft);
+  border-radius: 999px;
+  color: var(--nx-accent);
+  flex: 0 0 auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 4px 8px;
+}
+
+.nx-theme-grid {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.nx-theme-choice {
+  align-items: stretch;
+  background: var(--nx-bg-elevated);
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  color: var(--nx-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px;
+  position: relative;
+  text-align: left;
+  transition:
+    background 130ms ease,
+    border-color 130ms ease,
+    transform 130ms ease;
+}
+
+.nx-theme-choice:hover {
+  border-color: var(--nx-line-strong);
+  transform: translateY(-1px);
+}
+
+.nx-theme-choice.is-selected {
+  border-color: var(--nx-accent);
+  box-shadow: inset 0 0 0 1px var(--nx-accent);
+}
+
+.nx-theme-choice:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.nx-theme-choice[aria-busy='true'] {
+  cursor: progress;
+}
+
+.nx-theme-choice-check {
+  align-items: center;
+  background: var(--nx-bg-elevated);
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 50%;
+  color: var(--nx-accent-ink);
+  display: inline-flex;
+  height: 17px;
+  justify-content: center;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  transition:
+    background 130ms ease,
+    border-color 130ms ease,
+    color 130ms ease;
+  width: 17px;
+}
+
+.nx-theme-choice.is-selected .nx-theme-choice-check {
+  background: var(--nx-accent);
+  border-color: var(--nx-accent);
+  color: var(--nx-accent-ink);
+}
+
+.nx-theme-swatch {
+  background: var(--sw-bg);
+  border: 1px solid color-mix(in srgb, var(--sw-ink) 16%, transparent);
+  border-radius: 7px;
+  display: flex;
+  gap: 5px;
+  height: 67px;
+  overflow: hidden;
+  padding: 7px;
+  position: relative;
+}
+
+.nx-theme-choice.is-base .nx-theme-swatch {
+  gap: 4px;
+  height: 51px;
+  padding: 5px;
+}
+
+.nx-theme-swatch-rail {
+  background: var(--sw-rail);
+  border-radius: 4px;
+  flex: 0 0 21%;
+}
+
+.nx-theme-swatch-surface {
+  background: var(--sw-surface);
+  border-radius: 4px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 7px;
+}
+
+.nx-theme-choice.is-base .nx-theme-swatch-surface {
+  gap: 3px;
+  padding: 5px;
+}
+
+.nx-theme-swatch-line {
+  background: var(--sw-ink);
+  border-radius: 2px;
+  height: 4px;
+  opacity: 0.62;
+  width: 78%;
+}
+
+.nx-theme-swatch-line.is-short {
+  opacity: 0.28;
+  width: 45%;
+}
+
+.nx-theme-swatch-button {
+  background: var(--sw-accent);
+  border-radius: 4px;
+  height: 8px;
+  margin-top: 4px;
+  width: 34px;
+}
+
+.nx-theme-choice.is-base .nx-theme-swatch-button {
+  height: 6px;
+  margin-top: 2px;
+  width: 26px;
+}
+
+.nx-theme-swatch.is-system::after {
+  background: linear-gradient(110deg, transparent 0 54%, rgb(10 16 28 / 58%) 54% 100%);
+  border-radius: inherit;
+  content: '';
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.nx-theme-swatch-auto {
+  align-items: center;
+  background: rgb(16 22 34 / 76%);
+  border-radius: 50%;
+  bottom: 6px;
+  color: #f5f7ff;
+  display: inline-flex;
+  height: 21px;
+  justify-content: center;
+  position: absolute;
+  right: 6px;
+  width: 21px;
+  z-index: 1;
+}
+
+.nx-theme-choice-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nx-theme-choice-title {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 5px;
+  padding-right: 20px;
+}
+
+.nx-theme-choice-title strong {
+  color: var(--nx-ink);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.nx-theme-choice-title small {
+  color: var(--nx-muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 7.5px;
+  letter-spacing: 0.03em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.nx-theme-choice-desc {
+  color: var(--nx-muted);
+  display: -webkit-box;
+  font-size: 10px;
+  line-height: 1.5;
+  min-height: 30px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.nx-theme-gallery-note {
+  align-items: flex-start;
+  border-top: 1px solid var(--nx-line);
+  color: var(--nx-muted);
+  display: flex;
+  font-size: 10px;
+  gap: 6px;
+  line-height: 1.55;
+  margin-top: 15px;
+  padding-top: 11px;
+}
+
+@media (max-width: 760px) {
+  .nx-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-theme-choice {
+    transition: none;
+  }
+}
+
+/* ── 05 · Relay「指挥台」Shell ─────────────────────────────────────
+   结构：command bar → (rail + context panel | tabbed workspace | context deck) → status.
+   所有颜色只消费 --nx-* 语义角色，主题切换覆盖整个 Shell 与宿主令牌。 */
+.nx-workspace {
+  background: var(--nx-bg);
+  color: var(--nx-ink);
+}
+
+.nx-commandbar {
+  align-items: center;
+  background: var(--nx-chrome-bg);
+  border-bottom: 1px solid var(--nx-chrome-line);
+  color: var(--nx-chrome-fg);
+  display: flex;
+  flex: 0 0 47px;
+  gap: 10px;
+  height: 47px;
+  min-width: 0;
+  padding: 0 10px 0 14px;
+  position: relative;
+  z-index: 20;
+}
+
+.nx-commandbar-brand {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 0 2px 0 1px;
+}
+
+.nx-wordmark {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.nx-top-file,
+.nx-top-vault {
+  align-items: center;
+  background: transparent;
+  border-radius: 5px;
+  color: var(--nx-chrome-muted);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.nx-top-file:hover,
+.nx-top-vault:hover {
+  background: color-mix(in srgb, var(--nx-chrome-fg) 9%, transparent);
+  color: var(--nx-chrome-fg);
+}
+
+.nx-top-vault {
+  background: color-mix(in srgb, var(--nx-chrome-fg) 7%, transparent);
+  border: 1px solid var(--nx-chrome-line);
+  color: var(--nx-chrome-fg);
+}
+
+.nx-top-vault-name {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nx-top-search {
+  align-items: center;
+  background: color-mix(in srgb, var(--nx-chrome-fg) 8%, transparent);
+  border: 1px solid var(--nx-chrome-line);
+  border-radius: 7px;
+  color: var(--nx-chrome-muted);
+  display: flex;
+  flex: 1 1 auto;
+  font-size: 12px;
+  gap: 7px;
+  height: 31px;
+  margin: 0 auto;
+  max-width: 470px;
+  min-width: 128px;
+  padding: 0 7px 0 10px;
+  text-align: left;
+}
+
+.nx-top-search:hover {
+  background: color-mix(in srgb, var(--nx-chrome-fg) 12%, transparent);
+  color: var(--nx-chrome-fg);
+}
+
+.nx-top-search-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nx-top-kbd {
+  background: rgb(0 0 0 / 18%);
+  border: 1px solid var(--nx-chrome-line);
+  border-radius: 4px;
+  color: var(--nx-chrome-muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 9px;
+  line-height: 1.2;
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+
+.nx-top-search .nx-top-kbd {
+  margin-left: auto;
+}
+
+.nx-top-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.nx-ai-button {
+  align-items: center;
+  background: var(--nx-accent);
+  border-radius: 6px;
+  color: var(--nx-accent-ink);
+  display: inline-flex;
+  font-size: 11.5px;
+  font-weight: 650;
+  gap: 5px;
+  height: 29px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.nx-ai-button:hover {
+  filter: brightness(1.05);
+}
+
+.nx-ai-button .nx-top-kbd {
+  background: rgb(0 0 0 / 14%);
+  border: 0;
+  color: inherit;
+  opacity: 0.8;
+}
+
+.nx-top-settings-wrap {
+  display: inline-flex;
+}
+
+.nx-top-icon {
+  align-items: center;
+  background: transparent;
+  border-radius: 6px;
+  color: var(--nx-chrome-muted);
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  width: 30px;
+}
+
+.nx-top-icon:hover {
+  background: color-mix(in srgb, var(--nx-chrome-fg) 10%, transparent);
+  color: var(--nx-chrome-fg);
+}
+
+.nx-commandbar button:focus-visible,
+.nx-rail button:focus-visible,
+.nx-dock button:focus-visible {
+  outline: 2px solid var(--nx-focus);
+  outline-offset: 2px;
+}
+
+.nx-sidebar-shell {
+  background: var(--nx-bg-elevated);
+  border-right: 1px solid var(--nx-line);
+  display: flex;
+  flex: none;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  transition: width 160ms ease;
+}
+
+.nx-rail {
+  align-items: center;
+  background: var(--nx-chrome-bg);
+  border-right: 1px solid var(--nx-chrome-line);
+  color: var(--nx-chrome-muted);
+  display: flex;
+  flex: 0 0 58px;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 8px 4px 6px;
+  width: 58px;
+}
+
+.nx-rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nx-rail-spacer {
+  flex: 1;
+}
+
+.nx-rail-button {
+  align-items: center;
+  background: transparent;
+  border-radius: 7px;
+  color: var(--nx-chrome-muted);
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  font-size: 9.5px;
+  gap: 3px;
+  height: 49px;
+  justify-content: center;
+  line-height: 1.1;
+  position: relative;
+  width: 48px;
+}
+
+.nx-rail-button:hover {
+  background: color-mix(in srgb, var(--nx-chrome-fg) 8%, transparent);
+  color: var(--nx-chrome-fg);
+}
+
+.nx-rail-button.is-active {
+  background: color-mix(in srgb, var(--nx-chrome-fg) 11%, transparent);
+  color: var(--nx-chrome-fg);
+}
+
+.nx-rail-button.is-active::before {
+  background: var(--nx-accent);
+  border-radius: 0 2px 2px 0;
+  bottom: 9px;
+  content: '';
+  left: -4px;
+  position: absolute;
+  top: 9px;
+  width: 2px;
+}
+
+.nx-rail-label {
+  max-width: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nx-rail-badge {
+  position: absolute;
+  right: 2px;
+  top: 3px;
+  transform: scale(0.82);
+  transform-origin: top right;
+}
+
+.nx-context-panel {
+  background: var(--nx-bg-elevated);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.nx-context-head {
+  align-items: center;
+  border-bottom: 1px solid var(--nx-line);
+  display: flex;
+  flex: 0 0 44px;
+  gap: 7px;
+  height: 44px;
+  padding: 0 9px 0 13px;
+}
+
+.nx-dock {
+  border-color: var(--nx-line);
+  border-left: 1px solid var(--nx-line);
+}
+
+.nx-dock-head {
+  align-items: center;
+  border-bottom: 1px solid var(--nx-line);
+  display: flex;
+  flex: 0 0 41px;
+  gap: 3px;
+  height: 41px;
+  padding: 0 7px 0 11px;
+}
+
+.nx-dock-tab {
+  background: transparent;
+  border-radius: 5px;
+  color: var(--nx-muted);
+  font-size: 11.5px;
+  height: 27px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.nx-dock-tab:hover {
+  background: var(--nx-hover);
+  color: var(--nx-ink);
+}
+
+.nx-dock-tab.is-active {
+  background: var(--nx-bg-soft);
+  color: var(--nx-ink);
+  font-weight: 650;
+}
+
+.nx-main-surface {
+  background: var(--nx-bg-elevated);
+  color: var(--nx-ink);
+}
+
+.nx-status-bar {
+  background: var(--nx-chrome-bg);
+  border-color: var(--nx-chrome-line);
+  color: var(--nx-chrome-muted);
+  --accent: color-mix(in srgb, var(--nx-chrome-fg) 10%, transparent);
+  --accent-foreground: var(--nx-chrome-fg);
+  --border: var(--nx-chrome-line);
+  --destructive: var(--nx-danger);
+  --foreground: var(--nx-chrome-fg);
+  --muted-foreground: var(--nx-chrome-muted);
+  --primary: var(--nx-accent);
+  --ring: var(--nx-focus);
+}
+
+.nx-status-bar button:hover {
+  color: var(--nx-chrome-fg);
+}
+
+.nx-status-bar [data-testid='theme-toggle'] {
+  border: 0;
+}
+
+@media (max-width: 1120px) {
+  .nx-top-search {
+    flex: 0 0 34px;
+    justify-content: center;
+    margin-left: auto;
+    min-width: 34px;
+    padding: 0;
+    width: 34px;
+  }
+
+  .nx-top-search-label,
+  .nx-top-search .nx-top-kbd,
+  .nx-ai-label,
+  .nx-ai-button .nx-top-kbd {
+    display: none;
+  }
+
+  .nx-ai-button {
+    justify-content: center;
+    padding: 0;
+    width: 31px;
+  }
+
+  .nx-top-vault-name {
+    max-width: 86px;
+  }
+}
+
+@media (max-width: 700px) {
+  .nx-top-vault {
+    display: none;
+  }
+}
+
+/* ≤1280 px（data-compact）：导航 rail 与状态栏常驻，Sidebar 面板 / Dock 成为互斥的瞬时覆盖层；
+   不改写用户按 vault 持久化的宽屏布局偏好。 */
+.nx-compact-scrim {
+  display: none;
+}
+
+.nx-workspace[data-compact='true'] .nx-compact-scrim {
+  background: rgb(6 10 20 / 44%);
+  border: 0;
+  display: block;
+  inset: 0;
+  padding: 0;
+  position: absolute;
+  z-index: 30;
+}
+
+.nx-workspace[data-compact='true'] .nx-sidebar-shell {
+  overflow: visible;
+  position: relative;
+  transition: none;
+  width: 58px !important;
+  z-index: 31;
+}
+
+.nx-workspace[data-compact='true'] .nx-context-panel {
+  border-right: 1px solid var(--nx-line);
+  bottom: 0;
+  box-shadow: 16px 0 38px rgb(5 12 27 / 24%);
+  flex: 0 0 auto;
+  left: 58px;
+  position: absolute;
+  top: 0;
+  z-index: 32;
+}
+
+.nx-workspace[data-compact='true'] .nx-dock {
+  bottom: 0;
+  box-shadow: -16px 0 38px rgb(5 12 27 / 24%);
+  max-width: calc(100% - 58px);
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 32;
 }

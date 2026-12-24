@@ -8,9 +8,9 @@ import { gettingStartedDocsUrl } from '../../lib/product-docs';
 import { useI18n } from '../../lib/i18n';
 import { useVaultSettingsEffects } from '../../hooks/use-settings-effects';
 import { TranslationDefaultSettings } from '../ai/translation/TranslationDefaultSettings';
+import { ThemeGallery } from './ThemeGallery';
 import type {
   StartupBehavior,
-  ThemePreference,
   CodeTheme,
   ShortcutOverride,
   NetworkMode,
@@ -190,20 +190,21 @@ export function GeneralSection() {
         title={t('settings.appearance.title')}
         description={t('settings.appearance.description')}
       />
-      <Row
-        label={t('settings.appearance.theme')}
-        description={t('settings.appearance.theme.description')}
-      >
-        <Select
-          value={global.appearance.theme}
-          onChange={(v) => void setGlobal({ appearance: { theme: v as ThemePreference } })}
-          options={[
-            { value: 'system', label: t('settings.appearance.theme.system') },
-            { value: 'light', label: t('settings.appearance.theme.light') },
-            { value: 'dark', label: t('settings.appearance.theme.dark') },
-          ]}
-        />
-      </Row>
+      <section data-testid="appearance-theme-section" aria-labelledby="appearance-theme-title">
+        <div className="flex items-baseline justify-between gap-3">
+          <div>
+            <h3 id="appearance-theme-title" className="text-sm font-medium">
+              {t('settings.appearance.theme')}
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t('settings.appearance.theme.description')}
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 rounded-xl border bg-card p-3.5">
+          <ThemeGallery />
+        </div>
+      </section>
       <Row
         label={t('settings.appearance.language')}
         description={t('settings.appearance.language.description')}

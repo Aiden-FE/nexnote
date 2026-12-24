@@ -3,10 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setCurrentLanguage, type VaultInfo } from '@nexnote/shared';
-import { Sidebar } from '../src/shell/Sidebar';
+import { TopCommandBar } from '../src/shell/TopCommandBar';
 import { VaultContext } from '../src/shell/vault-context';
 import { useSettingsNav } from '../src/lib/open-settings';
 import { useTabStore } from '../src/stores/tab-store';
+import { useUiStore } from '../src/stores/ui-store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,6 +24,7 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.append(container);
   useSettingsNav.setState({ activeId: null });
+  useUiStore.setState({ dockVisible: true, compactMode: false, compactDockOpen: false });
   useTabStore.setState({
     tabs: [{ id: 'welcome', kind: 'welcome', title: '欢迎', createdAt: 1 }],
     activeTabId: 'welcome',
@@ -31,7 +33,7 @@ beforeEach(() => {
     root = createRoot(container);
     root.render(
       <VaultContext.Provider value={vault}>
-        <Sidebar />
+        <TopCommandBar />
       </VaultContext.Provider>,
     );
   });
@@ -44,13 +46,23 @@ afterEach(() => {
   setCurrentLanguage('zh-CN');
 });
 
-describe('左下角设置入口', () => {
-  it('打开并激活统一设置页，而不是侧栏内嵌 Git 设置', () => {
-    const button = container.querySelector<HTMLButtonElement>('[data-tour="settings"]');
+function renderBar(): void {
+  act(() => {
+    root?.render(
+      <VaultContext.Provider value={vault}>
+        <TopCommandBar />
+      </VaultContext.Provider>,
+    );
+  });
+}
+
+describe('Relay 顶栏全局入口', () => {
+  it('设置按钮打开并激活统一设置页，而不是内嵌 Git 设置', () => {
+    const button = container.querySelector<HTMLButtonElement>('[data-tour="settings"] button');
     expect(button).not.toBeNull();
+    expect(button?.getAttribute('aria-label')).toBe('打开设置');
 
     act(() => button!.click());
-
     expect(useSettingsNav.getState().activeId).toBeNull();
     const activeTab = useTabStore
       .getState()
@@ -59,18 +71,22 @@ describe('左下角设置入口', () => {
     expect(container.querySelector('[data-testid="git-settings"]')).toBeNull();
   });
 
-  it('en-US renders the settings entry from the message catalog without CJK residue', () => {
+  it('en-US renders settings/search/ai labels from the message catalog without CJK residue', () => {
     setCurrentLanguage('en-US');
-    act(() => {
-      root?.render(
-        <VaultContext.Provider value={vault}>
-          <Sidebar />
-        </VaultContext.Provider>,
-      );
-    });
-    const button = container.querySelector<HTMLButtonElement>('[data-tour="settings"]');
-    expect(button).not.toBeNull();
-    expect(button?.textContent).toBe('Settings');
-    expect(button?.textContent).not.toMatch(/\p{Script=Han}/u);
+    renderBar();
+    const button = container.querySelector<HTMLButtonElement>('[data-tour="settings"] button');
+    expect(button?.getAttribute('aria-label')).toBe('Open settings');
+    const search = container.querySelector<HTMLButtonElement>(
+      '[data-testid="shell-search-trigger"]',
+    );
+    expect(search?.getAttribute('aria-label')).toBe('Open command palette');
+    expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it('AI 入口始终存在并切换同一 Dock（默认可见的宽屏布局）', () => {
+    const ai = container.querySelector<HTMLButtonElement>('[data-testid="open-ai-dock"]');
+    expect(ai).not.toBeNull();
+    act(() => ai!.click());
+    expect(useUiStore.getState().dockVisible).toBe(false);
   });
 });

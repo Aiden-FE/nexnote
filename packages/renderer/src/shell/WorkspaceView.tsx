@@ -4,6 +4,8 @@ import { Sidebar } from './Sidebar';
 import { DockHost } from './DockHost';
 import { StatusBar } from './StatusBar';
 import { SplitView } from '../split/SplitView';
+import { TopCommandBar } from './TopCommandBar';
+import { useUiStore } from '../stores/ui-store';
 import { useVaultLayoutPersistence } from './layout-persistence';
 import { bindVaultFsEvents, usePageTreeStore } from '../stores/page-tree-store';
 import { useTabStore } from '../stores/tab-store';
@@ -19,6 +21,7 @@ import {
   importBinaryIn,
 } from '../features/sidebar/page-tree/ops';
 import { printActiveDocument } from '../print/collect-print-document';
+import { useI18n } from '../lib/i18n';
 
 /** DEV-096：原生菜单动作分发到渲染层 ops。 */
 function handleMenuAction(action: MenuAction): void {
@@ -46,7 +49,12 @@ function handleMenuAction(action: MenuAction): void {
 
 /** 工作区：三面板（侧栏 + 主内容 + 右侧 dock）+ 底部状态栏。 */
 export function WorkspaceView({ vault }: { vault: VaultInfo }) {
+  const t = useI18n();
   useVaultLayoutPersistence(vault);
+  const compactMode = useUiStore((s) => s.compactMode);
+  const overlayOpen = useUiStore(
+    (s) => s.compactMode && (s.compactSidebarOpen || s.compactDockOpen),
+  );
   const previewOnly = useTabStore((state) => {
     const tab = state.tabs.find((candidate) => candidate.id === state.activeTabId);
     return tab?.format === 'markdown' && (tab.markdownView ?? 'split') === 'preview';
@@ -54,6 +62,17 @@ export function WorkspaceView({ vault }: { vault: VaultInfo }) {
 
   // DEV-096：监听原生应用菜单动作（macOS 系统菜单栏 → main → renderer）。
   useEffect(() => onEvent('menu:action', handleMenuAction), []);
+
+  // 响应式只改瞬时可见性，不覆盖按知识库持久化的面板宽度 / 折叠偏好。
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    // 默认 Dock 展开后，1280 及以下把导航面板与 Dock 改为按需覆盖，避免正文被三栏挤窄。
+    const mq = matchMedia('(max-width: 1280px)');
+    const sync = (): void => useUiStore.getState().setCompactMode(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   // vault 就绪：拉取页面树 + 绑定 fs:changed / index:statusChanged（幂等，进程内一次）
   useEffect(() => {
@@ -67,8 +86,14 @@ export function WorkspaceView({ vault }: { vault: VaultInfo }) {
   }, [vault.root]);
 
   return (
-    <div data-smoke-ready="workspace" className="flex h-full w-full flex-col overflow-hidden">
-      <div className="flex min-h-0 min-w-0 flex-1">
+    <div
+      data-smoke-ready="workspace"
+      data-direction="relay"
+      data-compact={compactMode ? 'true' : 'false'}
+      className="nx-workspace flex h-full w-full flex-col overflow-hidden"
+    >
+      <TopCommandBar />
+      <div className="nx-workspace-body relative flex min-h-0 min-w-0 flex-1">
         <Sidebar />
         <main
           data-testid="main-content"
@@ -77,6 +102,14 @@ export function WorkspaceView({ vault }: { vault: VaultInfo }) {
         >
           <SplitView />
         </main>
+        {overlayOpen && (
+          <button
+            type="button"
+            className="nx-compact-scrim"
+            aria-label={t('shell.compact.dismiss')}
+            onClick={() => useUiStore.getState().dismissCompactOverlays()}
+          />
+        )}
         <DockHost />
       </div>
       <StatusBar />

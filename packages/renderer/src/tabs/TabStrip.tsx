@@ -177,7 +177,7 @@ export function TabStrip() {
         }
       }}
       onDragEnd={clearDragState}
-      className="flex h-9 shrink-0 items-stretch gap-px overflow-x-auto border-b px-1 pt-1"
+      className="flex h-[38px] shrink-0 items-center gap-1 overflow-x-auto border-b bg-[var(--nx-bg)] px-2"
     >
       {tabs.map((tab) => {
         const Icon = kindIcon[tab.kind] ?? FileText;
@@ -197,7 +197,7 @@ export function TabStrip() {
             data-dragging={draggingTabId === tab.id || undefined}
             role="tab"
             aria-selected={isActive}
-            tabIndex={0}
+            tabIndex={isActive ? 0 : -1}
             draggable
             onDragStart={(e) => onTabDragStart(e, tab.id)}
             onDragOver={(e) => onTabDragOver(e, tab.id)}
@@ -212,13 +212,35 @@ export function TabStrip() {
               }
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') setActiveTab(tab.id);
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setActiveTab(tab.id);
+                return;
+              }
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+              e.preventDefault();
+              const index = tabs.findIndex((candidate) => candidate.id === tab.id);
+              const next =
+                e.key === 'Home'
+                  ? tabs[0]
+                  : e.key === 'End'
+                    ? tabs[tabs.length - 1]
+                    : tabs[(index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+              if (!next) return;
+              setActiveTab(next.id);
+              requestAnimationFrame(() =>
+                document
+                  .querySelector<HTMLElement>(
+                    `[data-tab-identity="${CSS.escape(next.pagePath ?? `kind:${next.kind}`)}"]`,
+                  )
+                  ?.focus(),
+              );
             }}
             className={cn(
-              'group flex min-w-0 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 py-1 text-xs',
+              'group flex h-7 min-w-0 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11.5px] transition-colors',
               isActive
-                ? 'border-border bg-background text-foreground'
-                : 'border-transparent text-muted-foreground hover:bg-accent/50',
+                ? 'border-border bg-card font-medium text-foreground shadow-[0_1px_2px_rgb(24_38_73_/_9%)]'
+                : 'border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground',
               hintForTab?.side === 'before' && 'border-l-2 border-l-primary',
               hintForTab?.side === 'after' && 'border-r-2 border-r-primary',
             )}
@@ -236,7 +258,7 @@ export function TabStrip() {
                 e.stopPropagation();
                 closeTab(tab.id);
               }}
-              className="ml-0.5 hidden rounded p-0.5 hover:bg-accent group-hover:block"
+              className="ml-0.5 rounded p-0.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
             >
               <X className="size-3" />
             </button>
@@ -282,7 +304,7 @@ export function TabStrip() {
         title={t('tabs.newTab')}
         draggable={false}
         onClick={() => openTab({ kind: 'page', title: t('tabs.untitledPage') })}
-        className="my-auto ml-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+        className="my-auto ml-0.5 flex size-[27px] shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         <Plus className="size-3.5" />
       </button>

@@ -20,12 +20,15 @@ export function toggleAiChat(): void {
   const target = document.querySelector<HTMLElement>(
     '[data-testid="chat-input"], [data-testid="ai-dock-configure"]',
   );
-  if (ui.dockVisible && target && document.activeElement === target) {
+  const dockShown = ui.compactMode ? ui.compactDockOpen : ui.dockVisible;
+  const showingAi = dockShown && (!ui.activeDockPanelId || ui.activeDockPanelId === 'ai-chat');
+  if (showingAi) {
     ui.setDockVisible(false);
     const previous = focusBeforeChat;
     focusBeforeChat = null;
     requestAnimationFrame(() => {
-      if (useUiStore.getState().dockVisible) return;
+      const current = useUiStore.getState();
+      if (current.compactMode ? current.compactDockOpen : current.dockVisible) return;
       const restore = previous?.isConnected
         ? previous
         : document.querySelector<HTMLElement>('[data-testid="open-ai-dock"]');

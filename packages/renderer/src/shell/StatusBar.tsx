@@ -12,7 +12,7 @@ export function StatusBar() {
   return (
     <footer
       data-testid="status-bar"
-      className="flex h-7 shrink-0 items-center gap-3 border-t bg-muted/40 px-2.5 text-xs text-muted-foreground"
+      className="nx-status-bar flex h-7 shrink-0 items-center gap-3 border-t px-2.5 text-[11px]"
     >
       {left.map((item) => {
         const Content = item.render;

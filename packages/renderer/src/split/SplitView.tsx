@@ -1,8 +1,4 @@
-import { useEffect, useState } from 'react';
-import { Menu, Sparkles } from 'lucide-react';
-import { useUiStore } from '../stores/ui-store';
-import { toggleAiChat, useAiChatShortcutLabel } from '../features/ai/chat/ai-dock-command';
-import { ToolbarTooltip } from '../editor/toolbar/Tooltip';
+import { useEffect } from 'react';
 import { invoke } from '../lib/ipc';
 import { TabStrip } from '../tabs/TabStrip';
 import { useTabStore, isBinaryKind, type TabDescriptor } from '../stores/tab-store';
@@ -44,58 +40,6 @@ function TabContent({ tab }: { tab: TabDescriptor }) {
   }
 }
 
-function WorkspaceTabBar() {
-  const t = useI18n();
-  const [isWindows] = useState(() => navigator.platform.startsWith('Win'));
-  const dockVisible = useUiStore((s) => s.dockVisible);
-  const key = useAiChatShortcutLabel();
-  const label = t('command.ai.toggleChat');
-  const tooltip = key ? label + ' · ' + key : label;
-  return (
-    <div className="flex min-w-0 shrink-0 items-stretch">
-      {isWindows && (
-        <div className="flex shrink-0 items-center border-b px-1">
-          <ToolbarTooltip text={t('app.menu.file')}>
-            <button
-              type="button"
-              data-testid="app-file-menu"
-              aria-label={t('app.menu.file')}
-              aria-haspopup="menu"
-              className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-              onClick={(event) => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                void invoke('app:showFileMenu', { x: rect.left, y: rect.bottom }).catch(
-                  () => undefined,
-                );
-              }}
-            >
-              <Menu className="size-4" />
-            </button>
-          </ToolbarTooltip>
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
-        <TabStrip />
-      </div>
-      {!dockVisible && (
-        <div className="flex shrink-0 items-center border-b px-1">
-          <ToolbarTooltip text={tooltip}>
-            <button
-              type="button"
-              data-testid="open-ai-dock"
-              aria-label={label}
-              onClick={toggleAiChat}
-              className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <Sparkles className="size-4" />
-            </button>
-          </ToolbarTooltip>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** 主内容区只有一个 tab 栈。源码模式的双列布局在页面 tab 内部实现。 */
 export function SplitView() {
   const t = useI18n();
@@ -119,9 +63,13 @@ export function SplitView() {
   return (
     <section
       data-testid="workspace-tabs"
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      className="nx-main-surface flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <WorkspaceTabBar />
+      <div className="flex min-w-0 shrink-0 items-stretch">
+        <div className="min-w-0 flex-1">
+          <TabStrip />
+        </div>
+      </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {activeTab && !isBinaryKind(activeTab.kind) ? (
           <TabContent tab={activeTab} />

@@ -1,158 +1,152 @@
-import { PanelLeftClose, PanelLeftOpen, Settings2, LogOut } from 'lucide-react';
+import { Command, PanelLeftClose } from 'lucide-react';
 import { useRegistryItems, sidebarPanelRegistry } from '../registries';
-import { openSettings } from '../lib/open-settings';
 import { useUiStore } from '../stores/ui-store';
-import { useVault } from './vault-context';
+import { usePaletteStore } from '../stores/palette-store';
 import { useI18n } from '../lib/i18n';
-import { invoke } from '../lib/ipc';
 import { Resizer } from './Resizer';
 import { cn } from '../lib/utils';
 
 /**
- * 左侧栏：面板插槽（注册表驱动）+ 可折叠 + 宽度可调（拖拽/双击折叠）。
- * DEV-003（页面树）/ DEV-004（回链、标签）通过注册新面板接入，本组件不改。
+ * 05 · Relay Sidebar：深色导航 rail 始终可见，右侧是当前上下文面板。
+ * 面板仍由 sidebarPanelRegistry 驱动（页面 / 标签 / 反链 / 图谱 / 插件视图），
+ * 保留拖动、双击折叠与键盘调宽。
  */
 export function Sidebar() {
   const t = useI18n();
   const panels = useRegistryItems(sidebarPanelRegistry);
-  /** `titleIsKey` 时经消息目录成文，否则为已定稿文案（插件贡献）。 */
-  const panelTitle = (title: string, isKey: boolean | undefined): string =>
-    isKey ? t(title) : title;
   const {
     sidebarWidth,
     sidebarCollapsed,
+    compactMode,
+    compactSidebarOpen,
+    setCompactSidebarOpen,
     activeSidebarPanelId,
     setSidebarWidth,
-    toggleSidebar,
+    setSidebarCollapsed,
     setActiveSidebarPanel,
   } = useUiStore();
-  const vault = useVault();
-
+  const setPaletteOpen = usePaletteStore((s) => s.setOpen);
   const active = panels.find((p) => p.id === activeSidebarPanelId) ?? panels[0];
+  const activeId = active?.id ?? null;
   const ActiveContent = active?.render;
+  const ActiveIcon = active?.icon;
+  const panelTitle = (title: string, isKey: boolean | undefined): string =>
+    isKey ? t(title) : title;
 
-  if (sidebarCollapsed) {
-    return (
-      <aside
-        data-testid="app-sidebar"
-        data-collapsed="true"
-        className="flex h-full w-11 shrink-0 flex-col items-center gap-1 border-r bg-sidebar py-2 text-sidebar-foreground"
-      >
-        <button
-          type="button"
-          title={t('sidebar.expand')}
-          aria-label={t('sidebar.expand')}
-          onClick={() => toggleSidebar()}
-          className="rounded p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-        >
-          <PanelLeftOpen className="size-4" />
-        </button>
-        <div className="my-1 h-px w-6 bg-sidebar-border" />
-        {panels.map((panel) => {
-          const Icon = panel.icon;
-          return (
-            <button
-              key={panel.id}
-              type="button"
-              title={panelTitle(panel.title, panel.titleIsKey)}
-              onClick={() => setActiveSidebarPanel(panel.id)}
-              className="flex items-center gap-0.5 rounded p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-            >
-              <Icon className="size-4" />
-              {panel.renderBadge ? <panel.renderBadge /> : null}
-            </button>
-          );
-        })}
-      </aside>
-    );
-  }
+  const adjustWidth = (direction: 1 | -1, coarse: boolean): void => {
+    setSidebarWidth(useUiStore.getState().sidebarWidth + direction * (coarse ? 32 : 8));
+  };
+
+  const panelShown = compactMode ? compactSidebarOpen : !sidebarCollapsed;
+  const totalWidth = compactMode || sidebarCollapsed ? 58 : 58 + sidebarWidth;
 
   return (
     <>
       <aside
         data-testid="app-sidebar"
-        data-collapsed="false"
-        style={{ width: sidebarWidth }}
-        className="flex h-full shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground"
+        data-collapsed={panelShown ? 'false' : 'true'}
+        data-compact={compactMode ? 'true' : 'false'}
+        style={{ width: totalWidth }}
+        className="nx-sidebar-shell"
       >
-        <div className="flex min-h-9 shrink-0 items-center gap-1 border-b border-sidebar-border px-1.5">
-          <button
-            type="button"
-            title={t('sidebar.collapse')}
-            aria-label={t('sidebar.collapse')}
-            onClick={() => toggleSidebar()}
-            className="shrink-0 rounded p-1 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-          >
-            <PanelLeftClose className="size-4" />
-          </button>
-          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+        <nav className="nx-rail" aria-label={t('shell.rail.label')}>
+          <div className="nx-rail-group">
             {panels.map((panel) => {
+              const title = panelTitle(panel.title, panel.titleIsKey);
               const Icon = panel.icon;
-              const isActive = active?.id === panel.id;
+              const selected = activeId === panel.id;
               return (
                 <button
                   key={panel.id}
                   type="button"
-                  title={panelTitle(panel.title, panel.titleIsKey)}
-                  aria-label={panelTitle(panel.title, panel.titleIsKey)}
-                  aria-pressed={isActive}
-                  onClick={() => setActiveSidebarPanel(panel.id)}
-                  className={cn(
-                    'flex shrink-0 items-center gap-0.5 rounded p-1.5 text-xs',
-                    isActive
-                      ? 'bg-sidebar-accent text-foreground'
-                      : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground',
-                  )}
+                  data-testid={`sidebar-panel-${panel.id}`}
+                  title={title}
+                  aria-label={title}
+                  aria-pressed={selected}
+                  className={cn('nx-rail-button', selected && 'is-active')}
+                  onClick={() => {
+                    if (compactMode) {
+                      if (selected && compactSidebarOpen) setCompactSidebarOpen(false);
+                      else setActiveSidebarPanel(panel.id);
+                    } else if (selected && !sidebarCollapsed) setSidebarCollapsed(true);
+                    else setActiveSidebarPanel(panel.id);
+                  }}
                 >
-                  <Icon className="size-3.5" />
-                  {panel.renderBadge ? <panel.renderBadge /> : null}
+                  <Icon className="size-[18px] shrink-0" aria-hidden="true" />
+                  <span className="nx-rail-label">{title}</span>
+                  {panel.renderBadge ? (
+                    <span className="nx-rail-badge" aria-hidden="true">
+                      <panel.renderBadge />
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
           </div>
-        </div>
-
-        {/* 面板内容插槽 */}
-        <div className="min-h-0 flex-1 overflow-auto p-2.5 text-sm">
-          {ActiveContent ? (
-            <ActiveContent />
-          ) : (
-            <p className="text-muted-foreground">{t('sidebar.noPanel')}</p>
-          )}
-        </div>
-
-        {/* 底部：设置占位 + 切换 vault */}
-        <div className="flex items-center gap-1 border-t border-sidebar-border p-1.5">
+          <div className="nx-rail-spacer" />
           <button
             type="button"
-            data-tour="settings"
-            onClick={() => openSettings()}
-            title={t('sidebar.openSettings')}
-            className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+            className="nx-rail-button"
+            title={t('command.app.palette')}
+            aria-label={t('command.app.palette')}
+            onClick={() => setPaletteOpen(true)}
           >
-            <Settings2 className="size-3.5" />
-            {t('sidebar.settings')}
+            <Command className="size-[18px] shrink-0" aria-hidden="true" />
+            <span className="nx-rail-label">{t('shell.rail.commands')}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => void invoke('vault:close').catch(() => undefined)}
-            title={vault ? t('sidebar.switchVault') + ' · ' + vault.name : t('sidebar.switchVault')}
-            aria-label={
-              vault ? t('sidebar.switchVault') + ' · ' + vault.name : t('sidebar.switchVault')
-            }
-            className="ml-auto flex min-w-0 items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+        </nav>
+
+        {panelShown && (
+          <section
+            className="nx-context-panel"
+            style={{ width: sidebarWidth }}
+            aria-label={t('shell.context.landmark')}
           >
-            <LogOut className="size-3.5 shrink-0" />
-            <span className="truncate">{vault?.name ?? t('sidebar.switchVault.short')}</span>
-          </button>
-        </div>
+            <header className="nx-context-head">
+              {ActiveIcon && (
+                <ActiveIcon
+                  className="size-3.5 shrink-0 text-[var(--nx-muted)]"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                {active ? panelTitle(active.title, active.titleIsKey) : t('sidebar.noPanel')}
+              </span>
+              <button
+                type="button"
+                title={t('sidebar.collapse')}
+                aria-label={t('sidebar.collapse')}
+                onClick={() => {
+                  if (compactMode) setCompactSidebarOpen(false);
+                  else setSidebarCollapsed(true);
+                }}
+                className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <PanelLeftClose className="size-4" aria-hidden="true" />
+              </button>
+            </header>
+            <div
+              className="min-h-0 flex-1 overflow-auto p-2.5 text-sm"
+              data-testid="sidebar-panel-content"
+            >
+              {ActiveContent ? (
+                <ActiveContent />
+              ) : (
+                <p className="text-muted-foreground">{t('sidebar.noPanel')}</p>
+              )}
+            </div>
+          </section>
+        )}
       </aside>
-      <Resizer
-        orientation="vertical"
-        testId="sidebar-resizer"
-        onDrag={(movementX) => setSidebarWidth(useUiStore.getState().sidebarWidth + movementX)}
-        onDoubleClick={() => toggleSidebar()}
-      />
+      {panelShown && !compactMode && (
+        <Resizer
+          orientation="vertical"
+          testId="sidebar-resizer"
+          onDrag={(movementX) => setSidebarWidth(useUiStore.getState().sidebarWidth + movementX)}
+          onKeyAdjust={adjustWidth}
+          onDoubleClick={() => setSidebarCollapsed(true)}
+        />
+      )}
     </>
   );
 }

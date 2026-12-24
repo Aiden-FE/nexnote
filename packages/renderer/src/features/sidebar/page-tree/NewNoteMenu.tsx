@@ -1,48 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, FilePlus2 } from 'lucide-react';
-import { cn } from '../../../lib/utils';
+import { FileSpreadsheet, FileText, FolderPlus, GitBranch, Plus } from 'lucide-react';
 import { useI18n } from '../../../lib/i18n';
 
-/** DEV-084（DEV-098 撤销 docx 新建后仅 xlsx / xmind）。 */
-type NewNoteKind =
-  | { kind: 'note'; format: 'native-block' }
-  | { kind: 'note'; format: 'markdown' }
-  | { kind: 'binary'; binary: 'xlsx' }
-  | { kind: 'binary'; binary: 'xmind' };
+/** 主按钮默认新建块编辑页面；其余格式与目录从悬停菜单进入。 */
+export type NewNoteKind =
+  | { kind: 'note'; format: 'native-block' | 'markdown' }
+  | { kind: 'binary'; binary: 'xlsx' | 'xmind' }
+  | { kind: 'folder' };
 
 interface NewNoteMenuProps {
-  /** 按所选格式新建（Markdown / native-block / 空白 xlsx/xmind）。 */
+  /** 按所选格式新建（Markdown / native-block / 空白 xlsx/xmind）或新建目录。 */
   onPick(item: NewNoteKind): void;
 }
 
 /**
- * 「新建」下拉按钮（DEV-084 + DEV-096）：
- * - 与「导入」并列的「导入」下拉已撤掉，导入入口统一在顶栏「文件」菜单；
- * - 主按钮直接创建块编辑笔记（默认格式），箭头展开格式菜单（含空白 xlsx/xmind）；
- * - 键盘：↑/↓ 打开并在项间移动，Enter 选中，Esc/Tab 关闭。
+ * 05 · Relay 新建入口：
+ * - 筛选框后只有一个 + 图标；点击默认新建块编辑页面；
+ * - 指针悬停（或键盘聚焦）展开其他新建选项，菜单不抢走点击默认值；
+ * - 键盘 ArrowDown/Up 打开并聚焦首项，方向键移动，Enter 选择，Esc 关闭并回到 +
+ *   Tab/Shift+Tab 可自然进入 / 离开菜单。
  */
 export function NewNoteMenu({ onPick }: NewNoteMenuProps) {
   const t = useI18n();
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState({ x: 0, y: 0 });
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const openSource = useRef<'hover' | 'focus' | 'keyboard'>('hover');
 
   const close = (refocus: boolean): void => {
     setOpen(false);
     if (refocus) triggerRef.current?.focus();
   };
 
-  const openMenu = (): void => {
-    const rect = wrapRef.current?.getBoundingClientRect();
-    setAnchor({ x: rect?.left ?? 0, y: (rect?.bottom ?? 0) + 4 });
+  const openMenu = (source: 'hover' | 'focus' | 'keyboard'): void => {
+    openSource.current = source;
     setOpen(true);
   };
 
   useEffect(() => {
     if (!open) return;
-    itemRefs.current[0]?.focus();
+    if (openSource.current === 'keyboard') itemRefs.current[0]?.focus();
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
         setOpen(false);
@@ -91,55 +89,58 @@ export function NewNoteMenu({ onPick }: NewNoteMenuProps) {
   };
 
   return (
-    <div ref={wrapRef} className="flex items-center">
-      <button
-        type="button"
-        data-testid="tree-new-note"
-        title={t('sidebar.newMenu.newBlockShort')}
-        aria-label={t('sidebar.newMenu.newBlockShort')}
-        onClick={() => onPick({ kind: 'note', format: 'native-block' })}
-        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-      >
-        <FilePlus2 className="size-3.5" />
-      </button>
+    <div
+      ref={wrapRef}
+      className="relative flex shrink-0 items-center"
+      onMouseEnter={() => openMenu('hover')}
+      onMouseLeave={() => {
+        if (openSource.current === 'hover') setOpen(false);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
       <button
         ref={triggerRef}
         type="button"
-        data-testid="tree-new-note-menu"
-        title={t('sidebar.newMenu.chooseFormat')}
-        aria-label={t('sidebar.newMenu.chooseFormat')}
+        data-testid="tree-new-note"
+        title={t('sidebar.newMenu.hoverHint')}
+        aria-label={t('sidebar.newMenu.newBlockShort')}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => (open ? close(false) : openMenu())}
+        onFocus={() => {
+          if (!open) openMenu('focus');
+        }}
+        onClick={() => {
+          setOpen(false);
+          onPick({ kind: 'note', format: 'native-block' });
+        }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
-            openMenu();
+            openMenu('keyboard');
+            requestAnimationFrame(() => itemRefs.current[0]?.focus());
           }
         }}
-        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+        className="flex size-[30px] shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary focus-visible:border-primary focus-visible:bg-primary/10 focus-visible:text-primary"
       >
-        <ChevronDown className={cn('size-3 transition-transform', open && 'rotate-180')} />
+        <Plus className="size-4" aria-hidden="true" />
       </button>
       {open && (
         <div
           role="menu"
           aria-label={t('sidebar.newMenu.menuLabel')}
           data-testid="new-note-menu"
-          style={{ left: Math.min(anchor.x, Math.max(8, window.innerWidth - 240)), top: anchor.y }}
           onKeyDown={onMenuKeyDown}
-          className="fixed z-50 w-60 rounded-md border bg-popover p-1 text-popover-foreground shadow-lg"
+          className="absolute right-0 top-full z-50 w-60 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg"
         >
           {ITEMS.map((item, i) => {
             const label = t(item.labelKey);
             const description = t(item.descriptionKey);
-            const badge =
-              item.badge === 'MD' || item.badge === 'XLSX' || item.badge === 'XMIND'
-                ? item.badge
-                : t('sidebar.pageTree.blockBadge');
+            const Icon = item.icon;
             return (
               <button
-                key={item.labelKey}
+                key={item.testId}
                 ref={(el) => {
                   itemRefs.current[i] = el;
                 }}
@@ -151,17 +152,9 @@ export function NewNoteMenu({ onPick }: NewNoteMenuProps) {
                   onPick(item.value);
                   close(true);
                 }}
-                className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent"
+                className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent focus-visible:bg-accent"
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'mt-0.5 inline-flex w-7 shrink-0 items-center justify-center rounded px-1 py-0.5 text-[10px] font-medium',
-                    item.badgeClass,
-                  )}
-                >
-                  {badge}
-                </span>
+                <Icon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs">{label}</span>
                   <span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">
@@ -178,8 +171,7 @@ export function NewNoteMenu({ onPick }: NewNoteMenuProps) {
 }
 
 interface MenuItem {
-  badge: string;
-  badgeClass: string;
+  icon: typeof FileText;
   labelKey: string;
   descriptionKey: string;
   testId: string;
@@ -188,35 +180,31 @@ interface MenuItem {
 
 const ITEMS: MenuItem[] = [
   {
-    badge: 'sidebar.newMenu.newBlockBadge',
-    badgeClass: 'bg-primary/15 text-primary',
-    labelKey: 'sidebar.newMenu.newBlock',
-    descriptionKey: 'sidebar.newMenu.newBlock.description',
-    testId: 'new-note-native-block',
-    value: { kind: 'note', format: 'native-block' },
-  },
-  {
-    badge: 'MD',
-    badgeClass: 'bg-muted text-muted-foreground',
+    icon: FileText,
     labelKey: 'sidebar.newMenu.newMarkdown',
     descriptionKey: 'sidebar.newMenu.newMarkdown.description',
     testId: 'new-note-markdown',
     value: { kind: 'note', format: 'markdown' },
   },
   {
-    badge: 'XLSX',
-    badgeClass: 'bg-muted text-muted-foreground',
+    icon: FileSpreadsheet,
     labelKey: 'sidebar.newMenu.newXlsx',
     descriptionKey: 'sidebar.newMenu.newXlsx.description',
     testId: 'new-note-xlsx',
     value: { kind: 'binary', binary: 'xlsx' },
   },
   {
-    badge: 'XMIND',
-    badgeClass: 'bg-muted text-muted-foreground',
+    icon: GitBranch,
     labelKey: 'sidebar.newMenu.newXmind',
     descriptionKey: 'sidebar.newMenu.newXmind.description',
     testId: 'new-note-xmind',
     value: { kind: 'binary', binary: 'xmind' },
+  },
+  {
+    icon: FolderPlus,
+    labelKey: 'sidebar.pageTree.newFolder',
+    descriptionKey: 'sidebar.newMenu.newFolder.description',
+    testId: 'new-note-folder',
+    value: { kind: 'folder' },
   },
 ];

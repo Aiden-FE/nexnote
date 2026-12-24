@@ -243,6 +243,36 @@ commandRegistry.register({
 });
 
 commandRegistry.register({
+  id: 'theme.pick',
+  title: 'command.theme.pick',
+  category: 'command.category.theme',
+  keywords: [
+    'theme',
+    'appearance',
+    'parchment',
+    'mist',
+    'sage',
+    'rosewood',
+    'cobalt',
+    'ember',
+    'pine',
+    'mulberry',
+    'graphite',
+    '主题',
+    '暖纸',
+    '雾蓝',
+    '鼠尾草',
+    '玫瑰灰',
+    '深海',
+    '炭灯',
+    '深松',
+    '梅酒',
+    '石墨',
+  ],
+  run: () => openSettings('general'),
+});
+
+commandRegistry.register({
   id: 'vault.switch',
   title: 'command.vault.switch',
   category: 'command.category.vault',

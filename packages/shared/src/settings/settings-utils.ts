@@ -5,6 +5,7 @@ import type {
   VaultSettings,
   VaultSettingsPatch,
 } from '../types/settings';
+import { isThemePreference } from '../theme-presets';
 
 /**
  * Deep-merge a partial patch into settings, discarding explicit `undefined`
@@ -41,7 +42,9 @@ export function mergeGlobalPatch(base: GlobalSettings, patch: GlobalSettingsPatc
     ...result,
     appearance: {
       ...result.appearance,
-      theme: isTheme(result.appearance.theme) ? result.appearance.theme : base.appearance.theme,
+      theme: isThemePreference(result.appearance.theme)
+        ? result.appearance.theme
+        : base.appearance.theme,
       language:
         result.appearance.language === 'en-US' || result.appearance.language === 'zh-CN'
           ? result.appearance.language
@@ -271,10 +274,6 @@ function pruneUndefined<T extends Record<string, unknown>>(input: T): T {
 function clampInt(raw: unknown, min: number, max: number, fallback: number): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
   return Math.min(max, Math.max(min, Math.round(raw)));
-}
-
-function isTheme(value: unknown): value is GlobalSettings['appearance']['theme'] {
-  return value === 'light' || value === 'dark' || value === 'system';
 }
 
 function isCodeTheme(value: unknown): value is VaultSettings['editor']['codeTheme'] {

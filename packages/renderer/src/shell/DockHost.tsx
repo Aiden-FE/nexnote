@@ -1,33 +1,50 @@
+import { useCallback } from 'react';
 import { PanelRightClose } from 'lucide-react';
 import { useRegistryItems, dockPanelRegistry } from '../registries';
 import { useUiStore } from '../stores/ui-store';
 import { Resizer } from './Resizer';
 import { useI18n } from '../lib/i18n';
+import { cn } from '../lib/utils';
+
+const DOCK_ORDER = ['ai-chat', 'git-timeline', 'document-properties'];
 
 /**
- * 右侧 dock：面板插槽（注册表驱动）+ 可折叠 + 宽度可调。
- * DEV-012（AI 对话）通过注册 dock 面板接入，本组件不改。
+ * 05 · Relay Context Deck：右侧辅助面板切换为显式页签（AI / 版本 / 属性），
+ * 仍完全由 dockPanelRegistry 驱动，可关闭、可拖动 / 键盘调宽。
  */
 export function DockHost() {
   const t = useI18n();
   const panels = useRegistryItems(dockPanelRegistry);
-  /** `titleIsKey` 时经消息目录成文，否则为已定稿文案（插件贡献）。 */
+  const ordered = [...panels].sort((a, b) => {
+    const ai = DOCK_ORDER.indexOf(a.id);
+    const bi = DOCK_ORDER.indexOf(b.id);
+    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+  });
   const panelTitle = (title: string, isKey: boolean | undefined): string =>
     isKey ? t(title) : title;
   const {
-    dockVisible,
+    dockVisible: savedDockVisible,
+    compactMode,
+    compactDockOpen,
     dockWidth,
     activeDockPanelId,
     setDockWidth,
     toggleDock,
     setActiveDockPanel,
   } = useUiStore();
+  const dockVisible = compactMode ? compactDockOpen : savedDockVisible;
+
+  const adjustWidth = useCallback(
+    (direction: 1 | -1, coarse: boolean): void => {
+      setDockWidth(useUiStore.getState().dockWidth + direction * (coarse ? 32 : 8));
+    },
+    [setDockWidth],
+  );
 
   if (!dockVisible) return null;
 
-  const active = panels.find((p) => p.id === activeDockPanelId) ?? panels[0];
+  const active = ordered.find((p) => p.id === activeDockPanelId) ?? ordered[0];
   const ActiveContent = active?.render;
-  const ActiveIcon = active?.icon;
 
   return (
     <>
@@ -35,35 +52,55 @@ export function DockHost() {
         orientation="vertical"
         testId="dock-resizer"
         onDrag={(movementX) => setDockWidth(useUiStore.getState().dockWidth - movementX)}
+        onKeyAdjust={adjustWidth}
         onDoubleClick={() => toggleDock()}
       />
       <aside
         data-testid="right-dock"
         data-tour="ai-dock"
         style={{ width: dockWidth }}
-        className="flex h-full shrink-0 flex-col border-l bg-card text-card-foreground"
+        className="nx-dock flex h-full min-h-0 shrink-0 flex-col bg-card text-card-foreground"
       >
-        <div className="flex min-h-9 shrink-0 items-center gap-1.5 border-b px-2 text-xs">
-          {ActiveIcon && <ActiveIcon className="size-3.5 shrink-0 text-muted-foreground" />}
-          {active &&
-            (panels.length > 1 ? (
-              <select
-                value={active.id}
-                aria-label={t('dock.switchPanel')}
-                onChange={(event) => setActiveDockPanel(event.currentTarget.value)}
-                className="min-w-0 flex-1 truncate rounded bg-card p-1"
-              >
-                {panels.map((panel) => (
-                  <option value={panel.id} key={panel.id}>
-                    {panelTitle(panel.title, panel.titleIsKey)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="truncate font-medium">
-                {panelTitle(active.title, active.titleIsKey)}
-              </span>
-            ))}
+        <div className="nx-dock-head">
+          <div
+            role="tablist"
+            aria-label={t('shell.dock.tabsLabel')}
+            className="flex min-w-0 items-center gap-0.5"
+          >
+            {ordered.map((panel) => {
+              const selected = active?.id === panel.id;
+              const title = panelTitle(panel.title, panel.titleIsKey);
+              return (
+                <button
+                  key={panel.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  data-testid={`dock-tab-${panel.id}`}
+                  title={title}
+                  onClick={() => setActiveDockPanel(panel.id)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+                    event.preventDefault();
+                    const current = ordered.findIndex((candidate) => candidate.id === panel.id);
+                    const delta = event.key === 'ArrowRight' ? 1 : -1;
+                    const target = ordered[(current + delta + ordered.length) % ordered.length];
+                    if (!target) return;
+                    setActiveDockPanel(target.id);
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector<HTMLElement>(`[data-testid="dock-tab-${target.id}"]`)
+                        ?.focus(),
+                    );
+                  }}
+                  className={cn('nx-dock-tab', selected && 'is-active')}
+                >
+                  {title}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             title={t('dock.collapse')}
@@ -74,9 +111,9 @@ export function DockHost() {
                 document.querySelector<HTMLElement>('[data-testid="open-ai-dock"]')?.focus(),
               );
             }}
-            className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           >
-            <PanelRightClose className="size-4" />
+            <PanelRightClose className="size-4" aria-hidden="true" />
           </button>
         </div>
 

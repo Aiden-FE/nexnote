@@ -9,6 +9,8 @@ import {
   mergeVaultPatch,
   normalizeShortcut,
   uiLanguageFromSystem,
+  isThemePreference,
+  THEME_PRESETS,
   type AppLanguage,
   type GlobalSettings,
   type GlobalSettingsPatch,
@@ -150,7 +152,19 @@ export const SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: 'appearance.theme',
     sectionId: 'general',
     titleKey: 'settings.search.appearance.theme',
-    keywords: ['theme', 'dark', 'light', 'system', '暗色', '亮色', '系统'],
+    keywords: [
+      'theme',
+      'appearance',
+      'dark',
+      'light',
+      'system',
+      ...THEME_PRESETS.flatMap((theme) => [
+        theme.id,
+        theme.englishName,
+        translate(CATALOGS['zh-CN'], theme.labelKey, 'zh-CN'),
+        translate(CATALOGS['en-US'], theme.labelKey, 'en-US'),
+      ]),
+    ],
     scope: 'global',
   },
   {
@@ -454,12 +468,7 @@ export function normalizeStoredGlobal(
   return {
     version: 1,
     appearance: {
-      theme:
-        appearance.theme === 'light' || appearance.theme === 'dark'
-          ? appearance.theme
-          : appearance.theme === 'system'
-            ? appearance.theme
-            : base.appearance.theme,
+      theme: isThemePreference(appearance.theme) ? appearance.theme : base.appearance.theme,
       language:
         appearance.language === 'en-US' || appearance.language === 'zh-CN'
           ? appearance.language

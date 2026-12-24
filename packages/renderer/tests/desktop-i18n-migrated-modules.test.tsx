@@ -119,33 +119,23 @@ describe('ADR-0023 阶段②：已迁移模块真实渲染为 en-US', () => {
     expect(text).not.toMatch(/[一-鿿]/);
   });
 
-  it('侧栏框架：折叠/设置/切换入口与内置面板的标签为英文（titleIsKey 真实链路）', async () => {
+  it('侧栏 rail：内置面板与命令入口的标签为英文（titleIsKey 真实链路）', async () => {
     await render(
       <VaultContext.Provider value={vault}>
         <Sidebar />
       </VaultContext.Provider>,
     );
     const text = container.textContent ?? '';
-    expect(text).toContain('Settings');
+    expect(text).toContain('Commands');
     const labels = Array.from(container.querySelectorAll('[data-testid="app-sidebar"] button')).map(
       (button) => button.getAttribute('aria-label') ?? button.getAttribute('title'),
-    );
-    expect(labels.some((label) => label?.startsWith('Close the current knowledge base'))).toBe(
-      true,
     );
     // 四个内置侧栏面板标签都在注册表里，逐个核验 titleIsKey → 成文
     for (const label of ['Pages', 'Linked Mentions', 'Tags', 'Graph'])
       expect(labels).toContain(label);
-    // 侧栏框架自身（按钮/底栏）无中文；面板内部内容不在本断言
-    expect(
-      container
-        .querySelector('[data-testid="app-sidebar"] > .border-b, [data-tour="settings"]')
-        ?.querySelector('button')
-        ?.getAttribute('aria-label'),
-    ).toBeTruthy();
-    expect(
-      container.querySelector('[data-tour="settings"]')?.closest('div')?.textContent,
-    ).not.toMatch(/[一-鿿]/);
+    expect(labels).toContain('Open command palette');
+    // 侧栏 rail 自身按钮无中文；面板内部标题亦可读且已按词典成文。
+    expect(labels.filter(Boolean).join('\n')).not.toMatch(/[\u4e00-\u9fff]/);
   });
 
   it('命令面板：骨架与全部命令条目在 en-US 下成文（含空态）', async () => {

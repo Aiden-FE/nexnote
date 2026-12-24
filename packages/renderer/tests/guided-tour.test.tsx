@@ -203,6 +203,46 @@ describe('GuidedTour 目标定位与降级', () => {
     expect(document.querySelector('[data-testid="tour-card"]')).not.toBeNull();
   });
 
+  it('compact 下 ai-dock 步骤临时打开 Dock 覆盖层，离开时收起且保留宽屏偏好', () => {
+    useUiStore.setState({
+      compactMode: true,
+      compactDockOpen: false,
+      compactSidebarOpen: false,
+      dockVisible: true,
+    });
+    addTourTargets(TOUR_STEPS.map((step) => step.id));
+    mount(<GuidedTour />);
+    act(() => useUiStore.getState().setTourOpen(true));
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tour-next"]')?.click();
+    });
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tour-next"]')?.click();
+    });
+    expect(document.querySelector('[data-testid="tour-title"]')?.textContent).toBe(
+      zh(TOUR_STEPS[2]!.titleKey),
+    );
+    expect(useUiStore.getState()).toMatchObject({
+      compactDockOpen: true,
+      compactSidebarOpen: false,
+      dockVisible: true,
+    });
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tour-next"]')?.click();
+    });
+    expect(useUiStore.getState()).toMatchObject({
+      compactDockOpen: false,
+      compactSidebarOpen: false,
+      dockVisible: true,
+    });
+    useUiStore.setState({
+      compactMode: false,
+      compactDockOpen: false,
+      compactSidebarOpen: false,
+      dockVisible: true,
+    });
+  });
+
   it('文案面向用户，不含票据或开发词汇', () => {
     for (const language of ['zh-CN', 'en-US'] as const) {
       for (const step of TOUR_STEPS) {

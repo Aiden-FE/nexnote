@@ -74,6 +74,47 @@ describe('布局持久化的页签顺序（DEV-022）', () => {
     expect(useTabStore.getState().tabs.map(tabIdentity)).toEqual(['a.md', 'b.md', 'kind:welcome']);
   });
 
+  it('恢复：compact 下载入宽屏布局只恢复偏好，不自动展开 Dock / 上下文面板覆盖层', async () => {
+    useUiStore.setState({
+      compactMode: true,
+      compactSidebarOpen: false,
+      compactDockOpen: false,
+      sidebarWidth: 240,
+      sidebarCollapsed: true,
+      activeSidebarPanelId: 'pages',
+      dockVisible: false,
+      dockWidth: 320,
+    });
+    installBridge({
+      'vault:getLayout': () => ({
+        sidebarWidth: 280,
+        sidebarCollapsed: false,
+        activeSidebarPanelId: 'tags',
+        dockVisible: true,
+        dockWidth: 360,
+      }),
+    });
+    mountHarness();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(useUiStore.getState()).toMatchObject({
+      compactMode: true,
+      compactSidebarOpen: false,
+      compactDockOpen: false,
+      sidebarWidth: 280,
+      sidebarCollapsed: false,
+      activeSidebarPanelId: 'tags',
+      dockVisible: true,
+      dockWidth: 360,
+    });
+    // 宽屏恢复紧凑前保存的开关，而不是在 compact 留下的临时状态。
+    useUiStore.setState({ compactMode: false });
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: false, dockVisible: true });
+  });
+
   it('写回：拖拽重排后防抖保存 tabOrder 到 vault 布局', async () => {
     vi.useFakeTimers();
     try {

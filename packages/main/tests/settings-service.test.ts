@@ -274,6 +274,32 @@ describe('SettingsService', () => {
     expect(service.search('').length).toBe(0);
   });
 
+  it('05 · 主题预设名称进入设置搜索（双语目录，不硬编码中文到主进程）', () => {
+    const service = new SettingsService(filePath, 'zh-CN');
+    for (const query of [
+      '暖纸',
+      '雾蓝',
+      '鼠尾草',
+      '玫瑰灰',
+      '深海',
+      '炭灯',
+      '深松',
+      '梅酒',
+      '石墨',
+    ]) {
+      expect(
+        service.search(query).some((entry) => entry.id === 'appearance.theme'),
+        query,
+      ).toBe(true);
+    }
+    for (const query of ['parchment', 'sea mist', 'rosewood', 'cobalt', 'graphite']) {
+      expect(
+        service.search(query).some((entry) => entry.id === 'appearance.theme'),
+        query,
+      ).toBe(true);
+    }
+  });
+
   it('search 中英关键词互通（ADR-0023 双语索引）', () => {
     const service = new SettingsService(filePath, 'zh-CN');
     // 中文标题命中

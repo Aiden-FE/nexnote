@@ -20,11 +20,15 @@ export function useVaultLayoutPersistence(vault: VaultInfo | null): void {
       if (cancelled) return;
       const merged = { ...defaultVaultLayout(), ...layout };
       const ui = useUiStore.getState();
-      ui.setSidebarWidth(merged.sidebarWidth);
-      ui.setSidebarCollapsed(merged.sidebarCollapsed);
-      if (merged.activeSidebarPanelId) ui.setActiveSidebarPanel(merged.activeSidebarPanelId);
-      ui.setDockVisible(merged.dockVisible);
-      ui.setDockWidth(merged.dockWidth);
+      // 这份数据是宽屏偏好；不能调用 setDockVisible / setSidebarCollapsed 的 compact 分支，
+      // 否则新开窄窗时会因默认 Dock 展开而自动弹出覆盖层。
+      ui.restoreVaultLayout({
+        sidebarWidth: merged.sidebarWidth,
+        sidebarCollapsed: merged.sidebarCollapsed,
+        activeSidebarPanelId: merged.activeSidebarPanelId ?? null,
+        dockVisible: merged.dockVisible,
+        dockWidth: merged.dockWidth,
+      });
       ui.setTreeCollapsedDirs(merged.treeCollapsedDirs ?? []);
       ui.setTreeShowAllFiles(merged.treeShowAllFiles ?? false);
       ui.setTreeShowExtensions(merged.treeShowExtensions ?? false);

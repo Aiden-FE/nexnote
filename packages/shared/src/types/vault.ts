@@ -10,11 +10,7 @@ export interface VaultInfo {
 
 /** Vault 名称校验失败原因的稳定错误码（错误文案由 shared 消息目录成文）。 */
 export type VaultErrorCode =
-  | 'NAME_EMPTY'
-  | 'NAME_TOO_LONG'
-  | 'NAME_RESERVED'
-  | 'NAME_DOT_PREFIX'
-  | 'NAME_INVALID_CHARACTERS';
+  'NAME_EMPTY' | 'NAME_TOO_LONG' | 'NAME_RESERVED' | 'NAME_DOT_PREFIX' | 'NAME_INVALID_CHARACTERS';
 
 import { defaultVaultSettings, type VaultSettings } from './settings';
 
@@ -71,9 +67,9 @@ export function defaultVaultLayout(): VaultLayout {
     sidebarWidth: 260,
     sidebarCollapsed: false,
     activeSidebarPanelId: null,
-    // 首次打开保持「侧栏 + 单栏主区」：AI Dock 按需手动开启
-    dockVisible: false,
-    dockWidth: 320,
+    // 05 · Relay：宽屏默认同时给出上下文面板与 AI/版本/属性台；窄窗以瞬时 compact 状态收起。
+    dockVisible: true,
+    dockWidth: 340,
     treeCollapsedDirs: [],
     treeShowAllFiles: false,
     treeShowExtensions: false,

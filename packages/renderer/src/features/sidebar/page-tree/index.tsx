@@ -9,7 +9,6 @@ import {
   FileCode2,
   GitBranch,
   Folder,
-  FolderPlus,
   FolderTree,
   RefreshCw,
   Search,
@@ -293,25 +292,18 @@ function PageTreePanel() {
           onPick={(item) => {
             if (item.kind === 'note') {
               run(() => ops.createNoteIn('', item.format));
-            } else {
+            } else if (item.kind === 'binary') {
               // DEV-084：把空白 docx/xlsx/xmind 的创建也接入侧栏新建菜单
               // （顶栏「文件」菜单里同时提供一份，避免双入口歧义）。
               // ops.createBinaryIn 内部约定的类型是 'mindmap' 而非 'xmind'，
               // 在调用边界做一次映射，保持 NewNoteMenu 的展示语义。
               const binaryKind = item.binary === 'xmind' ? 'mindmap' : item.binary;
               run(() => ops.createBinaryIn(binaryKind, ''));
+            } else {
+              run(async () => void (await ops.createFolderIn('', entries)));
             }
           }}
         />
-        <button
-          type="button"
-          data-testid="tree-new-folder"
-          title={t('sidebar.pageTree.newFolder')}
-          onClick={() => run(async () => void (await ops.createFolderIn('', entries)))}
-          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <FolderPlus className="size-3.5" />
-        </button>
       </div>
       <div className="mb-1 flex items-center gap-1 text-[10px] text-muted-foreground">
         {tagChip}

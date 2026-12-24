@@ -1,7 +1,7 @@
 import type { UpdateChannel } from '../ipc/channels/app';
 import type { UiLanguage } from '../i18n/message-catalog';
+import type { ThemePreference } from '../theme-presets';
 
-export type ThemePreference = 'light' | 'dark' | 'system';
 export type AppLanguage = 'zh-CN' | 'en-US';
 export type { UpdateChannel };
 export type StartupBehavior = 'restore' | 'welcome' | 'specific-vault';

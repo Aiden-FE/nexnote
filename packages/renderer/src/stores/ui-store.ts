@@ -3,6 +3,15 @@ import type { PageJumpResult } from '@nexnote/shared';
 
 export type SearchRoute = { kind: 'fulltext' } | { kind: 'tag'; tag: string; paths: string[] };
 
+/** 按 vault 保存的宽屏布局偏好；恢复时不得顺带打开 compact 的瞬时覆盖层。 */
+export interface VaultUiLayoutPreferences {
+  sidebarWidth: number;
+  sidebarCollapsed: boolean;
+  activeSidebarPanelId: string | null;
+  dockVisible: boolean;
+  dockWidth: number;
+}
+
 export const SIDEBAR_MIN_WIDTH = 180;
 export const SIDEBAR_MAX_WIDTH = 480;
 export const DOCK_MIN_WIDTH = 240;
@@ -11,6 +20,10 @@ export const DOCK_MAX_WIDTH = 560;
 interface UiState {
   sidebarWidth: number;
   sidebarCollapsed: boolean;
+  /** 窗口 ≤1280 时的瞬时布局；不写入 vault 布局，宽屏仍保留用户的持久化开关。 */
+  compactMode: boolean;
+  compactSidebarOpen: boolean;
+  compactDockOpen: boolean;
   activeSidebarPanelId: string | null;
   dockVisible: boolean;
   aiChatFocusRequested: boolean;
@@ -33,6 +46,11 @@ interface UiState {
   /** ⌘K 命令面板注入的页面跳转结果（DEV-004 index:jumpTo） */
   jumpResults: PageJumpResult[];
   toggleSidebar(): void;
+  restoreVaultLayout(layout: VaultUiLayoutPreferences): void;
+  setCompactMode(compact: boolean): void;
+  setCompactSidebarOpen(open: boolean): void;
+  setCompactDockOpen(open: boolean): void;
+  dismissCompactOverlays(): void;
   setSidebarWidth(width: number): void;
   setSidebarCollapsed(collapsed: boolean): void;
   setActiveSidebarPanel(id: string): void;
@@ -59,11 +77,14 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 export const useUiStore = create<UiState>((set) => ({
   sidebarWidth: 260,
   sidebarCollapsed: false,
+  compactMode: false,
+  compactSidebarOpen: false,
+  compactDockOpen: false,
   activeSidebarPanelId: null,
   // 与 defaultVaultLayout 一致：AI Dock 默认收起，状态栏/命令入口手动展开
-  dockVisible: false,
+  dockVisible: true,
   aiChatFocusRequested: false,
-  dockWidth: 320,
+  dockWidth: 340,
   activeDockPanelId: null,
   treeCollapsedDirs: [],
   treeShowAllFiles: false,
@@ -75,28 +96,86 @@ export const useUiStore = create<UiState>((set) => ({
   jumpResults: [],
 
   toggleSidebar() {
-    set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed }));
+    set((s) =>
+      s.compactMode
+        ? { compactSidebarOpen: !s.compactSidebarOpen }
+        : { sidebarCollapsed: !s.sidebarCollapsed },
+    );
+  },
+  restoreVaultLayout(layout) {
+    set(() => ({
+      sidebarWidth: clamp(layout.sidebarWidth, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH),
+      sidebarCollapsed: layout.sidebarCollapsed,
+      activeSidebarPanelId: layout.activeSidebarPanelId,
+      dockVisible: layout.dockVisible,
+      dockWidth: clamp(layout.dockWidth, DOCK_MIN_WIDTH, DOCK_MAX_WIDTH),
+      // 面板 / Dock 的覆盖层是跨 vault 不继承的瞬时态；这里只恢复宽屏偏好。
+      compactSidebarOpen: false,
+      compactDockOpen: false,
+    }));
+  },
+  setCompactMode(compact) {
+    set((s) =>
+      s.compactMode === compact && (!compact || (!s.compactSidebarOpen && !s.compactDockOpen))
+        ? s
+        : {
+            compactMode: compact,
+            compactSidebarOpen: compact ? s.compactSidebarOpen : false,
+            compactDockOpen: compact ? s.compactDockOpen : false,
+          },
+    );
+  },
+  setCompactSidebarOpen(open) {
+    set((s) => ({ compactSidebarOpen: open, compactDockOpen: open ? false : s.compactDockOpen }));
+  },
+  setCompactDockOpen(open) {
+    set((s) => ({
+      compactDockOpen: open,
+      compactSidebarOpen: open ? false : s.compactSidebarOpen,
+    }));
+  },
+  dismissCompactOverlays() {
+    set({ compactSidebarOpen: false, compactDockOpen: false });
   },
   setSidebarWidth(width) {
     set(() => ({ sidebarWidth: clamp(width, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH) }));
   },
   setSidebarCollapsed(collapsed) {
-    set(() => ({ sidebarCollapsed: collapsed }));
+    set((s) =>
+      s.compactMode ? { compactSidebarOpen: !collapsed } : { sidebarCollapsed: collapsed },
+    );
   },
   setActiveSidebarPanel(id) {
-    set(() => ({ activeSidebarPanelId: id, sidebarCollapsed: false }));
+    set((s) => ({
+      activeSidebarPanelId: id,
+      sidebarCollapsed: s.compactMode ? s.sidebarCollapsed : false,
+      compactSidebarOpen: s.compactMode ? true : s.compactSidebarOpen,
+      compactDockOpen: s.compactMode ? false : s.compactDockOpen,
+    }));
   },
   toggleDock() {
-    set((s) => ({ dockVisible: !s.dockVisible }));
+    set((s) =>
+      s.compactMode
+        ? { compactDockOpen: !s.compactDockOpen, compactSidebarOpen: false }
+        : { dockVisible: !s.dockVisible },
+    );
   },
   setDockVisible(visible) {
-    set(() => ({ dockVisible: visible }));
+    set((s) =>
+      s.compactMode
+        ? { compactDockOpen: visible, compactSidebarOpen: visible ? false : s.compactSidebarOpen }
+        : { dockVisible: visible },
+    );
   },
   setDockWidth(width) {
     set(() => ({ dockWidth: clamp(width, DOCK_MIN_WIDTH, DOCK_MAX_WIDTH) }));
   },
   setActiveDockPanel(id) {
-    set(() => ({ activeDockPanelId: id, dockVisible: true }));
+    set((s) =>
+      s.compactMode
+        ? { activeDockPanelId: id, compactDockOpen: true, compactSidebarOpen: false }
+        : { activeDockPanelId: id, dockVisible: true },
+    );
   },
   toggleTreeDir(path) {
     set((s) => ({

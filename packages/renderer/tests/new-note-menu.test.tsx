@@ -9,6 +9,7 @@ import { usePageTreeStore } from '../src/stores/page-tree-store';
 import { useTabStore } from '../src/stores/tab-store';
 import { useUiStore } from '../src/stores/ui-store';
 import { setLanguage } from '../src/lib/i18n';
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const en = (key: string): string => translate(CATALOGS['en-US'], key, 'en-US');
 
@@ -18,6 +19,7 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 let createdPayloads: Array<Record<string, unknown>> = [];
 let binaryCreatePayloads: Array<Record<string, unknown>> = [];
+let mkdirPayloads: Array<Record<string, unknown>> = [];
 
 function installBridge(handlers: Record<string, Handler>): void {
   (
@@ -56,16 +58,19 @@ function activeTab() {
   return state.tabs.find((tab) => tab.id === state.activeTabId);
 }
 
-function openMenu(view: HTMLElement): HTMLElement {
-  const trigger = view.querySelector<HTMLElement>('[data-testid="tree-new-note-menu"]');
-  if (!trigger) throw new Error('new-note menu trigger not found');
-  act(() => trigger.click());
+function hoverOpen(view: HTMLElement): HTMLElement {
+  const trigger = view.querySelector<HTMLElement>('[data-testid="tree-new-note"]');
+  if (!trigger) throw new Error('new-note trigger not found');
+  act(() => {
+    trigger.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  });
   return trigger;
 }
 
 beforeEach(() => {
   createdPayloads = [];
   binaryCreatePayloads = [];
+  mkdirPayloads = [];
   usePageTreeStore.setState({
     entries: [],
     status: 'ready',
@@ -91,6 +96,10 @@ beforeEach(() => {
         size: 0,
       };
     },
+    'fs:mkdir': (payload) => {
+      mkdirPayloads.push(payload);
+      return { path: payload.path };
+    },
   });
 });
 
@@ -105,132 +114,132 @@ afterEach(async () => {
   setLanguage('zh-CN');
 });
 
-describe('页面树「新建」下拉菜单（DEV-084 含空白二进制，DEV-096 移除导入）', () => {
-  it('展开菜单显示 4 种新建格式：块 / MD / 空白 XLSX / XMind（DEV-098 撤销 DOCX）', async () => {
+describe('05 · Relay 页面树新建入口', () => {
+  it('筛选框后只有一个 + 图标；默认点击新建块页面，不要求先选格式', async () => {
     const view = await mountPageTree();
-    const trigger = view.querySelector<HTMLElement>('[data-testid="tree-new-note-menu"]');
+    const input = view.querySelector<HTMLInputElement>('[data-testid="tree-search-input"]');
+    const trigger = view.querySelector<HTMLElement>('[data-testid="tree-new-note"]');
     expect(trigger).not.toBeNull();
+    expect(
+      input?.parentElement?.nextElementSibling?.querySelector('[data-testid="tree-new-note"]'),
+    ).toBe(trigger);
+    expect(view.querySelector('[data-testid="tree-new-note-menu"]')).toBeNull();
+    expect(view.querySelector('[data-testid="tree-new-folder"]')).toBeNull();
     expect(trigger?.getAttribute('aria-haspopup')).toBe('menu');
     expect(trigger?.getAttribute('aria-expanded')).toBe('false');
-    expect(view.querySelector('[data-testid="new-note-menu"]')).toBeNull();
-
-    act(() => trigger!.click());
-    const menu = view.querySelector('[data-testid="new-note-menu"]');
-    expect(menu).not.toBeNull();
-    expect(menu?.getAttribute('role')).toBe('menu');
-    expect(trigger?.getAttribute('aria-expanded')).toBe('true');
-
-    const items = [...menu!.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items).toHaveLength(4);
-    // DEV-096：导入已从新建菜单移除（统一在顶栏「文件」菜单）
-    expect(menu!.textContent).not.toContain('导入');
-
-    // 块 / MD 的徽标仍正确
-    const badgeOf = (item: HTMLElement): string | null | undefined =>
-      item.querySelector<HTMLElement>('[aria-hidden="true"]')?.textContent;
-    expect(badgeOf(items[0])).toBe('块');
-    expect(badgeOf(items[1])).toBe('MD');
-    // DEV-084（DEV-098 撤销 docx 后两项）：空白二进制的徽标与文案
-    expect(items[2].textContent).toContain('新建空白 XLSX');
-    expect(badgeOf(items[2])).toBe('XLSX');
-    expect(items[3].textContent).toContain('新建空白 XMind');
-    expect(badgeOf(items[3])).toBe('XMIND');
-  });
-
-  it('菜单文案按当前语言成文，en-US 无中文残留（ADR-0023）', async () => {
-    setLanguage('en-US');
-    const view = await mountPageTree();
-    const trigger = view.querySelector<HTMLElement>('[data-testid="tree-new-note-menu"]')!;
-    act(() => trigger.click());
-    const menu = view.querySelector('[data-testid="new-note-menu"]')!;
-    const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-
-    expect(items[0]?.textContent).toContain(en('sidebar.newMenu.newBlock'));
-    expect(items[1]?.textContent).toContain(en('sidebar.newMenu.newMarkdown'));
-    expect(items[2]?.textContent).toContain(en('sidebar.newMenu.newXlsx'));
-    expect(items[3]?.textContent).toContain(en('sidebar.newMenu.newXmind'));
-    expect(menu.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
-  });
-
-  it('默认项（块编辑）经 fs:createNote 新建并按块编辑模式打开', async () => {
-    const view = await mountPageTree();
-    openMenu(view);
+    expect(trigger?.textContent?.trim()).toBe('');
 
     await act(async () => {
-      view.querySelector<HTMLElement>('[data-testid="new-note-native-block"]')!.click();
+      trigger!.click();
     });
-
     expect(createdPayloads).toEqual([{ parentDir: '', format: 'native-block' }]);
     expect(binaryCreatePayloads).toEqual([]);
-    const tab = activeTab();
-    expect(tab?.kind).toBe('page');
-    expect(tab?.pagePath).toBe('新建文档.md');
-    expect(tab?.format).toBe('native-block');
-    expect(tab?.editorMode).toBe('block');
+    expect(activeTab()).toMatchObject({
+      kind: 'page',
+      pagePath: '新建文档.md',
+      format: 'native-block',
+      editorMode: 'block',
+    });
     expect(view.querySelector('[data-testid="new-note-menu"]')).toBeNull();
+  });
+
+  it('悬停展开四种其他新建选项，不含被提升为默认点击的块页面', async () => {
+    const view = await mountPageTree();
+    const trigger = hoverOpen(view);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).not.toBe(trigger);
+    const menu = view.querySelector<HTMLElement>('[data-testid="new-note-menu"]');
+    expect(menu).not.toBeNull();
+    const items = [...menu!.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items).toHaveLength(4);
+    expect(items.map((item) => item.dataset.testid)).toEqual([
+      'new-note-markdown',
+      'new-note-xlsx',
+      'new-note-xmind',
+      'new-note-folder',
+    ]);
+    for (const key of ['newMarkdown', 'newXlsx', 'newXmind']) {
+      expect(menu!.textContent).toContain(
+        translate(CATALOGS['zh-CN'], `sidebar.newMenu.${key}`, 'zh-CN'),
+      );
+    }
+    expect(menu!.textContent).not.toContain('块编辑');
+    expect(menu!.textContent).toContain('新建文件夹');
+
+    // 离开触发块后菜单收起；再进入仍可打开。
+    act(() => {
+      trigger.dispatchEvent(
+        new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+      );
+    });
+    expect(view.querySelector('[data-testid="new-note-menu"]')).toBeNull();
+  });
+
+  it('en-US 菜单四类文案按消息目录成文且无中文残留', async () => {
+    setLanguage('en-US');
+    const view = await mountPageTree();
+    hoverOpen(view);
+    const menu = view.querySelector('[data-testid="new-note-menu"]')!;
+    expect(menu.textContent).toContain(en('sidebar.newMenu.newMarkdown'));
+    expect(menu.textContent).toContain(en('sidebar.newMenu.newXlsx'));
+    expect(menu.textContent).toContain(en('sidebar.newMenu.newXmind'));
+    expect(menu.textContent).toContain(en('sidebar.pageTree.newFolder'));
+    expect(menu.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/);
   });
 
   it('Markdown 项经同一 fs:createNote 新建，打开的 tab 进入源码模式', async () => {
     const view = await mountPageTree();
-    openMenu(view);
-
+    hoverOpen(view);
     await act(async () => {
       view.querySelector<HTMLElement>('[data-testid="new-note-markdown"]')!.click();
     });
-
     expect(createdPayloads).toEqual([{ parentDir: '', format: 'markdown' }]);
-    const tab = activeTab();
-    expect(tab?.editorMode).toBe('source');
+    expect(activeTab()?.editorMode).toBe('source');
+    expect(view.querySelector('[data-testid="new-note-menu"]')).toBeNull();
   });
 
-  // DEV-084 回归：main 侧 binary:create 早已就绪却无人调用，本票把侧栏菜单接到它。
-  // DEV-098 撤销 docx 后仅 xlsx / xmind 两项经侧栏入口触发 binary:create。
   it('空白 XLSX / XMind 两项均通过 binary:create 创建并打开 tab', async () => {
     const view = await mountPageTree();
     for (const expected of [
-      // ops.createBinaryIn 约定 'mindmap' 而 NewNoteMenu 的展示用 'xmind'，调用边界翻译一次。
       { testId: 'new-note-xlsx', kind: 'xlsx' as const },
       { testId: 'new-note-xmind', kind: 'mindmap' as const },
     ]) {
       binaryCreatePayloads.length = 0;
-      openMenu(view);
+      hoverOpen(view);
       const item = view.querySelector<HTMLElement>(`[data-testid="${expected.testId}"]`);
       expect(item).not.toBeNull();
-      act(() => item!.click());
+      await act(async () => {
+        item!.click();
+      });
       expect(binaryCreatePayloads).toEqual([{ kind: expected.kind, targetDir: '' }]);
     }
   });
 
-  it('主按钮保持原单一按钮行为：直接新建（块编辑），不展开菜单', async () => {
+  it('新建文件夹移入同一悬停菜单，不丢失目录创建能力', async () => {
     const view = await mountPageTree();
-    const main = view.querySelector<HTMLElement>('[data-testid="tree-new-note"]');
-    expect(main).not.toBeNull();
-
-    await act(async () => main!.click());
-
-    expect(createdPayloads).toEqual([{ parentDir: '', format: 'native-block' }]);
-    expect(activeTab()?.pagePath).toBe('新建文档.md');
-    expect(activeTab()?.format).toBe('native-block');
-    expect(activeTab()?.editorMode).toBe('block');
-    expect(view.querySelector('[data-testid="new-note-menu"]')).toBeNull();
+    hoverOpen(view);
+    await act(async () => {
+      view.querySelector<HTMLElement>('[data-testid="new-note-folder"]')!.click();
+    });
+    expect(mkdirPayloads).toEqual([{ path: '新建文件夹', recursive: false }]);
   });
 
-  it('键盘可用：↓ 打开并聚焦首项，↑/↓ 移动，Esc 关闭并回到触发按钮', async () => {
+  it('键盘：聚焦或 ArrowDown 展开，方向键移动，Esc 关闭并回到 +', async () => {
     const view = await mountPageTree();
-    const trigger = view.querySelector<HTMLElement>('[data-testid="tree-new-note-menu"]')!;
+    const trigger = view.querySelector<HTMLElement>('[data-testid="tree-new-note"]')!;
     act(() => trigger.focus());
-    act(() =>
-      trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
-    );
-    const menu = view.querySelector('[data-testid="new-note-menu"]');
-    expect(menu).not.toBeNull();
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(view.querySelector('[data-testid="new-note-menu"]')).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
 
-    const items = [...menu!.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    await act(async () => {
+      trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const items = [...view.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(document.activeElement).toBe(items[0]);
 
     act(() =>
-      items[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
+      items[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
     );
     expect(document.activeElement).toBe(items[1]);
 

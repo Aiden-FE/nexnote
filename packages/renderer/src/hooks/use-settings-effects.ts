@@ -69,19 +69,12 @@ export function useVaultSettingsEffects(): { vault: VaultSettings | null } {
 function applyGlobalAppearance(settings: GlobalSettings): void {
   const root = document.documentElement;
 
-  // 主题
-  const pref = settings.appearance.theme;
-  const prefersDark =
-    typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
-  const resolved = pref === 'system' ? (prefersDark ? 'dark' : 'light') : pref;
-  root.dataset.theme = resolved;
-  root.style.colorScheme = resolved;
-
   // UI 字号
   root.style.fontSize = `${settings.appearance.uiFontSize}px`;
 
-  // UI 字体
+  // 字体、字号与主题分开：主题令牌由 ThemeProvider 单源写入。
   root.style.setProperty('--font-ui', settings.appearance.uiFontFamily);
+  root.style.setProperty('--editor-font-family', settings.appearance.editorFontFamily);
   root.style.setProperty('--font-mono', settings.appearance.editorFontFamily);
   root.style.setProperty('--editor-font-size', `${settings.appearance.editorFontSize}px`);
 
@@ -93,8 +86,4 @@ function applyVaultStyles(settings: VaultSettings): void {
   const root = document.documentElement;
   // 代码主题
   root.setAttribute('data-code-theme', settings.editor.codeTheme);
-}
-
-export function systemPrefersDark(): boolean {
-  return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 }
