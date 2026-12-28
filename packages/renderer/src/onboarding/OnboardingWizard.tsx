@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowLeft,
   CloudDownload,
@@ -9,7 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { invoke } from '../lib/ipc';
-import type { RecentVaultEntry } from '@nexnote/shared';
+import type { RecentVaultEntry, VaultInspection } from '@nexnote/shared';
 import { cn } from '../lib/utils';
 import { CloneRemoteStep } from './CloneRemoteStep';
 import { useI18n } from '../lib/i18n';
@@ -18,18 +18,23 @@ interface OnboardingWizardProps {
   recent: RecentVaultEntry[];
   /** vault:open/create 成功后由主进程广播 vault:changed，App 自行切换视图；这里仅刷新 recent。 */
   onRecentsChanged: () => void;
+  /** 仅从工作区打开时提供，用于从方式选择页返回原工作区。 */
+  onDismiss?: () => void;
 }
 
 type Step = 'choose' | 'create' | 'clone';
 
-/** 首启动向导：三选一（新建空 vault / 打开本地文件夹 / 克隆远程仓库占位）。 */
-export function OnboardingWizard({ recent, onRecentsChanged }: OnboardingWizardProps) {
+/** 首次启动和已打开工作区共用的知识库向导。 */
+export function OnboardingWizard({ recent, onRecentsChanged, onDismiss }: OnboardingWizardProps) {
   const t = useI18n();
   const [step, setStep] = useState<Step>('choose');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('我的知识库');
-  const [parentDir, setParentDir] = useState<string | null>(null);
+  const [location, setLocation] = useState<Pick<VaultInspection, 'path' | 'isGitRepo'> | null>(
+    null,
+  );
+  const [pickingLocation, setPickingLocation] = useState(false);
   const [pendingGitInitPath, setPendingGitInitPath] = useState<string | null>(null);
   const [createWithGit, setCreateWithGit] = useState(true);
   const [inspecting, setInspecting] = useState<string | null>(null);
@@ -39,21 +44,6 @@ export function OnboardingWizard({ recent, onRecentsChanged }: OnboardingWizardP
     isGitRepo: boolean;
     entryCount: number;
   } | null>(null);
-
-  useEffect(() => {
-    if (step === 'create' && !parentDir) {
-      // 进入新建步骤时预填一次目录选择
-      void (async () => {
-        try {
-          const picked = await invoke('vault:pickDirectory');
-          if (picked) setParentDir(picked);
-        } catch {
-          /* 用户取消或失败，保持未选择 */
-        }
-      })();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
 
   const runOpen = async (path: string) => {
     setBusy(true);
@@ -108,27 +98,48 @@ export function OnboardingWizard({ recent, onRecentsChanged }: OnboardingWizardP
     }
   };
 
-  const runCreate = async () => {
-    if (!parentDir) {
-      setError(t('onboarding.error.chooseParent'));
-      return;
-    }
+  const openingExistingVault = location?.isGitRepo === true;
+
+  const submitLocation = async () => {
+    if (busy || pickingLocation || !location) return;
     setBusy(true);
     setError(null);
     try {
-      await invoke('vault:create', { parentDir, name, initGit: createWithGit });
+      if (location.isGitRepo) {
+        await invoke('vault:open', { path: location.path });
+      } else {
+        await invoke('vault:create', { parentDir: location.path, name, initGit: createWithGit });
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
 
-  const pickAgain = async () => {
+  const pickLocation = async () => {
+    if (busy || pickingLocation) return;
+    setPickingLocation(true);
+    setError(null);
     try {
       const picked = await invoke('vault:pickDirectory');
-      if (picked) setParentDir(picked);
-    } catch {
-      /* ignore */
+      if (!picked) return;
+      setLocation(null);
+      setInspecting(picked);
+      const inspection = await invoke('vault:inspect', { path: picked });
+      if (!inspection.exists || !inspection.isDirectory) {
+        setError(
+          t(inspection.exists ? 'vault.error.PATH_NOT_DIRECTORY' : 'vault.error.PATH_NOT_FOUND', {
+            path: picked,
+          }),
+        );
+        return;
+      }
+      setLocation({ path: picked, isGitRepo: inspection.isGitRepo });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setInspecting(null);
+      setPickingLocation(false);
     }
   };
 
@@ -141,12 +152,16 @@ export function OnboardingWizard({ recent, onRecentsChanged }: OnboardingWizardP
     }
   };
 
+  const changeStep = (next: Step): void => {
+    setError(null);
+    setPendingGitInitPath(null);
+    setInspectResult(null);
+    setStep(next);
+  };
+
   return (
-    <div
-      data-testid="onboarding"
-      className="flex h-full items-center justify-center bg-background p-6"
-    >
-      <div className="w-full max-w-xl">
+    <div data-testid="onboarding" className="flex h-full overflow-y-auto bg-background p-6">
+      <div className="m-auto w-full max-w-xl">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-primary text-xl font-bold text-primary-foreground">
             N
@@ -154,9 +169,7 @@ export function OnboardingWizard({ recent, onRecentsChanged }: OnboardingWizardP
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             {t('onboarding.title')}
           </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {t('onboarding.subtitle')}
-          </p>
+          <p className="mt-1.5 text-sm text-muted-foreground">{t('onboarding.subtitle')}</p>
         </div>
 
         {inspecting && (
@@ -220,11 +233,24 @@ export function OnboardingWizard({ recent, onRecentsChanged }: OnboardingWizardP
 
         {step === 'choose' && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {onDismiss && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onDismiss}
+                className="col-span-full flex w-fit items-center gap-2 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                aria-label={t('onboarding.backToWorkspace')}
+              >
+                <ArrowLeft className="size-4" />
+                {t('onboarding.backToWorkspace')}
+              </button>
+            )}
             <OptionCard
               icon={FolderPlus}
               title={t('onboarding.choose.newVault')}
               desc={t('onboarding.choose.newVault.desc')}
-              onClick={() => setStep('create')}
+              disabled={busy}
+              onClick={() => changeStep('create')}
             />
             <OptionCard
               icon={FolderOpen}
@@ -244,7 +270,8 @@ export function OnboardingWizard({ recent, onRecentsChanged }: OnboardingWizardP
               icon={CloudDownload}
               title={t('onboarding.choose.clone')}
               desc={t('onboarding.choose.clone.desc')}
-              onClick={() => setStep('clone')}
+              disabled={busy}
+              onClick={() => changeStep('clone')}
             />
 
             {recent.length > 0 && (
@@ -290,74 +317,97 @@ export function OnboardingWizard({ recent, onRecentsChanged }: OnboardingWizardP
         )}
 
         {step === 'clone' && (
-          <CloneRemoteStep onSuccess={() => undefined} onBack={() => setStep('choose')} />
+          <CloneRemoteStep onSuccess={() => undefined} onBack={() => changeStep('choose')} />
         )}
         {step === 'create' && (
           <div className="rounded-xl border bg-card p-5">
             <div className="mb-4 flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setStep('choose')}
-                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                disabled={busy || pickingLocation}
+                onClick={() => changeStep('choose')}
+                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
                 aria-label={t('onboarding.create.back')}
+                title={t('onboarding.create.back')}
               >
                 <ArrowLeft className="size-4" />
               </button>
               <h2 className="text-sm font-semibold">{t('onboarding.create.title')}</h2>
             </div>
 
-            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">{t('onboarding.create.name')}</label>
-            <input
-              data-testid="vault-name-input"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t('onboarding.create.name.placeholder')}
-              className="mb-4 h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring/40"
-            />
+            {!openingExistingVault && (
+              <label className="mb-4 block text-xs font-medium text-muted-foreground">
+                {t('onboarding.create.name')}
+                <input
+                  data-testid="vault-name-input"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t('onboarding.create.name.placeholder')}
+                  className="mt-1.5 h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+            )}
 
             <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
               {t('onboarding.create.location')}
             </label>
             <div className="mb-5 flex items-center gap-2">
               <span className="flex h-9 min-w-0 flex-1 items-center truncate rounded-md border bg-muted/50 px-3 text-xs text-muted-foreground">
-                {parentDir ?? t('onboarding.create.location.unselected')}
+                {location?.path ?? t('onboarding.create.location.unselected')}
               </span>
               <button
                 type="button"
-                onClick={() => void pickAgain()}
-                className="h-9 shrink-0 rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
+                disabled={busy || pickingLocation}
+                onClick={() => void pickLocation()}
+                className="h-9 shrink-0 rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
               >
                 {t('onboarding.create.location.pick')}
               </button>
             </div>
 
-            <label className="mb-5 flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={createWithGit}
-                onChange={(e) => setCreateWithGit(e.target.checked)}
-                className="size-3.5"
-              />
-              {t('onboarding.create.withGit')}
-            </label>
+            {!openingExistingVault && (
+              <label className="mb-5 flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={createWithGit}
+                  onChange={(e) => setCreateWithGit(e.target.checked)}
+                  className="size-3.5"
+                />
+                {t('onboarding.create.withGit')}
+              </label>
+            )}
 
             <button
               type="button"
-              data-testid="create-vault-button"
-              disabled={busy || !parentDir || name.trim().length === 0}
-              onClick={() => void runCreate()}
+              data-testid={
+                openingExistingVault ? 'open-existing-vault-button' : 'create-vault-button'
+              }
+              disabled={
+                busy || pickingLocation || !location || (!openingExistingVault && !name.trim())
+              }
+              onClick={() => void submitLocation()}
               className={cn(
                 'flex h-9 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-medium text-primary-foreground',
                 'hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50',
               )}
             >
               {busy && <Loader2 className="size-4 animate-spin" />}
-              {busy ? t('onboarding.create.working') : t('onboarding.create.submit')}
+              {openingExistingVault
+                ? t(
+                    busy
+                      ? 'onboarding.create.existingGit.working'
+                      : 'onboarding.create.existingGit.open',
+                  )
+                : t(busy ? 'onboarding.create.working' : 'onboarding.create.submit')}
             </button>
             <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-              {createWithGit
-                ? t('onboarding.create.hint.withGit')
-                : t('onboarding.create.hint.withoutGit')}
+              {openingExistingVault
+                ? t('onboarding.create.existingGit.hint')
+                : t(
+                    createWithGit
+                      ? 'onboarding.create.hint.withGit'
+                      : 'onboarding.create.hint.withoutGit',
+                  )}
             </p>
           </div>
         )}

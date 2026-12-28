@@ -1,4 +1,14 @@
-import { realpath, mkdtemp, mkdir, readFile, rm, symlink, link, writeFile } from 'node:fs/promises';
+import {
+  realpath,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  link,
+  writeFile,
+} from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { simpleGit } from 'simple-git';
 import { tmpdir } from 'node:os';
@@ -25,6 +35,7 @@ import { SettingsService } from '../src/settings/settings-service';
 import { VaultOperationsController } from '../src/vault/vault-operations-controller';
 import { VaultCloneController } from '../src/vault/vault-clone-controller';
 import { BinaryEditorHostManager } from '../src/binary/binary-editor-host';
+import { NotificationCenter } from '../src/notifications/notification-center';
 
 /** 测试用内存 credential vault（模拟系统凭据库）。 */
 function plainFakeVault(): SecretVault {
@@ -79,6 +90,7 @@ function makeServices(): {
   session: VaultSession;
   store: AppStore;
   reveals: string[];
+  windows: FakeWindows;
 } {
   const store = new AppStore(path.join(tmp, 'store.json'));
   const windows = new FakeWindows();
@@ -101,6 +113,9 @@ function makeServices(): {
   const services: IpcServices = {
     windows: windows as never,
     appStore: store,
+    notifications: new NotificationCenter(store, (notifications) =>
+      windows.sendToMainWindow('notifications:changed', { notifications }),
+    ),
     vaultSession: session,
     fs,
     ai,
@@ -158,7 +173,7 @@ function makeServices(): {
       ...patch,
     }),
   };
-  return { services, session, store, reveals };
+  return { services, session, store, reveals, windows };
 }
 
 describe('IPC 注册表框架', () => {
@@ -579,6 +594,45 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     };
     expect(result.ok).toBe(true);
     expect(reveals).toEqual([path.join(tmp, 'nested/note.md')]);
+  });
+
+  it('检测并原地打开已有 Git 仓库，保留已提交的 Markdown 和历史', async () => {
+    const ipc = new FakeIpcMain();
+    const { services } = makeServices();
+    registerAllIpcHandlers(ipc, services);
+
+    const wiki = path.join(tmp, 'wiki');
+    await mkdir(wiki);
+    const git = simpleGit({ baseDir: wiki, binary: process.env.NEXNOTE_TEST_GIT ?? 'git' });
+    await git.init();
+    await git.addConfig('user.name', 'NexNote');
+    await git.addConfig('user.email', 'noreply@nexnote.local');
+    await writeFile(path.join(wiki, 'Home.md'), '# Wiki');
+    await git.add('Home.md');
+    await git.commit('Initial wiki');
+    const head = await git.revparse(['HEAD']);
+    const dirsBeforeOpen = (await readdir(wiki, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+
+    expect(await ipc.invoke('vault:inspect', { path: wiki })).toMatchObject({
+      ok: true,
+      data: { isGitRepo: true, path: wiki },
+    });
+    const opened = await ipc.invoke('vault:open', { path: wiki });
+    expect(opened, JSON.stringify(opened)).toMatchObject({
+      ok: true,
+      data: { root: wiki },
+    });
+    expect(await ipc.invoke('fs:readTextFile', { path: 'Home.md' })).toMatchObject({
+      ok: true,
+      data: '# Wiki',
+    });
+    expect(await git.revparse(['HEAD'])).toBe(head);
+    const dirsAfterOpen = (await readdir(wiki, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && entry.name !== '.nexnote')
+      .map((entry) => entry.name);
+    expect(dirsAfterOpen).toEqual(dirsBeforeOpen);
   });
 
   it('vault:open 对未初始化 Git 的普通目录拒绝打开（引导走显式确认初始化）', async () => {
@@ -1128,5 +1182,61 @@ describe('IPC 集成（vault + fs，单一注册表）', () => {
     };
     expect(badPayload.ok).toBe(false);
     expect(badPayload.code).toBe('IPC_PAYLOAD_INVALID');
+  });
+
+  it('统一通知 IPC：发布经校验并广播，列表 / 已读 / 移除由同一收件箱维护', async () => {
+    const ipc = new FakeIpcMain();
+    const { services, windows } = makeServices();
+    registerAllIpcHandlers(ipc, services);
+    const published = (await ipc.invoke('notifications:publish', {
+      source: 'plugins',
+      severity: 'success',
+      title: 'Plugin enabled',
+      body: 'The plugin is ready to use.',
+      dedupeKey: 'plugins:demo:enabled',
+      action: { type: 'open-settings', section: 'general' },
+    })) as { ok: true; data: { id: string } };
+    expect(published.ok).toBe(true);
+    expect(windows.sent).toContainEqual({
+      channel: 'notifications:changed',
+      payload: {
+        notifications: [
+          expect.objectContaining({
+            source: 'plugins',
+            severity: 'success',
+            readAt: null,
+            title: 'Plugin enabled',
+          }),
+        ],
+      },
+    });
+
+    const listed = (await ipc.invoke('notifications:list')) as {
+      ok: true;
+      data: Array<{ id: string }>;
+    };
+    expect(listed.data.map((item) => item.id)).toEqual([published.data.id]);
+    const read = (await ipc.invoke('notifications:markRead', { id: published.data.id })) as {
+      ok: true;
+      data: Array<{ readAt: number | null }>;
+    };
+    expect(read.data[0]?.readAt).toEqual(expect.any(Number));
+    const removed = (await ipc.invoke('notifications:dismiss', { id: published.data.id })) as {
+      ok: true;
+      data: unknown[];
+    };
+    expect(removed.data).toEqual([]);
+
+    const invalid = (await ipc.invoke('notifications:publish', {
+      source: 'plugins',
+      title: 'Bad',
+      body: 'Bad severity',
+      severity: 'critical',
+    })) as { ok: boolean; code?: string };
+    expect(invalid).toMatchObject({ ok: false, code: 'IPC_PAYLOAD_INVALID' });
+    const malformedIdentity = (await ipc.invoke('notifications:dismiss', {
+      id: 7,
+    })) as { ok: boolean; code?: string };
+    expect(malformedIdentity).toMatchObject({ ok: false, code: 'IPC_PAYLOAD_INVALID' });
   });
 });

@@ -753,6 +753,55 @@ const updateSettingsPatch: PayloadValidator = (payload) => {
   return null;
 };
 
+const NOTIFICATION_SEVERITIES = ['info', 'success', 'warning', 'error', 'update'] as const;
+const notificationId = object(['id'], [stringField('id')]);
+const notificationDraft: PayloadValidator = (payload) => {
+  const allowed = ['source', 'title', 'body', 'severity', 'dedupeKey', 'action'];
+  if (!isPlainObject(payload)) return invalid(tCurrent('validation.error.PAYLOAD_OBJECT'));
+  for (const key of Object.keys(payload)) {
+    if (!allowed.includes(key)) return invalid(tCurrent('validation.error.UNKNOWN_FIELD', { key }));
+  }
+  const p = payload;
+  if (
+    typeof p.source !== 'string' ||
+    p.source.trim().length === 0 ||
+    p.source.length > 80 ||
+    typeof p.title !== 'string' ||
+    p.title.trim().length === 0 ||
+    p.title.length > 160 ||
+    typeof p.body !== 'string' ||
+    p.body.trim().length === 0 ||
+    p.body.length > 2000
+  ) {
+    return invalid(tCurrent('validation.error.NOTIFICATION_DRAFT'));
+  }
+  if (
+    p.severity !== undefined &&
+    (typeof p.severity !== 'string' ||
+      !NOTIFICATION_SEVERITIES.includes(p.severity as (typeof NOTIFICATION_SEVERITIES)[number]))
+  ) {
+    return invalid(tCurrent('validation.error.NOTIFICATION_DRAFT'));
+  }
+  if (
+    p.dedupeKey !== undefined &&
+    (typeof p.dedupeKey !== 'string' || p.dedupeKey.length === 0 || p.dedupeKey.length > 200)
+  ) {
+    return invalid(tCurrent('validation.error.NOTIFICATION_DRAFT'));
+  }
+  if (p.action !== undefined) {
+    if (!isPlainObject(p.action)) return invalid(tCurrent('validation.error.NOTIFICATION_DRAFT'));
+    const action = p.action;
+    if (
+      Object.keys(action).some((key) => key !== 'type' && key !== 'section') ||
+      action.type !== 'open-settings' ||
+      (action.section !== undefined && action.section !== 'general' && action.section !== 'updates')
+    ) {
+      return invalid(tCurrent('validation.error.NOTIFICATION_DRAFT'));
+    }
+  }
+  return null;
+};
+
 const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'ai:credential:submit': aiCredentialSubmit,
   'ai:profile:save': aiProfileSave,
@@ -885,6 +934,9 @@ const VALIDATORS: Partial<Record<IpcChannel, PayloadValidator>> = {
   'app:showFileMenu': object(['x', 'y'], [finiteNumberField('x'), finiteNumberField('y')]),
   'app:setUpdateChannel': updateChannel,
   'app:setUpdateSettings': updateSettingsPatch,
+  'notifications:publish': notificationDraft,
+  'notifications:markRead': notificationId,
+  'notifications:dismiss': notificationId,
   // DOCX（DEV-098 撤销仓库内编辑后仅导入转块文档 / 导出）
   'docx:import': docxImport,
   'docx:export': docxExport,

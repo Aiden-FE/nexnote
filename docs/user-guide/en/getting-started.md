@@ -9,12 +9,12 @@ This chapter walks you from nothing to your first page. No account required, no 
 
 ## 1. Open your vault
 
-First launch opens the onboarding wizard with three choices:
+The vault wizard opens on first launch. You can open the same wizard from the vault menu in the upper left by choosing “Add knowledge base…”:
 
 | Option | When to use it |
 | --- | --- |
 | Create a new vault | Start from scratch; pick a parent directory and a name, and NexNote initializes a plain folder there |
-| Open a local folder | You already have a Markdown directory; if it contains `.obsidian/`, it opens as a normal vault (wikilinks, aliases, tags, callouts and frontmatter are all supported) |
+| Open a local folder | Use an existing Git repository or Markdown directory. NexNote asks before initializing Git in a folder that doesn't have it. Obsidian folders are supported |
 | Clone a remote repository | Pull an existing Git remote onto your machine |
 
 A vault is an ordinary folder, and it must contain `.git`. NexNote creates `.nexnote/` for the local index, sessions and configuration — those are local runtime artifacts and stay out of version control. Your Markdown and document metadata are what get versioned by Git.

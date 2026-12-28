@@ -1351,6 +1351,8 @@ export function EditorView({ tab }: EditorViewProps) {
             editor?.view.dispatch(
               editor.view.state.tr
                 .setSelection(TextSelection.create(editor.view.state.doc, from, to))
+                // Outline navigation is view-only and must not alter the document.
+                .setMeta('skipTrailingNode', true)
                 .scrollIntoView(),
             );
             editor?.commands.focus();

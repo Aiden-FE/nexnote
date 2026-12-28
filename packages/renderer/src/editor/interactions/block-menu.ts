@@ -91,7 +91,9 @@ export function buildBlockMenuItems(ctx: BlockMenuContext, deps: BlockMenuDeps):
       ? [
           {
             id: blockMenuActionId('fold'),
-            title: deps.isFolded?.(ctx) ? t('blockMenu.unfoldSection') : t('blockMenu.foldSection'),
+            title: deps.isFolded?.(ctx)
+              ? t(isToggle ? 'blockMenu.unfoldSection' : 'heading.unfold')
+              : t(isToggle ? 'blockMenu.foldSection' : 'heading.fold'),
           },
         ]
       : []),

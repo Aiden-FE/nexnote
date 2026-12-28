@@ -26,6 +26,7 @@ import type { PluginService } from '../plugins/plugin-service';
 import type { SkillService } from '../skills/skill-service';
 import type { AgentGateway } from '../agent/gateway';
 import type { BinaryEditorHostManager } from '../binary/binary-editor-host';
+import type { NotificationCenter } from '../notifications/notification-center';
 
 /** 注入给所有 IPC handler 的服务集合（全部可替身，便于单测）。 */
 export interface IpcServices {
@@ -69,6 +70,8 @@ export interface IpcServices {
   vaultClones: VaultCloneController;
   /** DEV-074：二进制编辑器 WebContentsView 宿主管理（docx/xlsx/mindmap）。 */
   binaryEditors: BinaryEditorHostManager;
+  /** 应用级统一通知中心：模块发布 / 最近收件箱 / 已读与删除。 */
+  notifications: NotificationCenter;
   appInfo(): AppInfo;
   checkForUpdates(): Promise<UpdateCheckResult>;
   downloadUpdate(): Promise<UpdateCheckResult>;

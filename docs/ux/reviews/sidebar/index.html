@@ -1,0 +1,1964 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NexNote · 侧栏方向评审</title>
+    <style>
+      :root {
+  font-family:
+    'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  font-synthesis: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: #dce0e8;
+  color: #141b2e;
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  border: 0;
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.icon.small {
+  width: 13px;
+  height: 13px;
+}
+
+.app {
+  --bg: #eef1f7;
+  --elevated: #fafbfe;
+  --soft: #f0f3f9;
+  --ink: #141b2e;
+  --ink-2: #3e4961;
+  --muted: #56637d;
+  --line: #d9dfec;
+  --line-strong: #b8c2d6;
+  --accent: #a34420;
+  --accent-ink: #fffaf5;
+  --accent-soft: #fff0e9;
+  --hover: #e5eaf4;
+  --focus: #6360d9;
+  --ok: #1c7654;
+  --warn: #955e10;
+  --danger: #b83e3f;
+  --shadow: 15 23 42;
+  --sidebar-w: 240px;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.app[data-variant='a'] {
+  --sidebar-w: 240px;
+}
+
+.app[data-variant='b'] {
+  --sidebar-w: 272px;
+}
+
+.app[data-variant='c'] {
+  --sidebar-w: 252px;
+}
+
+.app[data-theme='parchment'] {
+  --bg: #f7efdc;
+  --elevated: #fffaef;
+  --soft: #f0e6d2;
+  --ink: #30261a;
+  --ink-2: #5c4b36;
+  --muted: #725f49;
+  --line: #e4d6be;
+  --line-strong: #cbb797;
+  --accent: #95462d;
+  --accent-ink: #fffaf2;
+  --accent-soft: #f2dbcd;
+  --hover: #ebddc6;
+  --focus: #34527b;
+  --ok: #1c7654;
+  --warn: #955e10;
+  --danger: #b83e3f;
+  --shadow: 52 37 20;
+}
+
+.app[data-theme='cobalt'] {
+  --bg: #07131e;
+  --elevated: #0d2030;
+  --soft: #112a3b;
+  --ink: #e8f3fb;
+  --ink-2: #b8cddb;
+  --muted: #849dad;
+  --line: #203b4e;
+  --line-strong: #3b5a70;
+  --accent: #6edbc6;
+  --accent-ink: #07211d;
+  --accent-soft: #153e3b;
+  --hover: #173449;
+  --focus: #92d6ff;
+  --ok: #66caa0;
+  --warn: #dfad62;
+  --danger: #ff8d88;
+  --shadow: 0 0 0;
+}
+
+/* ── Top command bar ───────────────────────────────────────────────────── */
+
+.topbar {
+  display: flex;
+  flex: 0 0 47px;
+  align-items: center;
+  gap: 8px;
+  height: 47px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 2px;
+}
+
+.brand-mark {
+  width: 25px;
+  height: 25px;
+}
+
+.brand strong {
+  font-size: 13px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+
+.top-link,
+.top-vault,
+.top-search,
+.icon-button,
+.ai-button {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.top-link,
+.top-vault {
+  gap: 5px;
+  height: 29px;
+  padding: 0 7px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.top-link .icon,
+.top-vault .icon:first-child,
+.top-search .icon,
+.dock-empty .icon,
+.sidebar .icon-button .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.top-link:hover,
+.icon-button:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+}
+
+.top-vault {
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--ink);
+}
+
+.top-vault:hover {
+  background: var(--hover);
+}
+
+.top-search {
+  flex: 1 1 auto;
+  gap: 7px;
+  max-width: 490px;
+  height: 31px;
+  min-width: 140px;
+  margin: 0 auto;
+  padding: 0 7px 0 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.top-search:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.top-search span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-search kbd,
+.ai-button kbd {
+  margin-left: auto;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--muted);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.ai-button {
+  gap: 5px;
+  height: 29px;
+  padding: 0 9px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.ai-button .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.ai-button kbd {
+  border: 0;
+  background: color-mix(in srgb, black 14%, transparent);
+  color: inherit;
+  opacity: 0.8;
+}
+
+.icon-button {
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+
+/* ── Workspace geometry ────────────────────────────────────────────────── */
+
+.workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.sidebar {
+  display: flex;
+  flex: 0 0 var(--sidebar-w);
+  flex-direction: column;
+  width: var(--sidebar-w);
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: var(--elevated);
+  transition:
+    width 160ms ease,
+    flex-basis 160ms ease;
+}
+
+.app[data-collapsed='true'] .sidebar {
+  flex-basis: 0;
+  width: 0;
+  border-right: 0;
+}
+
+.app[data-collapsed='true'] .sidebar > * {
+  visibility: hidden;
+}
+
+.sidebar button {
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.side-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 10px 12px;
+}
+
+.sidebar-reopen {
+  display: none;
+  width: 27px;
+  height: 27px;
+  margin-right: 2px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.sidebar-reopen:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.app[data-collapsed='true'] .sidebar-reopen {
+  display: inline-flex;
+}
+
+/* ── Shared page-tree toolbar ──────────────────────────────────────────── */
+
+.pages-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.search-field {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+
+.search-field .icon {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.search-field input {
+  width: 100%;
+  height: 25px;
+  padding: 0 7px 0 26px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 11.5px;
+}
+
+.search-field input::placeholder {
+  color: var(--muted);
+}
+
+.ghost-add {
+  display: inline-flex;
+  flex: 0 0 25px;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.ghost-add .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.ghost-add:hover {
+  border-color: var(--line);
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  height: 21px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.filter-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.filter-chip button:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tree-folder {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.tree-folder .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  padding: 0 7px 0 19px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tree-row .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
+.tree-row:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.tree-row.is-active {
+  border-color: var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.tree-row.is-active .icon {
+  color: var(--accent);
+}
+
+.tree-empty {
+  padding: 16px 5px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* ── Tags panel ────────────────────────────────────────────────────────── */
+
+.panel-summary {
+  padding: 2px 3px 5px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.tag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tag-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 33px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.tag-row .hash {
+  color: var(--accent);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+}
+
+.tag-row:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.tag-row .count {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 10px;
+}
+
+/* ── Backlinks panel ───────────────────────────────────────────────────── */
+
+.backlink-card {
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.backlink-card button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  width: 100%;
+  background: transparent;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 650;
+  text-align: left;
+}
+
+.backlink-card button .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+}
+
+.backlink-card button:hover {
+  color: var(--accent);
+}
+
+.backlink-card p {
+  display: -webkit-box;
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ── Graph panel ───────────────────────────────────────────────────────── */
+
+.graph-box {
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.graph-box svg {
+  display: block;
+  width: 100%;
+  height: 156px;
+}
+
+.graph-box text {
+  fill: var(--ink-2);
+  font-family: inherit;
+  font-size: 9px;
+}
+
+.graph-legend {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding: 0 3px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ── A · 平签 Tabs ─────────────────────────────────────────────────────── */
+
+.a-tabs {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: flex-end;
+  gap: 2px;
+  height: 40px;
+  padding: 0 3px;
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+}
+
+.a-tab {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 34px;
+  min-width: 0;
+  margin-bottom: -1px;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.a-tab:hover {
+  background: color-mix(in srgb, var(--elevated) 62%, transparent);
+  color: var(--ink);
+}
+
+.a-tab.is-active {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* A1 · 淡晕签：移除顶部红杠，保留轻微主题色晕染的抬起纸签。 */
+.app[data-active-style='1'] .a-tab.is-active {
+  border-color: var(--line);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 8%, var(--elevated)) 0%,
+    var(--elevated) 72%
+  );
+  box-shadow:
+    0 -1px 2px rgb(var(--shadow) / 7%),
+    inset 0 1px 0 color-mix(in srgb, var(--elevated) 70%, white);
+}
+
+/* A2 · 素纸签：只用中性明度、边线、圆角与阴影建立选中态，不掺主题色。 */
+.app[data-active-style='2'] .a-tab.is-active {
+  border-color: var(--line);
+  background: var(--elevated);
+  box-shadow:
+    0 -1px 2px rgb(var(--shadow) / 7%),
+    inset 0 1px 0 color-mix(in srgb, var(--elevated) 70%, white);
+}
+
+.app[data-active-style='2'] .a-tab.is-active .a-count {
+  background: var(--bg);
+  color: var(--muted);
+}
+
+/* A3 · 暖染片：平铺在软色顶栏里的圆角软染，无描边、无阴影、无下划线。 */
+.app[data-active-style='3'] .a-tabs {
+  align-items: center;
+  padding: 0 4px;
+}
+
+.app[data-active-style='3'] .a-tab {
+  height: 30px;
+  margin-bottom: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+
+.app[data-active-style='3'] .a-tab.is-active {
+  border-color: transparent;
+  background: var(--accent-soft);
+  box-shadow: none;
+  color: var(--accent);
+}
+
+.app[data-active-style='3'] .a-tab.is-active .a-count {
+  background: color-mix(in srgb, var(--accent) 14%, var(--elevated));
+  color: var(--accent);
+}
+
+.a-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 13px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--soft);
+  color: var(--muted);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 8px;
+  font-weight: 500;
+}
+
+.a-tab.is-active .a-count {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.a-collapse {
+  display: inline-flex;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  margin: 1px 1px 0 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.a-collapse:hover {
+  background: color-mix(in srgb, var(--elevated) 66%, transparent);
+  color: var(--ink);
+}
+
+.a-collapse .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.a-tabs + .side-body {
+  padding-top: 11px;
+}
+
+/* ── B · 分段舱 Segmented Deck ─────────────────────────────────────────── */
+
+.b-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 10px 5px 12px;
+}
+
+.b-eyebrow {
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.09em;
+}
+
+.b-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.b-collapse:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.b-collapse .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.b-seg {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0 9px 8px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+
+.b-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 29px;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.b-tab .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.b-tab:hover {
+  color: var(--ink);
+}
+
+.b-tab.is-active {
+  border-color: var(--line);
+  background: var(--elevated);
+  box-shadow: 0 1px 2px rgb(var(--shadow) / 12%);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.b-tab.is-active .icon {
+  color: var(--accent);
+}
+
+.b-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 3px 2px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.b-panel-head .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.b-panel-head small {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.b-seg ~ .side-body {
+  padding-top: 1px;
+}
+
+/* ── C · 索引格 Index Tiles ────────────────────────────────────────────── */
+
+.c-top {
+  display: flex;
+  flex: 0 0 62px;
+  align-items: stretch;
+  gap: 3px;
+  height: 62px;
+  padding: 6px 6px 7px 7px;
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+}
+
+.c-tiles {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  min-width: 0;
+}
+
+.c-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.c-tile .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.c-tile .c-count {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 8px;
+  line-height: 1;
+  opacity: 0.8;
+}
+
+.c-tile:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.c-tile.is-active {
+  background: var(--accent-soft);
+  box-shadow: inset 0 2px 0 var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.c-collapse {
+  display: inline-flex;
+  flex: 0 0 23px;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.c-collapse:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.c-collapse .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.c-top + .side-body {
+  padding-top: 10px;
+}
+
+/* ── Main document ─────────────────────────────────────────────────────── */
+
+.main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--elevated);
+}
+
+.doc-tabs {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.doc-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 190px;
+  padding: 0 7px 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.doc-tab .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.doc-tab:hover {
+  color: var(--ink);
+}
+
+.doc-tab.is-active {
+  border-color: var(--line);
+  background: var(--elevated);
+  box-shadow: 0 1px 2px rgb(var(--shadow) / 8%);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.doc-tab .tab-close {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.5;
+}
+
+.new-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.new-tab:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.new-tab .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.doc-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--elevated);
+}
+
+.doc {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 53px 38px 80px;
+}
+
+.doc-kicker {
+  margin-bottom: 11px;
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.doc h1 {
+  max-width: 680px;
+  margin: 0;
+  color: var(--ink);
+  font-family:
+    'Aptos Display', 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  font-size: 34px;
+  font-weight: 730;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.doc-lead {
+  margin: 17px 0 0;
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+
+.doc-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 18px;
+}
+
+.tag-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.doc-meta {
+  margin-left: 4px;
+  color: var(--muted);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9.5px;
+}
+
+.doc-divider {
+  height: 1px;
+  margin: 26px 0 25px;
+  background: var(--line);
+}
+
+.doc h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
+}
+
+.doc p {
+  margin: 0 0 16px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.8;
+}
+
+.steps {
+  display: grid;
+  gap: 3px;
+  margin: 19px 0 22px;
+}
+
+.step {
+  display: flex;
+  gap: 11px;
+  padding: 8px 9px;
+  border-radius: 8px;
+}
+
+.step:hover {
+  background: var(--soft);
+}
+
+.step-no {
+  display: inline-flex;
+  flex: 0 0 21px;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  margin-top: 1px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--accent);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.step strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.step p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.doc blockquote {
+  margin: 0;
+  padding: 4px 0 4px 14px;
+  border-left: 2px solid var(--accent);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+/* ── Context dock ──────────────────────────────────────────────────────── */
+
+.dock {
+  display: flex;
+  flex: 0 0 340px;
+  flex-direction: column;
+  width: 340px;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--elevated);
+}
+
+.dock-tabs {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dock-tab {
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dock-tab:hover {
+  color: var(--ink);
+}
+
+.dock-tab.is-active {
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.dock-collapse {
+  width: 27px;
+  height: 27px;
+  margin-left: auto;
+}
+
+.dock-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 40px;
+  text-align: center;
+}
+
+.empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 35px;
+  height: 35px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--accent);
+}
+
+.dock-empty .empty-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.dock-empty strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.dock-empty p {
+  max-width: 250px;
+  margin: 8px 0 13px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.configure-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.configure-button .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* ── Status bar ────────────────────────────────────────────────────────── */
+
+.statusbar {
+  display: flex;
+  flex: 0 0 28px;
+  align-items: center;
+  gap: 12px;
+  height: 28px;
+  padding: 0 10px;
+  border-top: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.statusbar > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.statusbar .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.status-right {
+  margin-left: auto;
+}
+
+.status-right .version {
+  margin-left: 5px;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+/* ── Review control strip (not product UI) ─────────────────────────────── */
+
+.reviewbar {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 13px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 12px;
+  background: rgb(20 27 46 / 96%);
+  box-shadow: 0 12px 34px rgb(10 16 28 / 35%);
+  color: #f3f6fc;
+  transform: translateX(-50%);
+  backdrop-filter: blur(12px);
+}
+
+.review-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-right: 3px;
+  white-space: nowrap;
+}
+
+.review-title strong {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+
+.review-title span {
+  color: #aab6ce;
+  font-size: 9px;
+}
+
+.review-group {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 8%);
+}
+
+.review-group button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: transparent;
+  color: #b8c3d7;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.review-group button:hover {
+  background: rgb(255 255 255 / 8%);
+  color: white;
+}
+
+.review-group button.is-on {
+  background: #f0f3f9;
+  color: #141b2e;
+  font-weight: 650;
+}
+
+body.capture .reviewbar {
+  display: none;
+}
+
+body.capture {
+  background: #141b2e;
+}
+
+@media (max-width: 1180px) {
+  .dock {
+    display: none;
+  }
+
+  .top-search {
+    max-width: 360px;
+  }
+}
+
+@media (max-width: 760px) {
+  .top-link,
+  .top-vault {
+    display: none;
+  }
+
+  .doc {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+
+  .reviewbar {
+    flex-wrap: wrap;
+  }
+
+  .review-title {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
+
+    </style>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol><symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol><symbol id="i-folder-git-2" viewBox="0 0 24 24"><path d="M18 19a5 5 0 0 1-5-5v8"/><path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"/><circle cx="13" cy="12" r="2"/><circle cx="20" cy="19" r="2"/></symbol><symbol id="i-folder-tree" viewBox="0 0 24 24"><path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M3 5a2 2 0 0 0 2 2h3"/><path d="M3 3v13a2 2 0 0 0 2 2h3"/></symbol><symbol id="i-git-branch" viewBox="0 0 24 24"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></symbol><symbol id="i-link-2" viewBox="0 0 24 24"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></symbol><symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol><symbol id="i-panel-left-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol><symbol id="i-panel-left-open" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></symbol><symbol id="i-panel-right-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol><symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol><symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></symbol><symbol id="i-sun-moon" viewBox="0 0 24 24"><path d="M12 2v2"/><path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/><path d="M16 12a4 4 0 0 0-4-4"/><path d="m19 5-1.256 1.256"/><path d="M20 12h2"/></symbol><symbol id="i-tags" viewBox="0 0 24 24"><path d="M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1z"/><path d="M2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193"/><circle cx="10.5" cy="6.5" r=".5" fill="currentColor"/></symbol></svg>
+    <div
+      class="app"
+      id="app"
+      data-theme="light"
+      data-variant="a"
+      data-active-style="1"
+      data-active-panel="pages"
+    >
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" aria-hidden="true" viewBox="0 0 512 512">
+            <rect x="16" y="16" width="480" height="480" rx="112" fill="#24235E" />
+            <path d="M154 356V156" stroke="#FFF8EA" stroke-linecap="round" stroke-width="64" />
+            <path d="M358 156V356" stroke="#FFF8EA" stroke-linecap="round" stroke-width="64" />
+            <path d="M154 156L358 356" stroke="#F4774F" stroke-linecap="round" stroke-width="64" />
+          </svg>
+          <strong>NexNote</strong>
+        </div>
+        <button class="top-link" type="button">
+          <svg class="icon"><use href="#i-file-text"></use></svg>
+          文件
+          <svg class="icon small"><use href="#i-chevron-down"></use></svg>
+        </button>
+        <button class="top-vault" type="button">
+          <svg class="icon"><use href="#i-folder-git-2"></use></svg>
+          relay-review-vault
+          <svg class="icon small"><use href="#i-chevron-down"></use></svg>
+        </button>
+        <button class="top-search" type="button">
+          <svg class="icon"><use href="#i-search"></use></svg>
+          <span>搜索、跳转或运行命令…</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <div class="top-actions">
+          <button class="ai-button" type="button">
+            <svg class="icon"><use href="#i-sparkles"></use></svg>
+            AI 对话
+            <kbd>Ctrl+J</kbd>
+          </button>
+          <button class="icon-button" type="button" aria-label="打开设置">
+            <svg class="icon"><use href="#i-settings-2"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="sidebar" id="sidebar" aria-label="侧栏"></aside>
+
+        <main class="main">
+          <div class="doc-tabs">
+            <button
+              class="sidebar-reopen"
+              id="sidebar-reopen"
+              type="button"
+              title="展开侧栏"
+              aria-label="展开侧栏"
+            >
+              <svg class="icon"><use href="#i-panel-left-open"></use></svg>
+            </button>
+            <button class="doc-tab is-active" type="button">
+              <svg class="icon"><use href="#i-file-text"></use></svg>
+              <span>决策记录</span>
+              <span class="tab-close">×</span>
+            </button>
+            <button class="doc-tab" type="button">
+              <svg class="icon"><use href="#i-file-text"></use></svg>
+              <span>知识工作流</span>
+            </button>
+            <button class="new-tab" type="button" aria-label="新建标签页">
+              <svg class="icon"><use href="#i-plus"></use></svg>
+            </button>
+          </div>
+
+          <div class="doc-scroll">
+            <article class="doc">
+              <div class="doc-kicker">方法 · 决策</div>
+              <h1>如何写出可复用的决策记录</h1>
+              <p class="doc-lead">
+                好的决策记录不是会议纪要，而是未来复查时最可靠的输入。把当时的约束、选项与代价留下，让下一次选择有迹可循。
+              </p>
+              <div class="doc-tags">
+                <span class="tag-chip">#决策</span>
+                <span class="tag-chip">#方法</span>
+                <span class="doc-meta">6 分钟阅读 · 更新于今天</span>
+              </div>
+              <div class="doc-divider"></div>
+              <h2>最小结构</h2>
+              <p>
+                一份能被再次使用的记录，只需要让没有参加讨论的人也能看懂：当时要解决什么，放弃过什么，最后为什么选择它。
+              </p>
+              <div class="steps">
+                <div class="step">
+                  <span class="step-no">1</span>
+                  <div>
+                    <strong>背景与约束</strong>
+                    <p>写下不能改变的条件，以及这次决定真正的截止线。</p>
+                  </div>
+                </div>
+                <div class="step">
+                  <span class="step-no">2</span>
+                  <div>
+                    <strong>可选方案与代价</strong>
+                    <p>保留那些认真考虑过、但最终没有选择的路径。</p>
+                  </div>
+                </div>
+                <div class="step">
+                  <span class="step-no">3</span>
+                  <div>
+                    <strong>决策和负责人</strong>
+                    <p>明确一个可被追问的名字，而不是「团队决定」。</p>
+                  </div>
+                </div>
+                <div class="step">
+                  <span class="step-no">4</span>
+                  <div>
+                    <strong>复查条件</strong>
+                    <p>写下什么信号出现时，应当重新打开这个决定。</p>
+                  </div>
+                </div>
+              </div>
+              <blockquote>
+                把复查写进每周回顾，让结果回来验证当时的假设，而不是验证谁的记忆更好。
+              </blockquote>
+            </article>
+          </div>
+        </main>
+
+        <aside class="dock" aria-label="上下文台">
+          <div class="dock-tabs">
+            <button class="dock-tab is-active" type="button">AI 对话</button>
+            <button class="dock-tab" type="button">版本时间线</button>
+            <button class="dock-tab" type="button">属性</button>
+            <button class="icon-button dock-collapse" type="button" aria-label="收起 Dock">
+              <svg class="icon"><use href="#i-panel-right-close"></use></svg>
+            </button>
+          </div>
+          <div class="dock-empty">
+            <span class="empty-icon"
+              ><svg class="icon"><use href="#i-sparkles"></use></svg
+            ></span>
+            <strong>欢迎使用 AI</strong>
+            <p>
+              连接 OpenAI、Azure
+              或本地模型，解锁写作辅助、对话与语义检索。密钥仅保存在本机系统钥匙串。
+            </p>
+            <button class="configure-button" type="button">
+              <svg class="icon"><use href="#i-settings-2"></use></svg>
+              前往设置配置 AI
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="statusbar">
+        <span
+          ><svg class="icon"><use href="#i-folder-git-2"></use></svg> relay-review-vault</span
+        >
+        <span
+          ><svg class="icon"><use href="#i-git-branch"></use></svg> main</span
+        >
+        <span><i class="status-dot"></i> 已同步</span>
+        <span>索引就绪</span>
+        <span class="status-right">
+          <svg class="icon"><use href="#i-sun-moon"></use></svg>
+          <span id="status-theme">亮色</span>
+          <span class="version">v0.0.43-alpha.9</span>
+        </span>
+      </footer>
+    </div>
+
+    <div class="reviewbar" id="reviewbar" role="region" aria-label="评审控制">
+      <div class="review-title">
+        <strong>侧栏方案评审</strong>
+        <span>切换方案与主题查看真实界面</span>
+      </div>
+      <div class="review-group" role="group" aria-label="方案">
+        <button type="button" data-set-variant="a">A · 平签</button>
+        <button type="button" data-set-variant="b">B · 分段舱</button>
+        <button type="button" data-set-variant="c">C · 索引格</button>
+      </div>
+      <div class="review-group" role="group" aria-label="主题">
+        <button type="button" data-set-theme="light">亮色</button>
+        <button type="button" data-set-theme="parchment">暖纸</button>
+        <button type="button" data-set-theme="cobalt">深海</button>
+      </div>
+      <div class="review-group" role="group" aria-label="A 激活态">
+        <button type="button" data-set-active="1">A1 淡晕签</button>
+        <button type="button" data-set-active="2">A2 素纸签</button>
+        <button type="button" data-set-active="3">A3 暖染片</button>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+  'use strict';
+
+  const params = new URLSearchParams(location.search);
+  const variants = {
+    a: { label: '平签 Tabs' },
+    b: { label: '分段舱 Segmented Deck' },
+    c: { label: '索引格 Index Tiles' },
+  };
+  const themeLabels = { light: '亮色', parchment: '暖纸', cobalt: '深海' };
+  const activeStyles = ['1', '2', '3'];
+  const order = ['pages', 'tags', 'backlinks', 'graph'];
+  const panelInfo = {
+    pages: { label: '页面', title: '页面', icon: 'folder-tree', count: '8' },
+    tags: { label: '标签', title: '标签', icon: 'tags', count: '6' },
+    backlinks: { label: '反链', title: '反向链接', icon: 'link-2', count: '2' },
+    graph: { label: '图谱', title: '局部图谱', icon: 'network', count: '4' },
+  };
+  const tags = [
+    { name: '方法', count: 3 },
+    { name: '研究', count: 2 },
+    { name: '收件', count: 2 },
+    { name: '复盘', count: 1 },
+    { name: '设计', count: 1 },
+    { name: '阅读', count: 1 },
+  ];
+  const tree = [
+    {
+      name: '产品',
+      docs: [
+        { name: '决策记录', tags: ['方法'], active: true },
+        { name: '知识工作流', tags: ['方法'] },
+        { name: '每周回顾', tags: ['复盘'] },
+      ],
+    },
+    {
+      name: '研究',
+      docs: [
+        { name: '离线检索笔记', tags: ['研究', '方法'] },
+        { name: '设计评审札记', tags: ['研究', '设计'] },
+        { name: '阅读清单', tags: ['阅读'] },
+      ],
+    },
+    {
+      name: '收件箱',
+      docs: [
+        { name: '快速捕捉', tags: ['收件'] },
+        { name: '待整理链接', tags: ['收件'] },
+      ],
+    },
+  ];
+  const backlinks = [
+    { source: '知识工作流', note: '把复查写进每周回顾，让结果回来验证当时的假设。' },
+    { source: '每周回顾', note: '本周回看：决策记录中的「最小结构」是否足够指导新成员？' },
+  ];
+
+  const valid = (value, choices, fallback) => (choices.includes(value) ? value : fallback);
+  const state = {
+    variant: valid(params.get('variant'), Object.keys(variants), 'a'),
+    theme: valid(params.get('theme'), Object.keys(themeLabels), 'light'),
+    activeStyle: valid(params.get('style'), activeStyles, '1'),
+    panel: valid(params.get('panel'), order, 'pages'),
+    collapsed: params.get('collapsed') === '1',
+    tagFilter: params.get('tag') || null,
+  };
+  const app = document.getElementById('app');
+  const sidebar = document.getElementById('sidebar');
+  const reviewbar = document.getElementById('reviewbar');
+  if (params.get('capture') === '1') document.body.classList.add('capture');
+
+  const icon = (name, extra = '') =>
+    `<svg class="icon${extra ? ` ${extra}` : ''}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+
+  const hasTag = (doc, tag) => !tag || doc.tags.includes(tag);
+
+  function pagesPanel() {
+    const chip = state.tagFilter
+      ? `<span class="filter-chip">#${state.tagFilter}<button type="button" data-clear-tag aria-label="清除标签筛选">×</button></span>`
+      : '';
+    const groups = tree
+      .map((group) => {
+        const docs = group.docs.filter((doc) => hasTag(doc, state.tagFilter));
+        if (!docs.length) return '';
+        return `<div class="tree-folder">${icon('chevron-right')}${group.name}</div>${docs
+          .map(
+            (doc) =>
+              `<button class="tree-row${doc.active ? ' is-active' : ''}" type="button">${icon('file-text')}<span>${doc.name}</span></button>`,
+          )
+          .join('')}`;
+      })
+      .join('');
+    return `<div class="pages-toolbar"><label class="search-field">${icon('search')}<input type="search" aria-label="搜索页面" placeholder="搜索页面..."/></label><button class="ghost-add" type="button" title="新建块页面" aria-label="新建页面（块编辑）">${icon('plus')}</button></div>${chip}<div class="tree">${groups || '<div class="tree-empty">没有匹配这个标签的页面</div>'}</div>`;
+  }
+
+  function tagsPanel() {
+    return `<div class="panel-summary">${tags.length} 个标签 · 点击标签筛选页面</div><div class="tag-list">${tags
+      .map(
+        (tag) =>
+          `<button class="tag-row" type="button" data-tag="${tag.name}"><span class="hash">#</span><span>${tag.name}</span><span class="count">${tag.count}</span></button>`,
+      )
+      .join('')}</div>`;
+  }
+
+  function backlinksPanel() {
+    return `<div class="panel-summary">当前页面「决策记录」的 2 条入链</div>${backlinks
+      .map(
+        (item) =>
+          `<article class="backlink-card"><button type="button">${icon('file-text')} ${item.source}</button><p>${item.note}</p></article>`,
+      )
+      .join('')}`;
+  }
+
+  function graphPanel() {
+    return `<div class="panel-summary">局部图谱 · 1 跳关系</div><div class="graph-box"><svg viewBox="0 0 240 156" role="img" aria-label="决策记录的一跳关系示意图"><line x1="120" y1="76" x2="47" y2="34" stroke="var(--line-strong)" stroke-width="1.2"/><line x1="120" y1="76" x2="188" y2="35" stroke="var(--line-strong)" stroke-width="1.2"/><line x1="120" y1="76" x2="61" y2="123" stroke="var(--line-strong)" stroke-width="1.2"/><line x1="120" y1="76" x2="184" y2="121" stroke="var(--line-strong)" stroke-width="1.2"/><circle cx="47" cy="34" r="15" fill="var(--soft)" stroke="var(--line-strong)"/><circle cx="188" cy="35" r="15" fill="var(--soft)" stroke="var(--line-strong)"/><circle cx="61" cy="123" r="15" fill="var(--soft)" stroke="var(--line-strong)"/><circle cx="184" cy="121" r="15" fill="var(--soft)" stroke="var(--line-strong)"/><circle cx="120" cy="76" r="20" fill="var(--accent)"/><text x="120" y="79" text-anchor="middle" fill="var(--accent-ink)" style="font-size:9px;font-weight:700">决策记录</text><text x="47" y="57" text-anchor="middle">每周回顾</text><text x="188" y="59" text-anchor="middle">知识工作流</text><text x="61" y="146" text-anchor="middle">离线检索</text><text x="184" y="145" text-anchor="middle">设计评审</text></svg><div class="graph-legend"><span>${icon('network', 'small')} 1 个当前页面</span><span>${icon('link-2', 'small')} 4 个一跳节点</span></div></div>`;
+  }
+
+  function panelBody() {
+    if (state.panel === 'tags') return tagsPanel();
+    if (state.panel === 'backlinks') return backlinksPanel();
+    if (state.panel === 'graph') return graphPanel();
+    return pagesPanel();
+  }
+
+  function ariaTab(panel, className, extraContent) {
+    const active = state.panel === panel;
+    return `<button type="button" role="tab" aria-selected="${active}" tabindex="${active ? '0' : '-1'}" title="${panelInfo[panel].title}" data-panel="${panel}" class="${className}${active ? ' is-active' : ''}">${extraContent}</button>`;
+  }
+
+  function variantA() {
+    const tabs = order
+      .map((panel) =>
+        ariaTab(
+          panel,
+          'a-tab',
+          `${panelInfo[panel].label}${panel === 'backlinks' ? '<span class="a-count">2</span>' : ''}`,
+        ),
+      )
+      .join('');
+    return `<div class="a-tabs" role="tablist" aria-label="侧栏视图">${tabs}<button type="button" class="a-collapse" title="收起侧栏" aria-label="收起侧栏" data-collapse-sidebar>${icon('panel-left-close')}</button></div><div class="side-body" role="tabpanel">${panelBody()}</div>`;
+  }
+
+  function variantB() {
+    const tabs = order
+      .map((panel) =>
+        ariaTab(
+          panel,
+          'b-tab',
+          `${icon(panelInfo[panel].icon)}<span>${panelInfo[panel].label}</span>`,
+        ),
+      )
+      .join('');
+    return `<div class="b-head"><span class="b-eyebrow">知识结构</span><button type="button" class="b-collapse" title="收起侧栏" aria-label="收起侧栏" data-collapse-sidebar>${icon('panel-left-close')}</button></div><div class="b-seg" role="tablist" aria-label="侧栏视图">${tabs}</div><div class="side-body" role="tabpanel"><div class="b-panel-head">${icon(panelInfo[state.panel].icon)}<span>${panelInfo[state.panel].title}</span><small>${panelInfo[state.panel].count} 项</small></div>${panelBody()}</div>`;
+  }
+
+  function variantC() {
+    const tabs = order
+      .map((panel) =>
+        ariaTab(
+          panel,
+          'c-tile',
+          `<span class="c-count">${panelInfo[panel].count}</span>${icon(panelInfo[panel].icon)}<span>${panelInfo[panel].label}</span>`,
+        ),
+      )
+      .join('');
+    return `<div class="c-top"><div class="c-tiles" role="tablist" aria-label="侧栏视图">${tabs}</div><button type="button" class="c-collapse" title="收起侧栏" aria-label="收起侧栏" data-collapse-sidebar>${icon('panel-left-close')}</button></div><div class="side-body" role="tabpanel">${panelBody()}</div>`;
+  }
+
+  function updateControls() {
+    document.querySelectorAll('[data-set-variant]').forEach((button) => {
+      button.classList.toggle('is-on', button.dataset.setVariant === state.variant);
+    });
+    document.querySelectorAll('[data-set-theme]').forEach((button) => {
+      button.classList.toggle('is-on', button.dataset.setTheme === state.theme);
+    });
+    document.querySelectorAll('[data-set-active]').forEach((button) => {
+      button.classList.toggle('is-on', button.dataset.setActive === state.activeStyle);
+    });
+    document.getElementById('status-theme').textContent = themeLabels[state.theme];
+  }
+
+  function render() {
+    app.dataset.variant = state.variant;
+    app.dataset.theme = state.theme;
+    app.dataset.activeStyle = state.activeStyle;
+    app.dataset.activePanel = state.panel;
+    app.dataset.collapsed = String(state.collapsed);
+    const renderers = { a: variantA, b: variantB, c: variantC };
+    sidebar.innerHTML = renderers[state.variant]();
+    updateControls();
+  }
+
+  sidebar.addEventListener('click', (event) => {
+    const panelButton = event.target.closest('[data-panel]');
+    if (panelButton) {
+      state.panel = panelButton.dataset.panel;
+      render();
+      return;
+    }
+    const tagButton = event.target.closest('[data-tag]');
+    if (tagButton) {
+      state.tagFilter = tagButton.dataset.tag;
+      state.panel = 'pages';
+      render();
+      return;
+    }
+    if (event.target.closest('[data-clear-tag]')) {
+      state.tagFilter = null;
+      render();
+      return;
+    }
+    if (event.target.closest('[data-collapse-sidebar]')) {
+      state.collapsed = true;
+      render();
+      document.getElementById('sidebar-reopen')?.focus();
+    }
+  });
+
+  sidebar.addEventListener('keydown', (event) => {
+    const tab = event.target.closest('[role="tab"]');
+    if (!tab) return;
+    let next = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = 1;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = -1;
+    else if (event.key === 'Home') next = -order.indexOf(state.panel);
+    else if (event.key === 'End') next = order.length - 1 - order.indexOf(state.panel);
+    else return;
+    event.preventDefault();
+    const index = order.indexOf(tab.dataset.panel);
+    state.panel = order[(index + next + order.length) % order.length];
+    render();
+    requestAnimationFrame(() =>
+      sidebar.querySelector(`[data-panel="${state.panel}"]`)?.focus({ preventScroll: true }),
+    );
+  });
+
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('#sidebar-reopen')) {
+      state.collapsed = false;
+      render();
+      sidebar.querySelector('[role="tab"]')?.focus({ preventScroll: true });
+      return;
+    }
+    const variantButton = event.target.closest('[data-set-variant]');
+    if (variantButton) {
+      state.variant = variantButton.dataset.setVariant;
+      state.collapsed = false;
+      render();
+      return;
+    }
+    const themeButton = event.target.closest('[data-set-theme]');
+    if (themeButton) {
+      state.theme = themeButton.dataset.setTheme;
+      render();
+      return;
+    }
+    const activeStyleButton = event.target.closest('[data-set-active]');
+    if (activeStyleButton) {
+      state.activeStyle = activeStyleButton.dataset.setActive;
+      render();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target instanceof HTMLInputElement) return;
+    const key = event.key.toLowerCase();
+    if (key === '1' || key === '2' || key === '3') {
+      state.variant = ['a', 'b', 'c'][Number(key) - 1];
+      state.collapsed = false;
+      render();
+    }
+  });
+
+  render();
+})();
+
+    </script>
+  </body>
+</html>

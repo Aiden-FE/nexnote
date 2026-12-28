@@ -98,7 +98,9 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
       }
       syncButton(button, heading);
       const node = view.nodeDOM(heading.from) as HTMLElement | null;
-      const summary = node?.firstElementChild;
+      // Explicit toggles expose their summary as the first child; an ordinary
+      // heading is itself the editable anchor and usually has no element child.
+      const summary = node?.matches('h1,h2,h3,h4,h5,h6') ? node : node?.firstElementChild;
       const coords = summary ? summary.getBoundingClientRect() : fallbackCoords(view, heading);
       const line = summary ? parseFloat(getComputedStyle(summary).lineHeight) : 0;
       const offset = line ? (line - 1.6 * rem) / 2 : 0;
@@ -142,6 +144,7 @@ export function mountUnifiedGutter(host: HTMLElement, editor: Editor): UnifiedGu
     button.type = 'button';
     button.className = 'nexnote-fold-overlay__toggle';
     button.dataset.foldId = heading.blockId;
+    button.dataset.foldKind = heading.kind;
     button.dataset.foldState = heading.folded ? 'collapsed' : 'expanded';
     button.title = heading.actionLabel;
     button.setAttribute('aria-label', heading.actionLabel);

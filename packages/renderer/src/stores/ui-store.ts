@@ -75,13 +75,13 @@ interface UiState {
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 export const useUiStore = create<UiState>((set) => ({
-  sidebarWidth: 260,
+  sidebarWidth: 240,
   sidebarCollapsed: false,
   compactMode: false,
   compactSidebarOpen: false,
   compactDockOpen: false,
   activeSidebarPanelId: null,
-  // 与 defaultVaultLayout 一致：AI Dock 默认收起，状态栏/命令入口手动展开
+  // 与 defaultVaultLayout 一致：宽屏默认展开 Dock，compact 模式下隐藏，由入口按需打开
   dockVisible: true,
   aiChatFocusRequested: false,
   dockWidth: 340,

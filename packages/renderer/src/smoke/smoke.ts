@@ -143,7 +143,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
     // vault:changed 事件 → App 切到工作区
     check(
       '工作区出现（vault:changed 驱动）',
-      await waitFor(() => !!document.querySelector('[data-testid="app-sidebar"]')),
+      await waitFor(() => !!document.querySelector('[data-smoke-ready="workspace"]')),
     );
 
     // ── 2b. 新手引导：首次进入自动弹出，跳过后关闭 ────────────
@@ -197,7 +197,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
     const dock = !!document.querySelector('[data-testid="right-dock"]');
     const statusbar = !!document.querySelector('[data-testid="status-bar"]');
     check(
-      '宽屏首次工作区为 rail + 页面面板 + 单栏主区 + 默认展开 Dock',
+      '宽屏首次工作区为顶部页签的单侧栏 + 单栏主区 + 默认展开 Dock',
       regularResize.ok && regularReady && sidebar && main && dock,
       `resize=${regularResize.ok} sb=${sidebar} main=${main} dock=${dock} compact=${document
         .querySelector('[data-smoke-ready="workspace"]')
@@ -210,6 +210,54 @@ export async function runSmokeIfEnabled(): Promise<void> {
         document.querySelectorAll('[data-testid="workspace-tabs"]').length === 1,
     );
     check('底部状态栏', statusbar);
+    const paperSurfaces = [
+      '.nx-sidebar-tab.is-active',
+      '[data-testid="tab"][data-active="true"]',
+      '.nx-dock-tab.is-active',
+    ].map((selector) => {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return {
+        cls: element.className,
+        height: Math.round(rect.height),
+        bottom: Math.round(rect.bottom),
+        radius: style.borderRadius,
+        surface: `${style.backgroundImage}|${style.boxShadow}`,
+        weight: style.fontWeight,
+      };
+    });
+    const paperHeads = ['.nx-sidebar-head', '.nx-main-tab-row', '.nx-dock-head'].map((selector) => {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return {
+        height: Math.round(rect.height),
+        bottom: Math.round(rect.bottom),
+        background: style.backgroundColor,
+        border: style.borderBottomWidth,
+      };
+    });
+    check(
+      '三区页签共用 A1 淡晕纸签，页签栏同高同底色',
+      paperSurfaces.every(
+        (surface) =>
+          surface?.cls.includes('nx-paper-tab') &&
+          surface.height === 34 &&
+          surface.bottom === 87 &&
+          surface.weight === '700' &&
+          surface.surface.includes('gradient'),
+      ) &&
+        new Set(paperSurfaces.map((surface) => `${surface?.radius}|${surface?.surface}`)).size ===
+          1 &&
+        paperHeads.every(
+          (head) => head?.height === 40 && head.bottom === 87 && head.border === '1px',
+        ) &&
+        new Set(paperHeads.map((head) => head?.background)).size === 1,
+      JSON.stringify({ paperSurfaces, paperHeads }),
+    );
     check(
       '侧栏至少一个面板已注册（按合并后 DEV-003 实际面板为准）',
       document.querySelectorAll('[data-testid^="sidebar-panel-"]').length >= 1,
@@ -1271,7 +1319,8 @@ export async function runSmokeIfEnabled(): Promise<void> {
         actionsRow.scrollWidth <= actionsRow.clientWidth + 1 &&
         !!document.querySelector('[data-testid="toolbar-entry-ai"]') &&
         !document.querySelector('.nx-context-panel') &&
-        !document.querySelector('[data-testid="right-dock"]'),
+        !document.querySelector('[data-testid="right-dock"]') &&
+        !!document.querySelector('[data-testid="sidebar-reopen"]'),
       `compact=${compactReady} scroll=${actionsRow?.scrollWidth ?? -1} client=${actionsRow?.clientWidth ?? -1}`,
     );
     const moreButton = (): HTMLButtonElement | null =>
@@ -1375,7 +1424,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
     // 恢复：撤掉测试限宽、Dock 收起、侧栏宽度还原、窗口尺寸还原。
     if (actionsRow) actionsRow.style.maxWidth = '';
     useUiStore.getState().setDockVisible(false);
-    useUiStore.getState().setSidebarWidth(260);
+    useUiStore.getState().setSidebarWidth(240);
     await bridge.setWindowSize(REGULAR_WINDOW.width, REGULAR_WINDOW.height);
     await waitFor(
       () =>
@@ -2064,10 +2113,10 @@ export async function runSmokeIfEnabled(): Promise<void> {
         '补全/角标不改变默认面板（仍为页面树）',
         document
           .querySelector('[data-testid="sidebar-panel-pages"]')
-          ?.getAttribute('aria-pressed') === 'true' &&
+          ?.getAttribute('aria-selected') === 'true' &&
           document
             .querySelector('[data-testid="sidebar-panel-backlinks"]')
-            ?.getAttribute('aria-pressed') === 'false',
+            ?.getAttribute('aria-selected') === 'false',
       );
       await openDocumentTab('源码模式跳转目标.md');
       const badgeOf = (): string | null =>
@@ -2271,16 +2320,24 @@ export async function runSmokeIfEnabled(): Promise<void> {
     check('切回亮色主题', !document.documentElement.classList.contains('dark'));
     await capture('06-light');
 
-    // ── 8. 侧栏折叠 ──────────────────────────────────────────
-    useUiStore.getState().toggleSidebar();
-    await sleep(250);
-    const collapsed =
-      document.querySelector('[data-testid="app-sidebar"]')?.getAttribute('data-collapsed') ===
-      'true';
-    check('侧栏可折叠', collapsed);
+    // ── 8. 侧栏折叠：整个侧栏收起，文档 Tab 行左侧保留展开入口 ─────────
+    document.querySelector<HTMLButtonElement>('[data-testid="sidebar-collapse"]')?.click();
+    const collapsed = await waitFor(
+      () =>
+        !document.querySelector('[data-testid="app-sidebar"]') &&
+        !!document.querySelector('[data-testid="sidebar-reopen"]'),
+    );
+    check('侧栏可折叠，文档 Tab 行保留展开入口', collapsed);
     await capture('07-sidebar-collapsed');
-    useUiStore.getState().toggleSidebar();
-    await sleep(250);
+    document.querySelector<HTMLButtonElement>('[data-testid="sidebar-reopen"]')?.click();
+    check(
+      '侧栏可从文档 Tab 行入口恢复',
+      await waitFor(
+        () =>
+          !!document.querySelector('[data-testid="app-sidebar"]') &&
+          !document.querySelector('[data-testid="sidebar-reopen"]'),
+      ),
+    );
 
     // ── 9. IPC 文件能力（fs:listDir 真实数据，锚定页面树）────
     // DEV-021：FilesPage 占位页与 files tab 已删除，改锚侧栏页面树。
@@ -2337,10 +2394,11 @@ export async function runSmokeIfEnabled(): Promise<void> {
       }),
     );
     check(
-      '状态栏显示 vault 根名',
-      (document.querySelector('[data-testid="status-vault"]')?.textContent ?? '').includes(
-        'smoke-vault',
-      ),
+      '左下状态栏不再重复知识库名（仅顶栏承载）',
+      !document.querySelector('[data-testid="status-vault"]') &&
+        !(document.querySelector('[data-testid="status-bar"]')?.textContent ?? '').includes(
+          'smoke-vault',
+        ),
     );
     await capture('09-page-tree');
 
@@ -2549,8 +2607,7 @@ export async function runSmokeIfEnabled(): Promise<void> {
       configRaw.includes('"treeCollapsedDirs"') && configRaw.includes('折叠测试'),
     );
 
-    // 侧栏宽度可调（验收：宽度可调）。Relay 的 app-sidebar 包含 58px rail + 内容面板；
-    // 这里断言调整前后的总宽增量等于请求的 40px，而不是把总宽误当面板宽。
+    // 侧栏宽度可调（验收：宽度可调）。A1 只有一张侧栏，宽度直接由 sidebarWidth 驱动。
     const widthBefore =
       document.querySelector('[data-testid="app-sidebar"]')?.getBoundingClientRect().width ?? 0;
     useUiStore.getState().setSidebarWidth(useUiStore.getState().sidebarWidth + 40);
@@ -3561,6 +3618,77 @@ export async function runSmokeIfEnabled(): Promise<void> {
             (await invoke('fs:readTextFile', { path: dev047Path })) === foldOriginal,
         );
       }
+    }
+
+    // 6c) 原生块文档的普通标题也必须直接可折叠，而不是只能先转成显式折叠块。
+    {
+      const blockFoldPath = '块标题折叠验证.md';
+      const blockFoldSource =
+        '# 块标题折叠验证 ^foldparent\n\n父章正文 ^foldparentbody\n\n## 子章折叠 ^foldchild\n\n子章正文 ^foldchildbody\n\n## 末章 ^foldtail\n\n末章正文 ^foldtailbody\n';
+      await invoke('fs:createNote', {
+        parentDir: '',
+        name: '块标题折叠验证',
+        content: blockFoldSource,
+        format: 'native-block',
+      });
+      const blockFoldOriginal = await invoke('fs:readTextFile', { path: blockFoldPath });
+      await openDocumentTab(blockFoldPath);
+      const blockFoldReady = await waitFor(() => {
+        const editor = getActiveEditor();
+        return (
+          editor?.editor.state.doc.firstChild?.attrs.blockId === 'foldparent' &&
+          document.querySelectorAll('.nexnote-fold-overlay__toggle[data-fold-kind="heading"]')
+            .length === 3
+        );
+      });
+      const blockFoldEditor = getActiveEditor();
+      const blockFoldMarkdown = blockFoldEditor?.getMarkdown() ?? '';
+      const childFold = (): HTMLButtonElement | null =>
+        document.querySelector<HTMLButtonElement>(
+          '.nexnote-fold-overlay__toggle[data-fold-id="foldchild"]',
+        );
+      check(
+        '原生块文档普通标题显示折叠章节箭头',
+        blockFoldReady &&
+          childFold()?.getAttribute('aria-label') === '折叠章节' &&
+          childFold()?.getAttribute('aria-expanded') === 'true',
+      );
+
+      childFold()?.click();
+      const folded = await waitFor(() => {
+        const hidden = document.querySelector('.nexnote-fold-hidden');
+        return (
+          childFold()?.getAttribute('aria-expanded') === 'false' &&
+          childFold()?.getAttribute('aria-label') === '展开章节' &&
+          hidden?.textContent?.includes('子章正文') === true &&
+          !!blockFoldEditor?.isBlockFolded('foldchild')
+        );
+      });
+      childFold()?.click();
+      const expanded = await waitFor(
+        () =>
+          childFold()?.getAttribute('aria-expanded') === 'true' &&
+          document.querySelectorAll('.nexnote-fold-hidden').length === 0 &&
+          !blockFoldEditor?.isBlockFolded('foldchild'),
+      );
+      check(
+        '块文档普通标题箭头可收起 / 展开章节且不改原文',
+        blockFoldReady &&
+          folded &&
+          expanded &&
+          blockFoldEditor?.getMarkdown() === blockFoldMarkdown &&
+          (await invoke('fs:readTextFile', { path: blockFoldPath })) === blockFoldOriginal &&
+          !blockFoldEditor?.hasPendingSave(),
+      );
+
+      const blockFoldTab = useTabStore
+        .getState()
+        .tabs.find((tab) => tab.pagePath === blockFoldPath);
+      if (blockFoldTab) useTabStore.getState().closeTab(blockFoldTab.id);
+      await openDocumentTab(dev047Path);
+      await waitFor(
+        () => !!document.querySelector('[data-testid="source-editor-pane"] .cm-content'),
+      );
     }
 
     // 7) 页面树：点击文件夹行主体（非 chevron）切换展开/收起。

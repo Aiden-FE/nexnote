@@ -140,6 +140,9 @@ export function findInBlockView(
   view.dispatch(
     view.state.tr
       .setSelection(TextSelection.create(view.state.doc, match.from, match.to))
+      // A view-only reveal/search transaction must not make TipTap add a
+      // trailing paragraph at the end of a document that ends in a toggle.
+      .setMeta('skipTrailingNode', true)
       .scrollIntoView(),
   );
   return { current: index + 1, total: matches.length };

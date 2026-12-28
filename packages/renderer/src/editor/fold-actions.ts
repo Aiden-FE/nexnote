@@ -100,7 +100,16 @@ export function foldToLevel(level: number): number {
     if (!source) return 0;
     return foldSourceHeadingsToLevel(source.view, level);
   }
-  return 0;
+  const block = getEditorForTab(active.tabId);
+  if (!block) return 0;
+  const view = block.editor.view;
+  const targets = new Set(
+    collectFoldHeadings(view.state, true)
+      .filter((item) => item.level > 0 && item.level <= level)
+      .map((item) => item.blockId),
+  );
+  setBlockFolds(view, targets);
+  return targets.size;
 }
 
 export function collapseCurrentDocument(toggle = false) {

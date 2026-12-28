@@ -297,6 +297,7 @@ describe('guideCompleted 持久化链路', () => {
   });
 
   it('guideCompleted=true 时不再自动弹出', async () => {
+    useUiStore.setState({ guideCompleted: false, tourOpen: true });
     installBridge({
       'vault:getLayout': () => ({ guideCompleted: true }),
     });
@@ -306,6 +307,7 @@ describe('guideCompleted 持久化链路', () => {
       await Promise.resolve();
     });
     expect(useUiStore.getState().tourOpen).toBe(false);
+    expect(useUiStore.getState().guideCompleted).toBe(true);
   });
 
   it('完成引导后 guideCompleted 经防抖写回 vault 布局', async () => {

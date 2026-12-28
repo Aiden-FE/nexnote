@@ -61,12 +61,8 @@ export function DockHost() {
         style={{ width: dockWidth }}
         className="nx-dock flex h-full min-h-0 shrink-0 flex-col bg-card text-card-foreground"
       >
-        <div className="nx-dock-head">
-          <div
-            role="tablist"
-            aria-label={t('shell.dock.tabsLabel')}
-            className="flex min-w-0 items-center gap-0.5"
-          >
+        <div className="nx-paper-tabs-head nx-dock-head">
+          <div role="tablist" aria-label={t('shell.dock.tabsLabel')} className="nx-dock-tabs">
             {ordered.map((panel) => {
               const selected = active?.id === panel.id;
               const title = panelTitle(panel.title, panel.titleIsKey);
@@ -94,7 +90,7 @@ export function DockHost() {
                         ?.focus(),
                     );
                   }}
-                  className={cn('nx-dock-tab', selected && 'is-active')}
+                  className={cn('nx-paper-tab nx-dock-tab', selected && 'is-active')}
                 >
                   {title}
                 </button>
@@ -111,7 +107,7 @@ export function DockHost() {
                 document.querySelector<HTMLElement>('[data-testid="open-ai-dock"]')?.focus(),
               );
             }}
-            className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="nx-dock-collapse"
           >
             <PanelRightClose className="size-4" aria-hidden="true" />
           </button>

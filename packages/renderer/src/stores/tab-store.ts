@@ -50,6 +50,8 @@ export interface WorkspaceState {
   /** DEV-098：docx 相关的用户提示（点击 vault 内 .docx / 导入转换完成）。 */
   docxNotice: string | null;
   setDocxNotice(notice: string | null): void;
+  /** vault:changed → 新知识库只保留自己的未命名欢迎页，绝不沿用上一仓库的文档 / 提示。 */
+  resetForVault(): void;
   openTab(tab: { kind: TabKind; title: string; pagePath?: string }): TabDescriptor;
   openPageTab(pagePath: string, title?: string): TabDescriptor;
   /** 二进制 tab（DEV-074；DEV-098 撤销 docx 后仅 xlsx / mindmap）：并发上限 maxConcurrent（默认 3），超出按 LRU 关闭最早 tab。 */
@@ -158,6 +160,9 @@ export const useTabStore = create<WorkspaceState>()((set, get) => ({
   docxNotice: null,
   setDocxNotice(notice) {
     set({ docxNotice: notice });
+  },
+  resetForVault() {
+    set({ ...initialTabs(), binaryTabCloseError: null, docxNotice: null });
   },
 
   openTab({ kind, title, pagePath }) {

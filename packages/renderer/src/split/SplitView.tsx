@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { PanelLeftOpen } from 'lucide-react';
 import { invoke } from '../lib/ipc';
 import { TabStrip } from '../tabs/TabStrip';
 import { useTabStore, isBinaryKind, type TabDescriptor } from '../stores/tab-store';
@@ -10,6 +11,7 @@ import { EditorView } from '../editor/EditorView';
 import { SourceModeView } from '../editor/source/SourceModeView';
 import { GlobalGraphView } from '../features/graph/GlobalGraphView';
 import { useI18n } from '../lib/i18n';
+import { useUiStore } from '../stores/ui-store';
 
 /** 页面 tab：持久格式决定编辑器；Markdown 永远不挂载 TipTap。 */
 function PageEditorHost({ tab }: { tab: TabDescriptor }) {
@@ -46,6 +48,18 @@ export function SplitView() {
   const tabs = useTabStore((state) => state.tabs);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+  const sidebarHidden = useUiStore((s) =>
+    s.compactMode ? !s.compactSidebarOpen : s.sidebarCollapsed,
+  );
+  const focusTabWhenShown = useRef(false);
+
+  useEffect(() => {
+    if (sidebarHidden || !focusTabWhenShown.current) return;
+    focusTabWhenShown.current = false;
+    document
+      .querySelector<HTMLElement>('[data-testid="app-sidebar"] [role="tab"][aria-selected="true"]')
+      ?.focus();
+  }, [sidebarHidden]);
   // DEV-074：所有 binary tab 都保持稳定位置；只切换 wrapper 的可见性，避免 React 在 active/hidden
   // 两个父树之间搬组件而导致 WebContentsView 反复 close/open。宿主激活只由当前 active tab 驱动。
   const openBinaryTabs = tabs.filter((tab) => isBinaryKind(tab.kind));
@@ -65,7 +79,24 @@ export function SplitView() {
       data-testid="workspace-tabs"
       className="nx-main-surface flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <div className="flex min-w-0 shrink-0 items-stretch">
+      <div className="nx-main-tab-row flex min-w-0 shrink-0 items-stretch">
+        {sidebarHidden && (
+          <button
+            type="button"
+            data-testid="sidebar-reopen"
+            title={t('sidebar.expand')}
+            aria-label={t('sidebar.expand')}
+            className="nx-sidebar-reopen"
+            onClick={() => {
+              const ui = useUiStore.getState();
+              focusTabWhenShown.current = true;
+              if (ui.compactMode) ui.setCompactSidebarOpen(true);
+              else ui.setSidebarCollapsed(false);
+            }}
+          >
+            <PanelLeftOpen className="size-4" aria-hidden="true" />
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <TabStrip />
         </div>

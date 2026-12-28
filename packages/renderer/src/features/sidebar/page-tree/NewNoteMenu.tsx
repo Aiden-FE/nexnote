@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileSpreadsheet, FileText, FolderPlus, GitBranch, Plus } from 'lucide-react';
+import { FilePenLine, FileSpreadsheet, FileText, FolderPlus, GitBranch, Plus } from 'lucide-react';
 import { useI18n } from '../../../lib/i18n';
+import { cn } from '../../../lib/utils';
 
-/** 主按钮默认新建块编辑页面；其余格式与目录从悬停菜单进入。 */
+/** 主按钮和悬停菜单首项都新建默认块文档；其余格式与目录从同一菜单进入。 */
 export type NewNoteKind =
   | { kind: 'note'; format: 'native-block' | 'markdown' }
   | { kind: 'binary'; binary: 'xlsx' | 'xmind' }
@@ -15,8 +16,8 @@ interface NewNoteMenuProps {
 
 /**
  * 05 · Relay 新建入口：
- * - 筛选框后只有一个 + 图标；点击默认新建块编辑页面；
- * - 指针悬停（或键盘聚焦）展开其他新建选项，菜单不抢走点击默认值；
+ * - 筛选框后只有一个 + 图标；点击按菜单首项直接新建默认块文档；
+ * - 指针悬停（或键盘聚焦）立即展开完整新建菜单，首项可见地列出默认块文档；
  * - 键盘 ArrowDown/Up 打开并聚焦首项，方向键移动，Enter 选择，Esc 关闭并回到 +
  *   Tab/Shift+Tab 可自然进入 / 离开菜单。
  */
@@ -122,9 +123,12 @@ export function NewNoteMenu({ onPick }: NewNoteMenuProps) {
             requestAnimationFrame(() => itemRefs.current[0]?.focus());
           }
         }}
-        className="flex size-[30px] shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary focus-visible:border-primary focus-visible:bg-primary/10 focus-visible:text-primary"
+        className={cn(
+          'flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:border-primary focus-visible:bg-primary/10 focus-visible:text-primary',
+          open && 'border-border bg-accent text-foreground',
+        )}
       >
-        <Plus className="size-4" aria-hidden="true" />
+        <Plus className="size-3.5" aria-hidden="true" />
       </button>
       {open && (
         <div
@@ -179,6 +183,13 @@ interface MenuItem {
 }
 
 const ITEMS: MenuItem[] = [
+  {
+    icon: FilePenLine,
+    labelKey: 'sidebar.newMenu.newBlock',
+    descriptionKey: 'sidebar.newMenu.newBlock.description',
+    testId: 'new-note-block',
+    value: { kind: 'note', format: 'native-block' },
+  },
   {
     icon: FileText,
     labelKey: 'sidebar.newMenu.newMarkdown',

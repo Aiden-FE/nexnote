@@ -57,7 +57,7 @@ beforeEach(() => {
   useSettingsStore.setState({ global: null, vault: null, loading: false, error: null });
   useSettingsNav.setState({ activeId: 'general' });
   useUiStore.setState({
-    sidebarWidth: 260,
+    sidebarWidth: 240,
     sidebarCollapsed: false,
     activeSidebarPanelId: 'pages',
     dockVisible: false,
@@ -105,6 +105,8 @@ describe('ADR-0023 阶段②：已迁移模块真实渲染为 en-US', () => {
     expect(text).toContain('Getting started');
     expect(text).toContain('Command palette');
     expect(text).toContain('Switch freely between source, split, and preview');
+    // 版本信息不属于欢迎页日常内容（只在设置 / 更新中出现）。
+    expect(text).not.toContain('0.0.34');
     // 欢迎页不含语言列表，可直接做整页 CJK 扫描
     expect(text).not.toMatch(/[一-鿿]/);
   });
@@ -119,22 +121,22 @@ describe('ADR-0023 阶段②：已迁移模块真实渲染为 en-US', () => {
     expect(text).not.toMatch(/[一-鿿]/);
   });
 
-  it('侧栏 rail：内置面板与命令入口的标签为英文（titleIsKey 真实链路）', async () => {
+  it('侧栏顶部平签：内置面板标签为英文，重复的命令入口已移除（titleIsKey 真实链路）', async () => {
     await render(
       <VaultContext.Provider value={vault}>
         <Sidebar />
       </VaultContext.Provider>,
     );
     const text = container.textContent ?? '';
-    expect(text).toContain('Commands');
+    expect(text).not.toContain('Commands');
     const labels = Array.from(container.querySelectorAll('[data-testid="app-sidebar"] button')).map(
       (button) => button.getAttribute('aria-label') ?? button.getAttribute('title'),
     );
     // 四个内置侧栏面板标签都在注册表里，逐个核验 titleIsKey → 成文
-    for (const label of ['Pages', 'Linked Mentions', 'Tags', 'Graph'])
-      expect(labels).toContain(label);
-    expect(labels).toContain('Open command palette');
-    // 侧栏 rail 自身按钮无中文；面板内部标题亦可读且已按词典成文。
+    for (const label of ['Pages', 'Links', 'Tags', 'Graph']) expect(labels).toContain(label);
+    expect(labels).toContain('Collapse sidebar');
+    expect(labels).not.toContain('Open command palette');
+    // 侧栏页签与折叠按钮无中文；面板内部标题亦可读且已按词典成文。
     expect(labels.filter(Boolean).join('\n')).not.toMatch(/[\u4e00-\u9fff]/);
   });
 
@@ -181,7 +183,7 @@ describe('ADR-0023 阶段②：已迁移模块真实渲染为 en-US', () => {
     expect(paletteText).not.toMatch(/[一-鿿]/);
   });
 
-  it('状态栏：主题切换条目在 en-US 下成文（状态）', async () => {
+  it('状态栏：主题切换与通知铃铛在 en-US 下成文，右下角不再常驻版本号', async () => {
     await render(
       <VaultContext.Provider value={vault}>
         <StatusBar />
@@ -189,7 +191,12 @@ describe('ADR-0023 阶段②：已迁移模块真实渲染为 en-US', () => {
     );
     const text = container.textContent ?? '';
     expect(text).toContain('Light'); // 主题切换标签（默认非 dark → Light）
-    // 状态栏右区主题/版本条目无中文
+    expect(text).not.toContain('0.0.34');
+    expect(text).not.toContain('i18n-vault');
+    expect(container.querySelector('[data-testid="status-vault"]')).toBeNull();
+    const bell = container.querySelector<HTMLButtonElement>('[data-testid="notifications-toggle"]');
+    expect(bell?.getAttribute('aria-label')).toBe('Open notifications');
+    // 状态栏右区主题 / 通知条目无中文
     const right = container.querySelector('.ml-auto');
     expect(right?.textContent).not.toMatch(/[一-鿿]/);
   });

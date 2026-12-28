@@ -64,7 +64,8 @@ export interface VaultLayout {
 
 export function defaultVaultLayout(): VaultLayout {
   return {
-    sidebarWidth: 260,
+    // 05 · A1：单一结构侧栏（不再有独立 rail），默认宽 240px。
+    sidebarWidth: 240,
     sidebarCollapsed: false,
     activeSidebarPanelId: null,
     // 05 · Relay：宽屏默认同时给出上下文面板与 AI/版本/属性台；窄窗以瞬时 compact 状态收起。

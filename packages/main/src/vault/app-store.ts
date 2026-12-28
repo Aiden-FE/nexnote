@@ -1,6 +1,13 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
-import type { RecentVaultEntry, UpdateChannel } from '@nexnote/shared';
+import {
+  NOTIFICATION_LIMIT,
+  type AppNotification,
+  type NotificationAction,
+  type NotificationSeverity,
+  type RecentVaultEntry,
+  type UpdateChannel,
+} from '@nexnote/shared';
 
 export interface WindowBounds {
   x?: number;
@@ -22,6 +29,8 @@ export interface AppStoreData {
   autoCommitDebounceMs: number;
   updateAutoDownload: boolean;
   updateCheckOnLaunch: boolean;
+  /** 产品统一通知中心的最近收件箱；应用级，不随知识库切换。 */
+  notifications: AppNotification[];
 }
 
 export const MAX_RECENT_VAULTS = 10;
@@ -36,6 +45,61 @@ function coerceDebounceMs(raw: unknown): number {
   );
 }
 
+const NOTIFICATION_SEVERITIES: readonly NotificationSeverity[] = [
+  'info',
+  'success',
+  'warning',
+  'error',
+  'update',
+];
+
+function coerceNotificationAction(raw: unknown): NotificationAction | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const action = raw as Record<string, unknown>;
+  if (action.type !== 'open-settings') return undefined;
+  if (action.section === undefined) return { type: 'open-settings' };
+  if (action.section === 'general' || action.section === 'updates') {
+    return { type: 'open-settings', section: action.section };
+  }
+  return undefined;
+}
+
+function coerceNotifications(raw: unknown): AppNotification[] {
+  if (!Array.isArray(raw)) return [];
+  const result: AppNotification[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const notice = item as Record<string, unknown>;
+    if (
+      typeof notice.id !== 'string' ||
+      typeof notice.source !== 'string' ||
+      typeof notice.title !== 'string' ||
+      typeof notice.body !== 'string' ||
+      typeof notice.createdAt !== 'number' ||
+      !Number.isFinite(notice.createdAt) ||
+      !NOTIFICATION_SEVERITIES.includes(notice.severity as NotificationSeverity) ||
+      (notice.readAt !== null &&
+        (typeof notice.readAt !== 'number' || !Number.isFinite(notice.readAt)))
+    ) {
+      continue;
+    }
+    const action = coerceNotificationAction(notice.action);
+    result.push({
+      id: notice.id,
+      source: notice.source,
+      title: notice.title,
+      body: notice.body,
+      severity: notice.severity as NotificationSeverity,
+      createdAt: notice.createdAt,
+      readAt: notice.readAt,
+      ...(typeof notice.dedupeKey === 'string' ? { dedupeKey: notice.dedupeKey } : {}),
+      ...(action ? { action } : {}),
+    });
+    if (result.length >= NOTIFICATION_LIMIT) break;
+  }
+  return result;
+}
+
 function defaults(): AppStoreData {
   return {
     version: 1,
@@ -47,6 +111,7 @@ function defaults(): AppStoreData {
     autoCommitDebounceMs: DEFAULT_AUTO_COMMIT_DEBOUNCE_MS,
     updateAutoDownload: true,
     updateCheckOnLaunch: true,
+    notifications: [],
   };
 }
 
@@ -78,6 +143,7 @@ function coerce(raw: unknown): AppStoreData {
     autoCommitDebounceMs: coerceDebounceMs(data.autoCommitDebounceMs),
     updateAutoDownload: data.updateAutoDownload !== false,
     updateCheckOnLaunch: data.updateCheckOnLaunch !== false,
+    notifications: coerceNotifications(data.notifications),
   };
 }
 
@@ -164,6 +230,12 @@ export class AppStore {
 
   setUpdateCheckOnLaunch(enabled: boolean): void {
     this.data.updateCheckOnLaunch = enabled === true;
+    this.persist();
+  }
+
+  /** 通知中心是唯一写入者；AppStore 只负责原子保存最近 N 条。 */
+  setNotifications(notifications: AppNotification[]): void {
+    this.data.notifications = notifications.slice(0, NOTIFICATION_LIMIT);
     this.persist();
   }
 

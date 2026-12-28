@@ -1,6 +1,6 @@
 import { commandRegistry } from '../../registries';
 import { AI_CHAT_COMMAND_ID, toggleAiChat } from '../ai/chat/ai-dock-command';
-import { openWorkspaceTab, useTabStore } from '../../stores/tab-store';
+import { useTabStore } from '../../stores/tab-store';
 import { useUiStore } from '../../stores/ui-store';
 import { useThemeStore } from '../../theme/theme-store';
 import { usePaletteStore } from '../../stores/palette-store';
@@ -12,6 +12,7 @@ import { expandAllCurrentHeadingFolds } from '../../editor/expand-all';
 import { requestAppSave } from '../../editor/app-save';
 import { importDocxIn, importBinaryIn } from '../sidebar/page-tree/ops';
 import { printActiveDocument } from '../../print/collect-print-document';
+import { openGraphView } from '../graph/open-graph';
 import {
   expandCurrentSection,
   collapseCurrentDocument,
@@ -195,7 +196,7 @@ commandRegistry.register({
   keywords: ['graph', 'knowledge', '图谱', '知识'],
   shortcut: '⌘K',
   run: () => {
-    openWorkspaceTab('graph', t('command.view.graph.tabTitle'));
+    openGraphView();
   },
 });
 

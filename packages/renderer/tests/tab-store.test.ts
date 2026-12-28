@@ -71,6 +71,21 @@ describe('tab-store 单 tab 栈（DEV-020）', () => {
     useTabStore.getState().setTabTitle(t.id, 'H1 标题');
     expect(useTabStore.getState().tabs.find((tab) => tab.id === t.id)?.title).toBe('H1 标题');
   });
+
+  it('resetForVault：切换知识库只保留新的欢迎页并清除瞬态提示', () => {
+    const previousWelcome = useTabStore.getState().tabs[0]!;
+    const page = useTabStore.getState().openPageTab('old-vault.md');
+    useTabStore.setState({ binaryTabCloseError: 'busy', docxNotice: 'note' });
+    useTabStore.getState().resetForVault();
+    const state = useTabStore.getState();
+    expect(state.tabs).toHaveLength(1);
+    expect(state.tabs[0]).toMatchObject({ kind: 'welcome' });
+    expect(state.activeTabId).toBe(state.tabs[0]?.id);
+    expect(state.tabs[0]?.id).not.toBe(previousWelcome.id);
+    expect(state.tabs.some((tab) => tab.id === page.id)).toBe(false);
+    expect(state.binaryTabCloseError).toBeNull();
+    expect(state.docxNotice).toBeNull();
+  });
 });
 
 describe('tab-store 拖拽排序与循环切换（DEV-022）', () => {

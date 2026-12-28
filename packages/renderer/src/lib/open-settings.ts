@@ -31,3 +31,17 @@ export function openSettings(sectionId?: string): void {
   }
   openWorkspaceTab('settings', '设置');
 }
+
+/**
+ * 顶栏齿轮是设置页的开关：当前就在设置 Tab 时再次点击关闭它；
+ * 否则复用已有设置 Tab 或新开一个。来自页面内容 / 状态栏的 openSettings 仍只负责导航。
+ */
+export function toggleSettingsTab(): void {
+  const st = useTabStore.getState();
+  const active = st.tabs.find((tab) => tab.id === st.activeTabId);
+  if (active?.kind === 'settings') {
+    st.closeTab(active.id);
+    return;
+  }
+  openSettings();
+}

@@ -114,6 +114,14 @@ describe('05 · 设置 → 外观 → 主题库', () => {
     expect(document.documentElement.dataset.themePreset).toBe('parchment');
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(document.documentElement.style.getPropertyValue('--nx-accent')).toBe('#95462d');
+    expect(document.documentElement.style.getPropertyValue('--nx-chrome-bg')).toBe('#f0e6d2');
+    expect(document.documentElement.style.getPropertyValue('--nx-chrome-fg')).toBe('#30261a');
+    expect(document.documentElement.style.getPropertyValue('--nx-rail')).toBe('#f0e6d2');
+    expect(
+      card('parchment')
+        ?.querySelector<HTMLElement>('.nx-theme-swatch')
+        ?.style.getPropertyValue('--sw-rail'),
+    ).toBe('#f0e6d2');
     expect(card('parchment')?.getAttribute('aria-checked')).toBe('true');
     expect(card('system')?.getAttribute('aria-checked')).toBe('false');
 
@@ -121,7 +129,8 @@ describe('05 · 设置 → 外观 → 主题库', () => {
       card('cobalt')?.click();
     });
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(document.documentElement.style.getPropertyValue('--nx-chrome-bg')).toBe('#04101a');
+    expect(document.documentElement.style.getPropertyValue('--nx-chrome-bg')).toBe('#112a3b');
+    expect(document.documentElement.style.getPropertyValue('--nx-chrome-fg')).toBe('#e8f3fb');
     expect(useThemeStore.getState().resolved).toBe('dark');
   });
 

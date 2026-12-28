@@ -1,0 +1,54 @@
+{
+  "activeTab": "知识工作流",
+  "activeTabs": [
+    "知识工作流"
+  ],
+  "tabs": [
+    "欢迎",
+    "知识工作流"
+  ],
+  "dialog": true,
+  "dialogTitle": "局部图谱 · 2 页面",
+  "buttons": [
+    {
+      "testid": "expanded-graph-hops-1",
+      "label": null,
+      "text": "1 跳"
+    },
+    {
+      "testid": "expanded-graph-hops-2",
+      "label": null,
+      "text": "2 跳"
+    },
+    {
+      "testid": "expanded-graph-fit",
+      "label": "适应视图",
+      "text": ""
+    },
+    {
+      "testid": "graph-expanded-close",
+      "label": "关闭",
+      "text": ""
+    },
+    {
+      "testid": null,
+      "label": "Zoom In",
+      "text": ""
+    },
+    {
+      "testid": null,
+      "label": "Zoom Out",
+      "text": ""
+    },
+    {
+      "testid": null,
+      "label": "Fit View",
+      "text": ""
+    }
+  ],
+  "hasOpenFullButton": false,
+  "mentionsOpenFull": false,
+  "graphTabCount": 0,
+  "viewport": "translate(9.75221px, -8.21288px) scale(0.947886)",
+  "nodes": 2
+}

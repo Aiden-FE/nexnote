@@ -8,6 +8,7 @@ import type { IndexStatus } from '../types/index';
 import type { RetrievalIndexStatusPayload } from '../types/retrieval';
 import type { GlobalSettings, VaultSettings } from '../types/settings';
 import type { UiLanguage } from '../i18n/message-catalog';
+import type { AppNotification } from '../types/notification';
 
 /**
  * 主进程 → 渲染层推送事件契约。
@@ -52,6 +53,8 @@ export interface IpcEventMap {
   'binary:editorCommand': BinaryEditorCommand;
   /** DEV-096：原生应用菜单动作下发到渲染层执行。 */
   'menu:action': MenuAction;
+  /** 统一通知中心的收件箱变化（新通知、已读、移除、清空）。 */
+  'notifications:changed': { notifications: AppNotification[] };
 }
 
 export type MenuAction =
@@ -106,6 +109,7 @@ export const IPC_EVENT_CHANNELS: readonly string[] = [
   'settings:changed',
   'binary:editorCommand',
   'menu:action',
+  'notifications:changed',
 ];
 
 export type IpcEventChannel = keyof IpcEventMap & string;

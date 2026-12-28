@@ -13,3 +13,4 @@ export {
 export { defaultVaultConfig, defaultVaultLayout } from '../types/vault';
 export { defaultGlobalSettings, defaultVaultSettings, DEFAULT_SHORTCUTS } from '../types/settings';
 export { sanitizeEntryName } from './channels/fs';
+export { NOTIFICATION_LIMIT } from '../types/notification';

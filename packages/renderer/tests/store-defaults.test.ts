@@ -5,17 +5,18 @@ import { useUiStore } from '../src/stores/ui-store';
 
 /**
  * GUI 验收回归（DEV-019 follow-up / DEV-020 单栈）：
- * 05 · Relay：宽屏首次打开（无持久化 layout）为「rail + 上下文面板 + 主区 + 上下文台」，
+ * 05 · A1 平签：宽屏首次打开（无持久化 layout）为「单侧栏顶部页签 + 主区 + 上下文台」，
  * 单 tab 栈保持；窄窗的瞬时收起不写入 vault 默认值。
  */
 describe('工作区初始布局默认值', () => {
-  it('ui-store 默认按 Relay 宽屏打开 Dock，宽度与 shared 默认一致', () => {
+  it('ui-store 默认按 A1 宽屏打开 Dock，侧栏 240px 与 shared 默认一致', () => {
     const ui = useUiStore.getState();
     const shared = defaultVaultLayout();
 
     expect(ui.dockVisible).toBe(true);
     expect(ui.dockWidth).toBe(shared.dockWidth);
     expect(ui.sidebarWidth).toBe(shared.sidebarWidth);
+    expect(ui.sidebarWidth).toBe(240);
     expect(ui.sidebarCollapsed).toBe(shared.sidebarCollapsed);
     expect(ui.compactMode).toBe(false);
     expect(ui.treeShowExtensions).toBe(shared.treeShowExtensions);

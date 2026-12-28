@@ -177,7 +177,7 @@ export function TabStrip() {
         }
       }}
       onDragEnd={clearDragState}
-      className="flex h-[38px] shrink-0 items-center gap-1 overflow-x-auto border-b bg-[var(--nx-bg)] px-2"
+      className="nx-doc-tabstrip"
     >
       {tabs.map((tab) => {
         const Icon = kindIcon[tab.kind] ?? FileText;
@@ -236,14 +236,7 @@ export function TabStrip() {
                   ?.focus(),
               );
             }}
-            className={cn(
-              'group flex h-7 min-w-0 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11.5px] transition-colors',
-              isActive
-                ? 'border-border bg-card font-medium text-foreground shadow-[0_1px_2px_rgb(24_38_73_/_9%)]'
-                : 'border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground',
-              hintForTab?.side === 'before' && 'border-l-2 border-l-primary',
-              hintForTab?.side === 'after' && 'border-r-2 border-r-primary',
-            )}
+            className={cn('nx-paper-tab nx-doc-tab group', isActive && 'is-active')}
             title={displayTitle}
           >
             <Icon className="size-3.5 shrink-0" />
@@ -304,7 +297,7 @@ export function TabStrip() {
         title={t('tabs.newTab')}
         draggable={false}
         onClick={() => openTab({ kind: 'page', title: t('tabs.untitledPage') })}
-        className="my-auto ml-0.5 flex size-[27px] shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        className="nx-doc-new-tab"
       >
         <Plus className="size-3.5" />
       </button>

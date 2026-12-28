@@ -128,6 +128,11 @@ describe('05 · Relay 页面树新建入口', () => {
     expect(trigger?.getAttribute('aria-haspopup')).toBe('menu');
     expect(trigger?.getAttribute('aria-expanded')).toBe('false');
     expect(trigger?.textContent?.trim()).toBe('');
+    // 与筛选框等高（h-7）、默认无描边的幽灵图标，避免 30px 方框抢走页面树视觉焦点。
+    expect(trigger?.className).toContain('size-7');
+    expect(trigger?.className).toContain('border-transparent');
+    expect(trigger?.className).not.toContain('size-[30px]');
+    expect(trigger?.querySelector('svg')?.getAttribute('class')).toContain('size-3.5');
 
     await act(async () => {
       trigger!.click();
@@ -143,7 +148,7 @@ describe('05 · Relay 页面树新建入口', () => {
     expect(view.querySelector('[data-testid="new-note-menu"]')).toBeNull();
   });
 
-  it('悬停展开四种其他新建选项，不含被提升为默认点击的块页面', async () => {
+  it('悬停立即展开五项新建选项，首项是默认的块文档', async () => {
     const view = await mountPageTree();
     const trigger = hoverOpen(view);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
@@ -151,19 +156,21 @@ describe('05 · Relay 页面树新建入口', () => {
     const menu = view.querySelector<HTMLElement>('[data-testid="new-note-menu"]');
     expect(menu).not.toBeNull();
     const items = [...menu!.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(5);
     expect(items.map((item) => item.dataset.testid)).toEqual([
+      'new-note-block',
       'new-note-markdown',
       'new-note-xlsx',
       'new-note-xmind',
       'new-note-folder',
     ]);
+    expect(items[0]?.textContent).toContain('新建块文档');
+    expect(items[0]?.textContent).toContain('默认');
     for (const key of ['newMarkdown', 'newXlsx', 'newXmind']) {
       expect(menu!.textContent).toContain(
         translate(CATALOGS['zh-CN'], `sidebar.newMenu.${key}`, 'zh-CN'),
       );
     }
-    expect(menu!.textContent).not.toContain('块编辑');
     expect(menu!.textContent).toContain('新建文件夹');
 
     // 离开触发块后菜单收起；再进入仍可打开。
@@ -175,11 +182,33 @@ describe('05 · Relay 页面树新建入口', () => {
     expect(view.querySelector('[data-testid="new-note-menu"]')).toBeNull();
   });
 
-  it('en-US 菜单四类文案按消息目录成文且无中文残留', async () => {
+  it('悬停菜单首项可直接新建默认块文档，结果与点击加号一致', async () => {
+    const view = await mountPageTree();
+    hoverOpen(view);
+    const first = view.querySelector<HTMLElement>(
+      '[data-testid="new-note-menu"] [role="menuitem"]',
+    );
+    expect(first?.dataset.testid).toBe('new-note-block');
+    await act(async () => {
+      first!.click();
+    });
+    expect(createdPayloads).toEqual([{ parentDir: '', format: 'native-block' }]);
+    expect(binaryCreatePayloads).toEqual([]);
+    expect(activeTab()).toMatchObject({
+      kind: 'page',
+      pagePath: '新建文档.md',
+      format: 'native-block',
+      editorMode: 'block',
+    });
+    expect(view.querySelector('[data-testid="new-note-menu"]')).toBeNull();
+  });
+
+  it('en-US 菜单五类文案按消息目录成文且无中文残留', async () => {
     setLanguage('en-US');
     const view = await mountPageTree();
     hoverOpen(view);
     const menu = view.querySelector('[data-testid="new-note-menu"]')!;
+    expect(menu.textContent).toContain(en('sidebar.newMenu.newBlock'));
     expect(menu.textContent).toContain(en('sidebar.newMenu.newMarkdown'));
     expect(menu.textContent).toContain(en('sidebar.newMenu.newXlsx'));
     expect(menu.textContent).toContain(en('sidebar.newMenu.newXmind'));

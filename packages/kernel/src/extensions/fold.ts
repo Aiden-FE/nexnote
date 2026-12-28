@@ -1,10 +1,12 @@
 import { tCurrent as t } from '@nexnote/shared';
 import { Extension } from '@tiptap/core';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 
 export interface FoldHeadingDescriptor {
   blockId: string;
+  kind: 'toggle' | 'heading';
   level: number;
   from: number;
   to: number;
@@ -12,27 +14,183 @@ export interface FoldHeadingDescriptor {
   actionLabel: string;
 }
 export const foldPluginKey = new PluginKey<{ folded: ReadonlySet<string> }>('nexnoteFold');
+
+interface TopLevelBlock {
+  node: ProseMirrorNode;
+  from: number;
+  to: number;
+  level: number | null;
+  blockId: string | null;
+}
+
+interface FoldEntry {
+  blockId: string;
+  kind: 'toggle' | 'heading';
+  level: number;
+  from: number;
+  to: number;
+  folded: boolean;
+  /** Folded content only; the summary / heading remains visible. */
+  hidden: { from: number; to: number } | null;
+}
+
+function foldIdOf(node: ProseMirrorNode): string | null {
+  const value = node.attrs.blockId;
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function listTopLevelBlocks(doc: ProseMirrorNode): TopLevelBlock[] {
+  const blocks: TopLevelBlock[] = [];
+  doc.forEach((node, offset) => {
+    const heading = node.type.name === 'heading';
+    blocks.push({
+      node,
+      from: offset,
+      to: offset + node.nodeSize,
+      level: heading && typeof node.attrs.level === 'number' ? Number(node.attrs.level) : null,
+      blockId: foldIdOf(node),
+    });
+  });
+  return blocks;
+}
+
+/** Exclusive end of the heading section, following the outline's level rules. */
+function sectionEndIndex(blocks: readonly TopLevelBlock[], headingIndex: number): number {
+  const heading = blocks[headingIndex];
+  if (!heading || heading.level == null) return headingIndex + 1;
+  for (let i = headingIndex + 1; i < blocks.length; i++) {
+    const next = blocks[i]!;
+    if (next.level != null && next.level <= heading.level) return i;
+  }
+  return blocks.length;
+}
+
+function hasSectionContent(blocks: readonly TopLevelBlock[], headingIndex: number): boolean {
+  const end = sectionEndIndex(blocks, headingIndex);
+  for (let i = headingIndex + 1; i < end; i++) {
+    const node = blocks[i]!.node;
+    // A trailing empty paragraph is inserted for editing convenience and is
+    // not section content. A visual atom or child heading still is.
+    if (node.type.name !== 'paragraph' || node.childCount > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * All view-fold controls in document order. Ordinary top-level headings derive
+ * their sections from the current H1-H6 structure; explicit toggles keep their
+ * own subtree semantics. Fold state never changes either structure.
+ */
+function collectFoldEntries(doc: ProseMirrorNode, folded: ReadonlySet<string>): FoldEntry[] {
+  const blocks = listTopLevelBlocks(doc);
+  const entries: FoldEntry[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!;
+    if (block.level == null || !block.blockId) continue;
+    const end = sectionEndIndex(blocks, i);
+    if (!hasSectionContent(blocks, i)) continue;
+    entries.push({
+      blockId: block.blockId,
+      kind: 'heading',
+      level: block.level,
+      from: block.from,
+      to: block.to,
+      folded: folded.has(block.blockId),
+      hidden: { from: block.to, to: blocks[end - 1]!.to },
+    });
+  }
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'toggle') return;
+    const id = foldIdOf(node);
+    if (!id) return;
+    const summary = node.firstChild;
+    entries.push({
+      blockId: id,
+      kind: 'toggle',
+      level:
+        summary?.type.name === 'heading' && typeof summary.attrs.level === 'number'
+          ? Number(summary.attrs.level)
+          : 0,
+      from: pos,
+      to: pos + node.nodeSize,
+      folded: folded.has(id),
+      hidden:
+        node.childCount > 1 && summary
+          ? { from: pos + 1 + summary.nodeSize, to: pos + node.nodeSize }
+          : null,
+    });
+  });
+  return entries.sort((a, b) => a.from - b.from);
+}
+
+function visibleFoldEntries(entries: readonly FoldEntry[], includeHidden: boolean): FoldEntry[] {
+  if (includeHidden) return [...entries];
+  const hiddenOwners = entries.filter((entry) => entry.folded && entry.hidden);
+  return entries.filter(
+    (entry) =>
+      !hiddenOwners.some(
+        (owner) =>
+          entry !== owner && entry.from >= owner.hidden!.from && entry.from < owner.hidden!.to,
+      ),
+  );
+}
+
+function validFoldIds(doc: ProseMirrorNode, ids: ReadonlySet<string>): ReadonlySet<string> {
+  const valid = new Set<string>();
+  for (const entry of collectFoldEntries(doc, ids))
+    if (ids.has(entry.blockId) && (entry.kind === 'toggle' || entry.hidden !== null))
+      valid.add(entry.blockId);
+  return valid;
+}
+
+interface OwnerRange {
+  blockId: string;
+  from: number;
+  to: number;
+}
+
+function allHiddenRanges(doc: ProseMirrorNode, ids: ReadonlySet<string>): OwnerRange[] {
+  return collectFoldEntries(doc, ids).flatMap((entry) =>
+    entry.folded && entry.hidden
+      ? [{ blockId: entry.blockId, from: entry.hidden.from, to: entry.hidden.to }]
+      : [],
+  );
+}
+
+function mergeHiddenRanges(
+  ranges: readonly { from: number; to: number }[],
+): Array<{ from: number; to: number }> {
+  const sorted = [...ranges].sort((a, b) => a.from - b.from || a.to - b.to);
+  const merged: Array<{ from: number; to: number }> = [];
+  for (const range of sorted) {
+    const previous = merged.at(-1);
+    if (previous && range.from <= previous.to) previous.to = Math.max(previous.to, range.to);
+    else merged.push({ from: range.from, to: range.to });
+  }
+  return merged;
+}
+
+function hidden(state: EditorState, ids = foldPluginKey.getState(state)?.folded) {
+  return ids?.size ? mergeHiddenRanges(allHiddenRanges(state.doc, ids)) : [];
+}
+
 export function collectFoldHeadings(
   state: EditorState,
   includeHidden = false,
 ): FoldHeadingDescriptor[] {
-  const result: FoldHeadingDescriptor[] = [];
-  const ids = foldPluginKey.getState(state)?.folded;
-  state.doc.descendants((node, from) => {
-    if (node.type.name !== 'toggle' || !node.attrs.blockId) return;
-    const blockId = String(node.attrs.blockId);
-    const folded = !!ids?.has(blockId);
-    result.push({
-      blockId,
-      level: Number(node.firstChild?.attrs.level ?? 0),
-      from,
-      to: from + node.nodeSize,
-      folded,
-      actionLabel: folded ? t('blockMenu.unfoldSection') : t('blockMenu.foldSection'),
-    });
-    return includeHidden || !folded;
-  });
-  return result;
+  const folded = foldPluginKey.getState(state)?.folded ?? new Set<string>();
+  return visibleFoldEntries(collectFoldEntries(state.doc, folded), includeHidden).map((entry) => ({
+    blockId: entry.blockId,
+    kind: entry.kind,
+    level: entry.level,
+    from: entry.from,
+    to: entry.to,
+    folded: entry.folded,
+    actionLabel:
+      entry.kind === 'heading'
+        ? t(entry.folded ? 'heading.unfold' : 'heading.fold')
+        : t(entry.folded ? 'blockMenu.unfoldSection' : 'blockMenu.foldSection'),
+  }));
 }
 export function canFoldBlock(state: EditorState, id: string) {
   return collectFoldHeadings(state, true).some((x) => x.blockId === id);
@@ -41,42 +199,48 @@ export function isBlockFolded(state: EditorState, id: string) {
   return !!foldPluginKey.getState(state)?.folded.has(id);
 }
 export function toggleFoldActionLabel(state: EditorState, id: string) {
-  return canFoldBlock(state, id)
-    ? isBlockFolded(state, id)
-      ? t('blockMenu.unfoldSection')
-      : t('blockMenu.foldSection')
-    : '普通块不可折叠';
+  return (
+    collectFoldHeadings(state, true).find((x) => x.blockId === id)?.actionLabel ?? '普通块不可折叠'
+  );
 }
 export function currentSectionBlockId(state: EditorState): string | null {
   const { $from } = state.selection;
-  for (let d = $from.depth; d > 0; d--)
-    if ($from.node(d).type.name === 'toggle') return $from.node(d).attrs.blockId;
-  return $from.nodeAfter?.type.name === 'toggle' ? $from.nodeAfter.attrs.blockId : null;
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d).type.name === 'toggle') return foldIdOf($from.node(d));
+  }
+  if ($from.nodeAfter?.type.name === 'toggle') return foldIdOf($from.nodeAfter);
+
+  const blocks = listTopLevelBlocks(state.doc);
+  const pos = state.selection.head;
+  let bestIndex = -1;
+  let bestLevel = -Infinity;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!;
+    if (block.level == null || !block.blockId) continue;
+    if (!hasSectionContent(blocks, i)) continue;
+    const end = sectionEndIndex(blocks, i);
+    const sectionTo = blocks[end - 1]!.to;
+    if (pos >= block.from && pos <= sectionTo && block.level >= bestLevel) {
+      bestIndex = i;
+      bestLevel = block.level;
+    }
+  }
+  return bestIndex < 0 ? null : blocks[bestIndex]!.blockId;
 }
-function hidden(state: EditorState, ids = foldPluginKey.getState(state)?.folded) {
-  const ranges: { from: number; to: number; id: string }[] = [];
-  if (ids?.size)
-    state.doc.descendants((node, pos) => {
-      if (node.type.name !== 'toggle' || !ids.has(node.attrs.blockId)) return;
-      if (node.childCount > 1)
-        ranges.push({
-          from: pos + 1 + node.firstChild!.nodeSize,
-          to: pos + node.nodeSize,
-          id: node.attrs.blockId,
-        });
-      return false;
-    });
-  return ranges;
-}
+
 export function setBlockFolds(view: EditorView, ids: ReadonlySet<string>) {
+  const next = validFoldIds(view.state.doc, ids);
   const { state } = view;
   const tr = state.tr
-    .setMeta(foldPluginKey, ids)
+    .setMeta(foldPluginKey, next)
+    // TipTap's trailing-node appendTransaction runs even for metadata-only
+    // dispatches; skip it so fold controls never change the document.
+    .setMeta('skipTrailingNode', true)
     .setMeta('addToHistory', false)
     .setMeta('preventUpdate', true);
   const { from, to } = state.selection;
   if (from !== 0 || to !== state.doc.content.size) {
-    const range = hidden(state, ids).find((r) => from < r.to && to >= r.from);
+    const range = hidden(state, next).find((r) => from < r.to && to >= r.from);
     if (range) tr.setSelection(TextSelection.create(state.doc, range.from - 1));
   }
   view.dispatch(tr);
@@ -97,16 +261,12 @@ export function expandBlockSection(view: EditorView, id: string) {
 export function revealBlockFoldAt(view: EditorView, pos: number) {
   const ids = new Set(foldPluginKey.getState(view.state)?.folded);
   if (!ids.size) return;
-  const size = ids.size;
-  for (const item of collectFoldHeadings(view.state, true)) {
-    if (
-      item.folded &&
-      pos >= item.from + 1 + view.state.doc.nodeAt(item.from)!.firstChild!.nodeSize &&
-      pos < item.to
-    )
-      ids.delete(item.blockId);
-  }
-  if (size !== ids.size) setBlockFolds(view, ids);
+  const concealedBy = allHiddenRanges(view.state.doc, ids).filter(
+    (range) => pos >= range.from && pos < range.to,
+  );
+  if (!concealedBy.length) return;
+  for (const range of concealedBy) ids.delete(range.blockId);
+  setBlockFolds(view, ids);
 }
 export function clearBlockFolds(view: EditorView) {
   if (foldPluginKey.getState(view.state)?.folded.size) setBlockFolds(view, new Set());
@@ -121,7 +281,7 @@ export function clampMouseSelection(view: EditorView) {
   if (selection.empty || (selection.from === 0 && selection.to === doc.content.size)) return;
   const forward = selection.anchor < selection.head;
   const ranges = hidden(view.state);
-  const crossed = (forward ? ranges : ranges.reverse()).find(
+  const crossed = (forward ? ranges : [...ranges].reverse()).find(
     (r) => selection.from < r.to && selection.to > r.from,
   );
   if (!crossed) return;
@@ -149,7 +309,9 @@ export const Fold = Extension.create({
     }
     function indicateDrop(view: EditorView, event: DragEvent, el: HTMLElement) {
       const id = el.dataset.blockid;
-      const item = collectFoldHeadings(view.state).find((h) => h.blockId === id);
+      const item = collectFoldHeadings(view.state, true).find(
+        (h) => h.blockId === id && h.kind === 'toggle',
+      );
       const summary = el.firstElementChild;
       if (!item || !summary || !view.dragging) return;
       const rect = summary.getBoundingClientRect();
@@ -176,18 +338,14 @@ export const Fold = Extension.create({
       new Plugin({
         key: foldPluginKey,
         state: {
-          init: () => ({ folded: new Set<string>() }),
+          init: (): { folded: ReadonlySet<string> } => ({ folded: new Set<string>() }),
           apply(tr, prev) {
             const requested = tr.getMeta(foldPluginKey) as ReadonlySet<string> | undefined;
             if (!requested && (!tr.docChanged || !prev.folded.size)) return prev;
-            const ids = requested ?? prev.folded,
-              folded = new Set<string>();
-            if (ids.size)
-              tr.doc.descendants((n) => {
-                if (n.type.name === 'toggle' && ids.has(n.attrs.blockId))
-                  folded.add(n.attrs.blockId);
-              });
-            return { folded };
+            const next = validFoldIds(tr.doc, requested ?? prev.folded);
+            if (next.size === prev.folded.size && [...next].every((id) => prev.folded.has(id)))
+              return prev;
+            return { folded: next };
           },
         },
         props: {

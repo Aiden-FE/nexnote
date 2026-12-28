@@ -32,12 +32,13 @@ export function useVaultLayoutPersistence(vault: VaultInfo | null): void {
       ui.setTreeCollapsedDirs(merged.treeCollapsedDirs ?? []);
       ui.setTreeShowAllFiles(merged.treeShowAllFiles ?? false);
       ui.setTreeShowExtensions(merged.treeShowExtensions ?? false);
-      // DEV-022：会话内已有 tab（vault 切换）按稳定身份恢复拖拽顺序；tab 本身仍不持久化。
+      // 切库后恢复了新仓库布局，但引导完成态必须从该仓库配置同步，不能让旧的瞬时 UI 值
+      // 反向把新仓库的 guideCompleted 写回 false，也不应再次弹上一仓库看过的 Tour。
+      ui.setGuideCompleted(merged.guideCompleted);
+      // DEV-022：会话内已有 tab 按稳定身份恢复拖拽顺序；tab 本身仍不持久化。
       if (merged.tabOrder?.length) useTabStore.getState().applyTabOrder(merged.tabOrder);
       // 新手引导：vault 就绪且未完成过引导时自动弹出一次（向后兼容缺省 = 未完成）
-      if (!merged.guideCompleted) {
-        useUiStore.getState().setTourOpen(true);
-      }
+      ui.setTourOpen(!merged.guideCompleted);
     })();
     return () => {
       cancelled = true;

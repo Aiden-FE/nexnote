@@ -66,7 +66,7 @@ beforeEach(() => {
   usePageTreeStore.setState({
     entries: [
       { name: '研究', path: '研究', kind: 'directory' },
-      { name: '外部笔记.md', path: '研究/外部笔记.md', kind: 'file' },
+      { name: '外部笔记.md', path: '研究/外部笔记.md', kind: 'file', format: 'markdown' },
       { name: '另一页.md', path: '另一页.md', kind: 'file' },
       { name: '导出文档.docx', path: '导出文档.docx', kind: 'file' },
       { name: '旧笔记.markdown', path: '旧笔记.markdown', kind: 'file' },
@@ -173,6 +173,25 @@ describe('页面树 GUI 回归', () => {
     );
   });
 
+  it('文件类型由前缀图标识别，名称后不再追加“块 / MD”文字', async () => {
+    const view = await mountPageTree();
+    const block = view.querySelector<HTMLElement>('[data-path="另一页.md"]')!;
+    expect(block.textContent?.trim()).toBe('另一页');
+    expect(block.textContent).not.toMatch(/块|MD/);
+    const blockIcon = block.querySelector('svg[aria-label="块编辑页面"]');
+    expect(blockIcon?.getAttribute('class')).toContain('lucide-file-pen-line');
+
+    const markdown = view.querySelector<HTMLElement>('[data-path="研究/外部笔记.md"]')!;
+    expect(markdown.textContent?.trim()).toBe('外部笔记');
+    expect(markdown.textContent).not.toMatch(/块|MD/);
+    const markdownIcon = markdown.querySelector('svg[aria-label="Markdown 源码页面"]');
+    expect(markdownIcon?.getAttribute('class')).toContain('lucide-file-code-corner');
+
+    const docx = view.querySelector<HTMLElement>('[data-path="导出文档.docx"]')!;
+    expect(docx.querySelector('svg[aria-label="DOCX 文档"]')).not.toBeNull();
+    expect(docx.textContent?.trim()).toBe('导出文档.docx');
+  });
+
   it('右键重命名后连续输入不会在每个字符后重新全选', async () => {
     const view = await mountPageTree();
     const row = view.querySelector<HTMLElement>('[data-path="研究/外部笔记.md"]');
@@ -216,6 +235,7 @@ describe('页面树 GUI 回归', () => {
       name: '改名后.md',
       path: '研究/改名后.md',
       kind: 'file',
+      format: 'markdown',
     });
     expect(view.querySelector('[data-testid="tree-rename-input"]')).toBeNull();
   });

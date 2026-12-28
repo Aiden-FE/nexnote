@@ -16,6 +16,7 @@ import { SearchPanel, useJumpToInjection } from './features/search';
 import { useSettingsBootstrap } from './hooks/use-settings-effects';
 import { useShortcutRuntime } from './shortcuts/use-shortcut-runtime';
 import { useI18n } from './lib/i18n';
+import { useTabStore } from './stores/tab-store';
 
 type StartupState =
   | { phase: 'loading' }
@@ -25,6 +26,8 @@ type StartupState =
 function App() {
   const t = useI18n();
   const [state, setState] = useState<StartupState>({ phase: 'loading' });
+  const [vaultWizardOpen, setVaultWizardOpen] = useState(false);
+  const [workspaceRecents, setWorkspaceRecents] = useState<RecentVaultEntry[]>([]);
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -48,9 +51,29 @@ function App() {
       useTranslationStore.getState().selection?.onClose();
       useTranslationStore.getState().document?.onClose();
       closeTranslationWorkbench();
+      setVaultWizardOpen(false);
+      useTabStore.getState().resetForVault();
       void refresh();
     });
   }, [refresh]);
+
+  const refreshWorkspaceRecents = useCallback(async (): Promise<void> => {
+    try {
+      setWorkspaceRecents(await invoke('vault:listRecent'));
+    } catch {
+      setWorkspaceRecents([]);
+    }
+  }, []);
+
+  const openVaultWizard = useCallback((): void => {
+    setWorkspaceRecents([]);
+    setVaultWizardOpen(true);
+    void refreshWorkspaceRecents();
+  }, [refreshWorkspaceRecents]);
+
+  const dismissVaultWizard = useCallback((): void => {
+    setVaultWizardOpen(false);
+  }, []);
 
   // DEV-016：设置系统启动（全局设置加载 + 主题迁移 + 视觉效果应用）
   useSettingsBootstrap();
@@ -69,7 +92,21 @@ function App() {
         {state.phase === 'onboarding' && (
           <OnboardingWizard recent={state.recent} onRecentsChanged={() => void refresh()} />
         )}
-        {state.phase === 'ready' && <WorkspaceView vault={state.vault} />}
+        {state.phase === 'ready' && (
+          <>
+            {/* 暂时隐藏而不卸载，以保留编辑器与当前工作区的会话状态。 */}
+            <div className="h-full w-full" hidden={vaultWizardOpen}>
+              <WorkspaceView vault={state.vault} onCreateVault={openVaultWizard} />
+            </div>
+            {vaultWizardOpen && (
+              <OnboardingWizard
+                recent={workspaceRecents}
+                onRecentsChanged={() => void refreshWorkspaceRecents()}
+                onDismiss={dismissVaultWizard}
+              />
+            )}
+          </>
+        )}
         <CommandPalette />
         <TranslationLayer />
         <AiGlobalLayer />

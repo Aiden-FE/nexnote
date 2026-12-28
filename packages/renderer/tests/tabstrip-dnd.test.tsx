@@ -82,11 +82,18 @@ describe('TabStrip HTML5 拖拽排序（DEV-022）', () => {
     mount();
     const strip = document.querySelector('[data-testid="tabstrip"]');
     expect(strip?.getAttribute('role')).toBe('tablist');
+    expect(strip?.classList.contains('nx-doc-tabstrip')).toBe(true);
     expect(tabEls().length).toBe(3);
     for (const el of tabEls()) {
       expect(el.getAttribute('draggable')).toBe('true');
       expect(el.getAttribute('role')).toBe('tab');
+      expect(el.classList.contains('nx-paper-tab')).toBe(true);
+      expect(el.classList.contains('nx-doc-tab')).toBe(true);
     }
+    expect(tabEls().filter((el) => el.classList.contains('is-active'))).toHaveLength(1);
+    expect(
+      document.querySelector('[data-testid="new-tab"]')?.classList.contains('nx-doc-new-tab'),
+    ).toBe(true);
   });
 
   it('拖动首个 tab 到末尾 tab 之后：顺序立即更新', () => {

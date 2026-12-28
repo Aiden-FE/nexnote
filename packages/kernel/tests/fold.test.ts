@@ -20,9 +20,28 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 const doc = '## **项目** ^a\n\n正文 ^b\n\n### 技术 ^c\n\n~~~\n</details>\n~~~\n\n## 后续 ^d';
-it('keeps ordinary headings static and lets the user explicitly wrap the section', () => {
+it('folds ordinary top-level heading sections by level without rewriting Markdown', () => {
   const k = make(doc);
-  expect(k.canFoldBlock('a')).toBe(false);
+  const before = k.getMarkdown();
+  expect(k.canFoldBlock('a')).toBe(true);
+  expect(k.canFoldBlock('c')).toBe(true);
+  expect(k.canFoldBlock('d')).toBe(false);
+
+  expect(k.toggleBlockFold('a')).toBe(true);
+  expect(k.isBlockFolded('a')).toBe(true);
+  expect(document.querySelectorAll('.nexnote-fold-hidden')).toHaveLength(3);
+  expect(k.getMarkdown()).toBe(before);
+  expect(k.hasPendingSave()).toBe(false);
+
+  expect(k.toggleBlockFold('c')).toBe(true);
+  k.toggleBlockFold('a');
+  expect(k.isBlockFolded('a')).toBe(false);
+  expect(k.isBlockFolded('c')).toBe(true);
+  expect(k.getMarkdown()).toBe(before);
+});
+
+it('keeps explicit toggle sections foldable alongside ordinary headings', () => {
+  const k = make(doc);
   expect(k.convertBlock('toggle-section', 0, 5)).toBe(true);
   const root = k.editor.state.doc.firstChild!;
   expect(root.childCount).toBe(4);
@@ -162,4 +181,26 @@ it('keeps full selections while skipping hidden blocks in keyboard navigation', 
   k.editor.commands.selectAll();
   const { from, to } = view.state.selection;
   expect(view.state.doc.textBetween(from, to)).toContain('Body');
+});
+it('does not add a trailing paragraph for fold or selection-only transactions', () => {
+  const k = make('## 标题 ^h\n\n正文 ^body\n\n## 末项 ^tail');
+  const before = k.getMarkdown();
+  const blocks = k.editor.state.doc.childCount;
+  const pos = k.editor.state.doc.firstChild!.nodeSize + 2;
+  k.editor.view.dispatch(
+    k.editor.view.state.tr.setSelection(TextSelection.create(k.editor.state.doc, pos)),
+  );
+  expect(k.editor.state.doc.childCount).toBe(blocks);
+  expect(k.getMarkdown()).toBe(before);
+  expect(k.canFoldBlock('h')).toBe(true);
+  expect(k.toggleBlockFold('h')).toBe(true);
+  expect(k.editor.state.doc.childCount).toBe(blocks);
+  expect(k.getMarkdown()).toBe(before);
+});
+it('still inserts the editable trailing paragraph after a real document edit', () => {
+  const k = make('## 标题 ^h');
+  const view = k.editor.view;
+  view.dispatch(view.state.tr.insertText('!', 2));
+  expect(view.state.doc.lastChild?.type.name).toBe('paragraph');
+  expect(view.state.doc.childCount).toBe(2);
 });

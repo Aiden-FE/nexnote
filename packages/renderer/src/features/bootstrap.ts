@@ -8,6 +8,7 @@ import './dock';
 import './statusbar';
 import './git';
 import './statusbar/index-status';
+import './notifications';
 import './commands/builtin';
 import './settings';
 import './settings/update-section';

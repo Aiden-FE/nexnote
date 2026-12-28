@@ -1,0 +1,43 @@
+{
+  "via": "Input.dispatchMouseEvent mouseMoved",
+  "hoverPoint": {
+    "x": 218,
+    "y": 108
+  },
+  "trigger": {
+    "expanded": "true",
+    "focused": false,
+    "title": "默认新建块文档；悬停查看全部新建选项",
+    "aria": "新建块文档"
+  },
+  "menu": {
+    "exists": true,
+    "label": "新建选项",
+    "rect": {
+      "x": 20.25,
+      "y": 120.25,
+      "width": 210,
+      "height": 238.25,
+      "top": 120.25,
+      "right": 230.25,
+      "bottom": 358.5,
+      "left": 20.25
+    },
+    "withinViewport": true
+  },
+  "itemCount": 5,
+  "first": {
+    "testid": "new-note-block",
+    "text": "新建块文档\n所见即所得的块编辑体验（默认）",
+    "includesDefault": true
+  },
+  "order": [
+    "new-note-block",
+    "new-note-markdown",
+    "new-note-xlsx",
+    "new-note-xmind",
+    "new-note-folder"
+  ],
+  "activeTab": "欢迎",
+  "theme": "sage"
+}

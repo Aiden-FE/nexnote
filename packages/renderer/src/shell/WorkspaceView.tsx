@@ -48,7 +48,14 @@ function handleMenuAction(action: MenuAction): void {
 }
 
 /** 工作区：三面板（侧栏 + 主内容 + 右侧 dock）+ 底部状态栏。 */
-export function WorkspaceView({ vault }: { vault: VaultInfo }) {
+export function WorkspaceView({
+  vault,
+  onCreateVault,
+}: {
+  vault: VaultInfo;
+  /** 从知识库下拉打开添加知识库向导，不关闭当前工作区。 */
+  onCreateVault?: () => void;
+}) {
   const t = useI18n();
   useVaultLayoutPersistence(vault);
   const compactMode = useUiStore((s) => s.compactMode);
@@ -92,7 +99,7 @@ export function WorkspaceView({ vault }: { vault: VaultInfo }) {
       data-compact={compactMode ? 'true' : 'false'}
       className="nx-workspace flex h-full w-full flex-col overflow-hidden"
     >
-      <TopCommandBar />
+      <TopCommandBar onCreateVault={onCreateVault} />
       <div className="nx-workspace-body relative flex min-h-0 min-w-0 flex-1">
         <Sidebar />
         <main

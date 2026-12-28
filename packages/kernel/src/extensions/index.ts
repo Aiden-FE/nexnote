@@ -23,6 +23,7 @@ import { SlashMenu, defaultSlashMenuItems, dedupeSlashItems, filterSlashItems } 
 import type { SlashMenuItem } from './slash-menu';
 import { createKernelDragHandle } from './drag-handle';
 import { Fold } from './fold';
+import { SelectionSafeTrailingNode } from './trailing-node';
 import { SelectionBubble } from './selection-bubble';
 import type {
   BubbleAction,
@@ -107,7 +108,7 @@ export function buildKernelExtensions(options: KernelExtensionsOptions = {}): Ex
     StarterKit.configure({
       codeBlock: false, // 由 CodeBlockLowlight 替代
       link: false, // 由下方独立 Link 配置（支持 setLink/unsetLink 命令）
-      trailingNode: {},
+      trailingNode: false,
       undoRedo: { depth: 200, newGroupDelay: 400 },
       orderedList: {
         // DEV-069：合并相邻 <ol> 时保留 start 属性，删中间项后序号连续不重置
@@ -147,6 +148,7 @@ export function buildKernelExtensions(options: KernelExtensionsOptions = {}): Ex
     BackgroundColor,
     Toggle,
     Fold,
+    SelectionSafeTrailingNode,
     ...createBlockIdExtensions(),
     ListDev069,
     Markdown.configure({ marked: createObsidianMarked() }),

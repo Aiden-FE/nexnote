@@ -176,15 +176,26 @@ describe('DEV-017 块菜单构建', () => {
     expect(items.some((i) => i.title === '插件项')).toBe(true);
     expect(items.some((i) => i.separator)).toBe(true);
   });
-  it('折叠项：普通块没有折叠入口；已折叠显示「展开章节」（DEV-054 与 chevron 同名）', () => {
+  it('折叠项：普通标题显示章节文案，显式折叠块保留折叠块文案', () => {
     const foldedItems = buildBlockMenuItems(ctx, {
       getKernel: () => null,
       canFold: () => true,
       isFolded: () => true,
     });
     const foldItem = foldedItems.find((i) => i.id === `${BLOCK_MENU_PREFIX}fold`);
-    expect(foldItem?.title).toBe(zh('blockMenu.unfoldSection'));
+    expect(foldItem?.title).toBe(zh('heading.unfold'));
     expect(foldItem?.disabled).toBeFalsy();
+    const toggleItems = buildBlockMenuItems(ctx, {
+      getKernel: () =>
+        ({
+          editor: { state: { doc: { nodeAt: () => ({ type: { name: 'toggle' } }) } } },
+        }) as never,
+      canFold: () => true,
+      isFolded: () => true,
+    });
+    expect(toggleItems.find((i) => i.id === `${BLOCK_MENU_PREFIX}fold`)?.title).toBe(
+      zh('blockMenu.unfoldSection'),
+    );
     const disabledItems = buildBlockMenuItems(ctx, { getKernel: () => null, canFold: () => false });
     expect(disabledItems.find((i) => i.id === `${BLOCK_MENU_PREFIX}fold`)).toBeUndefined();
   });

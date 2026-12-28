@@ -45,7 +45,44 @@ export interface ThemePreset {
   tokens?: ThemeTokenMap;
 }
 
-export const RELAY_LIGHT_TOKENS: ThemeTokenMap = {
+/**
+ * 顶栏 / rail / 状态栏不再独立选一套固定的深色 chrome。
+ * 它们与当前主题共用同一组表面与文字角色：三处外缘 = bg-soft，文字 = ink，
+ * 次要文字 = muted，分隔线 = line。这样切换任意主题时整个窗口始终属于同一套配色。
+ */
+function withThemeChrome(tokens: ThemeTokenMap): ThemeTokenMap {
+  const soft = requireThemeToken(tokens, '--bg-soft');
+  return {
+    ...tokens,
+    '--chrome-bg': soft,
+    '--chrome-fg': requireThemeToken(tokens, '--ink'),
+    '--chrome-line': requireThemeToken(tokens, '--line'),
+    '--chrome-muted': requireThemeToken(tokens, '--muted'),
+    '--rail': soft,
+    '--rail-ink': requireThemeToken(tokens, '--ink'),
+    '--rail-muted': requireThemeToken(tokens, '--muted'),
+  };
+}
+
+function requireThemeToken(tokens: ThemeTokenMap, key: keyof ThemeTokenMap): string {
+  const value = tokens[key];
+  if (!value) throw new Error(`Theme token ${key} is missing`);
+  return value;
+}
+
+/** 主题卡预览与真实界面使用同一份主题角色，避免卡片仍展示旧固定深色 chrome。 */
+function previewFromTokens(tokens: ThemeTokenMap): ThemePreview {
+  return {
+    bg: requireThemeToken(tokens, '--bg'),
+    surface: requireThemeToken(tokens, '--bg-elevated'),
+    rail: requireThemeToken(tokens, '--bg-soft'),
+    ink: requireThemeToken(tokens, '--ink'),
+    accent: requireThemeToken(tokens, '--accent'),
+    accentInk: requireThemeToken(tokens, '--accent-ink'),
+  };
+}
+
+const RELAY_LIGHT_BASE_TOKENS: ThemeTokenMap = {
   '--bg': '#eef1f7',
   '--bg-elevated': '#fafbfe',
   '--bg-soft': '#f0f3f9',
@@ -67,18 +104,13 @@ export const RELAY_LIGHT_TOKENS: ThemeTokenMap = {
   '--selection': '#dcdffb',
   '--paper': '#fafbfe',
   '--shadow-color': '15 23 42',
-  '--chrome-bg': '#17203c',
-  '--chrome-fg': '#f4f6fc',
-  '--chrome-line': '#303c60',
-  '--chrome-muted': '#9daac9',
   '--mat': '#e8edf5',
   '--mat-glow': 'rgb(255 255 255 / 48%)',
-  '--rail': '#17203c',
-  '--rail-ink': '#f4f6fc',
-  '--rail-muted': '#9daac9',
 };
 
-export const RELAY_DARK_TOKENS: ThemeTokenMap = {
+export const RELAY_LIGHT_TOKENS: ThemeTokenMap = withThemeChrome(RELAY_LIGHT_BASE_TOKENS);
+
+const RELAY_DARK_BASE_TOKENS: ThemeTokenMap = {
   '--bg': '#0d1322',
   '--bg-elevated': '#121a2d',
   '--bg-soft': '#18223a',
@@ -100,16 +132,11 @@ export const RELAY_DARK_TOKENS: ThemeTokenMap = {
   '--selection': '#333c78',
   '--paper': '#121a2d',
   '--shadow-color': '0 0 0',
-  '--chrome-bg': '#080e1c',
-  '--chrome-fg': '#eef2fc',
-  '--chrome-line': '#263351',
-  '--chrome-muted': '#8e9ab6',
   '--mat': '#0d1322',
   '--mat-glow': 'rgb(46 65 114 / 28%)',
-  '--rail': '#080e1c',
-  '--rail-ink': '#eef2fc',
-  '--rail-muted': '#8e9ab6',
 };
+
+export const RELAY_DARK_TOKENS: ThemeTokenMap = withThemeChrome(RELAY_DARK_BASE_TOKENS);
 
 const THEME_DATA = [
   {
@@ -594,17 +621,22 @@ const THEME_DATA = [
   },
 ] as const;
 
-export const THEME_PRESETS: readonly ThemePreset[] = THEME_DATA.map((preset) => ({
-  ...preset,
-  tokens:
+export const THEME_PRESETS: readonly ThemePreset[] = THEME_DATA.map((preset) => {
+  const rawTokens =
     preset.id === 'light'
       ? RELAY_LIGHT_TOKENS
       : preset.id === 'dark'
         ? RELAY_DARK_TOKENS
         : 'tokens' in preset
           ? preset.tokens
-          : undefined,
-}));
+          : undefined;
+  const tokens = rawTokens ? withThemeChrome(rawTokens) : undefined;
+  return {
+    ...preset,
+    tokens,
+    preview: tokens && preset.id !== 'system' ? previewFromTokens(tokens) : preset.preview,
+  };
+});
 
 const PRESET_BY_ID = new Map<string, ThemePreset>(
   THEME_PRESETS.map((preset) => [preset.id, preset]),

@@ -5,18 +5,29 @@ import {
   BackgroundVariant,
   Controls,
   ReactFlow,
+  ReactFlowProvider,
   type Viewport,
   useEdgesState,
   useNodesState,
 } from '@xyflow/react';
+import { Scan } from 'lucide-react';
 import '@xyflow/react/dist/style.css';
 import { useIndexStore } from '../../stores/index-store';
 import { filterGraph, graphElements, layoutGraph, uniqueFolders, uniqueTags } from './model';
 import { cacheEdges } from './edge-cache';
 import { graphNodeTypes } from './GraphPageNode';
 import { useI18n } from '../../lib/i18n';
+import { useGraphViewport } from './use-graph-viewport';
 
 export function GlobalGraphView() {
+  return (
+    <ReactFlowProvider>
+      <GlobalGraphViewContent />
+    </ReactFlowProvider>
+  );
+}
+
+function GlobalGraphViewContent() {
   const graph = useIndexStore((state) => state.graph);
   const status = useIndexStore((state) => state.graphStatus);
   const loadGraph = useIndexStore((state) => state.loadGraph);
@@ -39,6 +50,10 @@ export function GlobalGraphView() {
     () => graphElements(filtered, positions, hoverPath),
     [filtered, positions, hoverPath],
   );
+  const { fitNow } = useGraphViewport(filtered.pages.length > 0 ? filtered : null, {
+    padding: 0.18,
+    maxZoom: 1,
+  });
   const container = useRef<HTMLDivElement>(null);
   // When the complete graph is mounted, the cached edges and the nodes
   // share a single coordinate system. Updating the React Flow store per
@@ -76,7 +91,18 @@ export function GlobalGraphView() {
             })}
           {status === 'loading' && <span className="ml-1">{tr('graph.loading')}</span>}
         </span>
-        <label className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+        <button
+          type="button"
+          data-testid="global-graph-fit"
+          aria-label={tr('graph.fitView')}
+          title={tr('graph.fitView')}
+          onClick={fitNow}
+          className="nx-graph-tool nx-graph-tool-labeled ml-auto"
+        >
+          <Scan className="size-3" aria-hidden="true" />
+          <span>{tr('graph.fitView')}</span>
+        </button>
+        <label className="flex items-center gap-1 text-xs text-muted-foreground">
           {tr('graph.tag')}
           <select
             data-testid="graph-tag-filter"
@@ -143,7 +169,11 @@ export function GlobalGraphView() {
           }
           onMoveStart={(event) => {
             if (event?.type === 'wheel' && container.current && !restore.current) {
-              restore.current = cacheEdges(container.current, edges.length, controlled ? nodes : undefined);
+              restore.current = cacheEdges(
+                container.current,
+                edges.length,
+                controlled ? nodes : undefined,
+              );
               if (controlled && restore.current)
                 preview.current = container.current.querySelector('.react-flow__viewport');
             }

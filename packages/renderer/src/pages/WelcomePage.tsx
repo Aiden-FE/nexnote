@@ -1,9 +1,6 @@
-import { useEffect, useState } from 'react';
-import type { AppInfo } from '@nexnote/shared';
 import { Command, FileCode2, GraduationCap, Link2, Moon, Sparkles, Sun } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { BrandMark } from '../components/BrandMark';
-import { invoke } from '../lib/ipc';
 import { gettingStartedDocsUrl } from '../lib/product-docs';
 import { usePaletteStore } from '../stores/palette-store';
 import { useSettingsStore } from '../stores/settings-store';
@@ -26,15 +23,7 @@ export function WelcomePage() {
     { icon: Sparkles, text: t('welcome.highlight.ai') },
     { icon: Link2, text: t('welcome.highlight.wikilinks') },
   ];
-  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
-
   const gettingStartedUrl = gettingStartedDocsUrl(language);
-
-  useEffect(() => {
-    void invoke('app:getInfo')
-      .then(setAppInfo)
-      .catch(() => undefined);
-  }, []);
 
   return (
     <div className="mx-auto flex h-full max-w-3xl flex-col justify-center gap-10 px-8">
@@ -43,10 +32,7 @@ export function WelcomePage() {
           <BrandMark className="size-9 shrink-0" />
           <div className="min-w-0">
             <p className="truncate text-xs font-medium">NexNote</p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {vault?.name ?? '—'}
-              {appInfo && <span className="opacity-70"> · v{appInfo.version}</span>}
-            </p>
+            <p className="truncate text-[11px] text-muted-foreground">{vault?.name ?? '—'}</p>
           </div>
         </div>
         <h1 className="mt-6 text-2xl font-semibold tracking-tight">{t('welcome.title')}</h1>

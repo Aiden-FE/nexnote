@@ -9,6 +9,7 @@ export type * from './types/plugin';
 export type * from './types/skill';
 export type * from './types/settings';
 export type * from './types/git';
+export type * from './types/notification';
 
 export * from './markdown/wikilink';
 export * from './markdown/links';
@@ -36,6 +37,7 @@ export type * from './ipc/channels/settings';
 export type * from './ipc/channels/docx';
 export type * from './ipc/channels/binary';
 export type * from './ipc/channels/print';
+export type * from './ipc/channels/notifications';
 // 运行时值
 export {
   ok,
@@ -56,6 +58,7 @@ export {
   mindmapStructureIdFromClass,
   MIN_ROOT_CHILDREN_FOR_X_STRUCTURE,
   isMindmapStructureId,
+  NOTIFICATION_LIMIT,
 } from './ipc/reexports';
 
 export { TRANSLATION_MAX_TEXT_CHARS } from './types/agent';

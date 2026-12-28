@@ -71,6 +71,37 @@ describe('Relay 顶栏全局入口', () => {
     expect(container.querySelector('[data-testid="git-settings"]')).toBeNull();
   });
 
+  it('设置 Tab 已激活时再次点击齿轮关闭设置，焦点入口标签同步切换', () => {
+    const button = container.querySelector<HTMLButtonElement>('[data-testid="shell-settings"]');
+    expect(button?.getAttribute('aria-pressed')).toBe('false');
+    act(() => button!.click());
+    expect(useTabStore.getState().tabs.filter((tab) => tab.kind === 'settings')).toHaveLength(1);
+    expect(button?.getAttribute('aria-label')).toBe('关闭设置');
+    expect(button?.getAttribute('title')).toBe('关闭设置');
+    expect(button?.getAttribute('aria-pressed')).toBe('true');
+
+    act(() => button!.click());
+    expect(useTabStore.getState().tabs.some((tab) => tab.kind === 'settings')).toBe(false);
+    const active = useTabStore
+      .getState()
+      .tabs.find((tab) => tab.id === useTabStore.getState().activeTabId);
+    expect(active?.kind).toBe('welcome');
+    expect(button?.getAttribute('aria-label')).toBe('打开设置');
+    expect(button?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('设置 Tab 存在但未激活时，齿轮将其重新激活且不重复创建', () => {
+    const button = container.querySelector<HTMLButtonElement>('[data-testid="shell-settings"]');
+    act(() => button!.click());
+    const settingsId = useTabStore.getState().tabs.find((tab) => tab.kind === 'settings')!.id;
+    act(() => useTabStore.getState().setActiveTab('welcome'));
+    expect(button?.getAttribute('aria-label')).toBe('打开设置');
+    act(() => button!.click());
+    expect(useTabStore.getState().tabs.filter((tab) => tab.kind === 'settings')).toHaveLength(1);
+    expect(useTabStore.getState().activeTabId).toBe(settingsId);
+    expect(button?.getAttribute('aria-label')).toBe('关闭设置');
+  });
+
   it('en-US renders settings/search/ai labels from the message catalog without CJK residue', () => {
     setCurrentLanguage('en-US');
     renderBar();

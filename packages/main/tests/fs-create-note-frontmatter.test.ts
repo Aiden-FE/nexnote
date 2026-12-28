@@ -21,6 +21,7 @@ import { SettingsService } from '../src/settings/settings-service';
 import { VaultOperationsController } from '../src/vault/vault-operations-controller';
 import { VaultCloneController } from '../src/vault/vault-clone-controller';
 import { BinaryEditorHostManager } from '../src/binary/binary-editor-host';
+import { NotificationCenter } from '../src/notifications/notification-center';
 
 /** DEV-077 smoke 回归：fs:createNote 在 content 已含 frontmatter 时不应叠加 created。 */
 
@@ -77,6 +78,7 @@ function makeServices(): { services: IpcServices; session: VaultSession } {
   const services: IpcServices = {
     windows: windows as never,
     appStore: store,
+    notifications: new NotificationCenter(store),
     vaultSession: session,
     fs,
     ai,
@@ -86,7 +88,14 @@ function makeServices(): { services: IpcServices; session: VaultSession } {
     dialogs: { pickDirectory: async () => null, pickFile: async () => null },
     plugins: new PluginService({ hostVersion: '0.1.0' }),
     skills: new SkillService({
-      retrieve: async () => ({ query: '', degraded: false, model: null, contextText: '', sources: [], stages: [] }),
+      retrieve: async () => ({
+        query: '',
+        degraded: false,
+        model: null,
+        contextText: '',
+        sources: [],
+        stages: [],
+      }),
     }),
     trash: async () => {},
     revealItem: async () => {},
@@ -95,13 +104,35 @@ function makeServices(): { services: IpcServices; session: VaultSession } {
     settings: new SettingsService(path.join(tmp, 'settings.json')),
     vaultOperations: new VaultOperationsController(),
     vaultClones: new VaultCloneController(),
-    appInfo: () => ({ version: '0.1.0', platform: 'test', arch: 'test', isPackaged: false, electronVersion: 'test' }),
-    checkForUpdates: async () => ({ status: 'not-configured' as const, channel: 'stable' as const }),
+    appInfo: () => ({
+      version: '0.1.0',
+      platform: 'test',
+      arch: 'test',
+      isPackaged: false,
+      electronVersion: 'test',
+    }),
+    checkForUpdates: async () => ({
+      status: 'not-configured' as const,
+      channel: 'stable' as const,
+    }),
     downloadUpdate: async () => ({ status: 'not-configured' as const, channel: 'stable' as const }),
-    installUpdate: async () => ({ willRestart: true, action: 'install-started' as const, arch: 'test' }),
+    installUpdate: async () => ({
+      willRestart: true,
+      action: 'install-started' as const,
+      arch: 'test',
+    }),
     setUpdateChannel: () => ({ status: 'not-configured' as const, channel: 'stable' as const }),
-    getUpdateSettings: () => ({ channel: 'stable' as const, autoDownload: true, checkOnLaunch: true }),
-    setUpdateSettings: (patch) => ({ channel: 'stable' as const, autoDownload: true, checkOnLaunch: true, ...patch }),
+    getUpdateSettings: () => ({
+      channel: 'stable' as const,
+      autoDownload: true,
+      checkOnLaunch: true,
+    }),
+    setUpdateSettings: (patch) => ({
+      channel: 'stable' as const,
+      autoDownload: true,
+      checkOnLaunch: true,
+      ...patch,
+    }),
   };
   return { services, session };
 }

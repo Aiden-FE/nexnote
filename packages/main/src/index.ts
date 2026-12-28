@@ -49,6 +49,8 @@ import { readVaultSettings } from './vault/vault-manager';
 import { ToolRegistry } from './agent/tool-registry';
 import { createDocumentTools } from './agent/builtin-tools';
 import { BinaryEditorHostManager } from './binary/binary-editor-host';
+import { NotificationCenter } from './notifications/notification-center';
+import { updateNotificationDraft } from './notifications/update-notices';
 
 const isSmokeMode = process.env.NEXNOTE_SMOKE === '1';
 
@@ -94,6 +96,10 @@ async function bootstrap(): Promise<void> {
     getAppStore: () => appStore,
     devTools: !!process.env.NEXNOTE_DEVTOOLS,
   });
+  // 应用级通知中心：所有模块共用；更新器的可用 / 已下载状态也只在这里成为用户通知。
+  const notifications = new NotificationCenter(appStore, (items) =>
+    windows?.sendToMainWindow('notifications:changed', { notifications: items }),
+  );
   const networkRuntime = createNetworkRuntime({
     appSession: session.defaultSession,
     // electron-updater 6.8.9 creates this exact non-persistent partition internally.
@@ -416,16 +422,25 @@ async function bootstrap(): Promise<void> {
   // syncUpdaterSettings 已将其同步到 updater 运行态，initAutoUpdater 据此初始化。
   // Smoke 模式隔离外部生产 feed：端测输出必须只取决于被测应用，不受启动时
   // 自动更新网络状况影响；正式用户路径仍完整使用 SettingsService 配置。
-  initAutoUpdater(log, (status) => windows?.sendToMainWindow('app:updateStatus', status), {
-    channel: updaterSettings.channel,
-    autoDownload: isSmokeMode ? false : updaterSettings.autoDownload,
-    checkOnLaunch: isSmokeMode ? false : updaterSettings.checkOnLaunch,
-  });
+  initAutoUpdater(
+    log,
+    (status) => {
+      windows?.sendToMainWindow('app:updateStatus', status);
+      const draft = updateNotificationDraft(status);
+      if (draft) notifications.publish(draft);
+    },
+    {
+      channel: updaterSettings.channel,
+      autoDownload: isSmokeMode ? false : updaterSettings.autoDownload,
+      checkOnLaunch: isSmokeMode ? false : updaterSettings.checkOnLaunch,
+    },
+  );
 
   const binaryEditors = new BinaryEditorHostManager();
   registerAllIpcHandlers(ipcMain, {
     windows,
     appStore,
+    notifications,
     vaultSession,
     fs,
     ai,

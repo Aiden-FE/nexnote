@@ -34,6 +34,7 @@ describe('AppStore', () => {
       autoCommitDebounceMs: DEFAULT_AUTO_COMMIT_DEBOUNCE_MS,
       updateAutoDownload: true,
       updateCheckOnLaunch: true,
+      notifications: [],
     });
   });
 

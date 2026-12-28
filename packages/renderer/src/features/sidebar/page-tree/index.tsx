@@ -3,8 +3,9 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  File,
+  FilePenLine,
   FileSpreadsheet,
-  FileText,
   FileType2,
   FileCode2,
   GitBranch,
@@ -495,14 +496,14 @@ function TreeRow(p: TreeRowProps) {
         <span className="w-[17px] shrink-0" />
       )}
       {!isDir && isMarkdown(p.node.name) && p.node.format !== 'markdown' && (
-        <FileText
-          className="size-3.5 shrink-0 text-muted-foreground"
+        <FilePenLine
+          className="size-3.5 shrink-0 text-primary/80"
           aria-label={t('sidebar.pageTree.blockFile')}
         />
       )}
       {!isDir && isMarkdown(p.node.name) && p.node.format === 'markdown' && (
         <FileCode2
-          className="size-3.5 shrink-0 text-primary"
+          className="size-3.5 shrink-0 text-muted-foreground"
           aria-label={t('sidebar.pageTree.markdownFile')}
         />
       )}
@@ -525,7 +526,7 @@ function TreeRow(p: TreeRowProps) {
         />
       )}
       {!isDir && !isOpenableDocument(p.node.name) && (
-        <FileText className="size-3.5 shrink-0 text-muted-foreground/50" />
+        <File className="size-3.5 shrink-0 text-muted-foreground/50" aria-hidden="true" />
       )}
       {p.renaming ? (
         <Input
@@ -545,11 +546,6 @@ function TreeRow(p: TreeRowProps) {
       ) : (
         <span className={cn('truncate', isDir && 'font-medium')}>
           {displayName(p.node, { showExtensions: p.showExtensions })}
-          {!isDir && isMarkdown(p.node.name) && (
-            <span className="ml-1 text-[9px] uppercase text-muted-foreground">
-              {p.node.format === 'markdown' ? 'MD' : t('sidebar.pageTree.blockBadge')}
-            </span>
-          )}
         </span>
       )}
     </div>

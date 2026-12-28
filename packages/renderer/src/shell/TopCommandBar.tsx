@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { ChevronDown, FileText, FolderGit2, Search, Settings2, Sparkles } from 'lucide-react';
+import { ChevronDown, FileText, Search, Settings, Sparkles } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { invoke } from '../lib/ipc';
 import { useI18n } from '../lib/i18n';
-import { openSettings } from '../lib/open-settings';
+import { toggleSettingsTab } from '../lib/open-settings';
 import { usePaletteStore } from '../stores/palette-store';
+import { useTabStore } from '../stores/tab-store';
 import { useVault } from './vault-context';
 import { toggleAiChat, useAiChatShortcutLabel } from '../features/ai/chat/ai-dock-command';
+import { VaultSwitcher } from './VaultSwitcher';
 
 function isMacPlatform(): boolean {
   return typeof navigator !== 'undefined' && navigator.platform.startsWith('Mac');
@@ -16,11 +18,15 @@ function isMacPlatform(): boolean {
  * 05 · Relay 的深色命令条：品牌 / 文件 / 知识库 / 全局搜索 / AI / 设置。
  * File 触发器只在 Windows 出现；macOS 保持系统菜单栏为唯一菜单入口。
  */
-export function TopCommandBar() {
+export function TopCommandBar({ onCreateVault }: { onCreateVault?: () => void }) {
   const t = useI18n();
   const vault = useVault();
   const setPaletteOpen = usePaletteStore((s) => s.setOpen);
   const aiShortcut = useAiChatShortcutLabel();
+  const settingsActive = useTabStore((s) =>
+    s.tabs.some((tab) => tab.id === s.activeTabId && tab.kind === 'settings'),
+  );
+  const settingsLabel = t(settingsActive ? 'sidebar.closeSettings' : 'sidebar.openSettings');
   const [isWindows] = useState(
     () => typeof navigator !== 'undefined' && navigator.platform.startsWith('Win'),
   );
@@ -51,19 +57,7 @@ export function TopCommandBar() {
           <ChevronDown className="size-3" aria-hidden="true" />
         </button>
       )}
-      <button
-        type="button"
-        className="nx-top-vault"
-        title={vault?.root}
-        aria-label={
-          vault ? `${t('sidebar.switchVault')} · ${vault.name}` : t('sidebar.switchVault')
-        }
-        onClick={() => void invoke('vault:close').catch(() => undefined)}
-      >
-        <FolderGit2 className="size-3.5" aria-hidden="true" />
-        <span className="nx-top-vault-name">{vault?.name ?? t('sidebar.switchVault.short')}</span>
-        <ChevronDown className="size-3" aria-hidden="true" />
-      </button>
+      <VaultSwitcher vault={vault} onCreateVault={onCreateVault} />
       <button
         type="button"
         data-testid="shell-search-trigger"
@@ -93,12 +87,13 @@ export function TopCommandBar() {
           <button
             type="button"
             data-testid="shell-settings"
-            aria-label={t('sidebar.openSettings')}
-            title={t('sidebar.openSettings')}
-            className="nx-top-icon"
-            onClick={() => openSettings()}
+            aria-label={settingsLabel}
+            title={settingsLabel}
+            aria-pressed={settingsActive}
+            className={`nx-top-icon ${settingsActive ? 'is-active' : ''}`}
+            onClick={toggleSettingsTab}
           >
-            <Settings2 className="size-4" aria-hidden="true" />
+            <Settings className="size-4" aria-hidden="true" />
           </button>
         </div>
       </div>
