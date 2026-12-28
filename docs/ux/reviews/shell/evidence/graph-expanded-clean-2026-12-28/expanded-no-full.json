@@ -1,12 +1,7 @@
 {
   "activeTab": "知识工作流",
-  "activeTabs": [
-    "知识工作流"
-  ],
-  "tabs": [
-    "欢迎",
-    "知识工作流"
-  ],
+  "activeTabs": ["知识工作流"],
+  "tabs": ["欢迎", "知识工作流"],
   "dialog": true,
   "dialogTitle": "局部图谱 · 2 页面",
   "buttons": [

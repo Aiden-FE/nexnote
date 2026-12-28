@@ -2,13 +2,8 @@
   "opened": true,
   "vault": "relay-review-vault",
   "theme": "sage",
-  "activeTabs": [
-    "知识工作流"
-  ],
-  "allTabs": [
-    "欢迎",
-    "知识工作流"
-  ],
+  "activeTabs": ["知识工作流"],
+  "allTabs": ["欢迎", "知识工作流"],
   "sidebarActive": "图谱",
   "hop2ActiveText": "2 跳",
   "dialog": true,

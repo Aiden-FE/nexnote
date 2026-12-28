@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { format, resolveConfig } from 'prettier';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -68,5 +69,7 @@ const html = page
   .replace('/*@CSS@*/', css)
   .replace('/*@JS@*/', js);
 await mkdir(root, { recursive: true });
-await writeFile(join(root, 'index.html'), html, 'utf8');
-console.log(`Built sidebar review: ${join(root, 'index.html')} (${Buffer.byteLength(html)} bytes)`);
+const output = join(root, 'index.html');
+const formatted = await format(html, { ...(await resolveConfig(output)), filepath: output });
+await writeFile(output, formatted, 'utf8');
+console.log(`Built sidebar review: ${output} (${Buffer.byteLength(formatted)} bytes)`);
