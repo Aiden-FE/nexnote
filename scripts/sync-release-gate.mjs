@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { openSync, closeSync, readSync, lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { releasePlatforms } from './release-platforms.mjs';
 
 export const repetitions = {
   E0: 100,
@@ -199,8 +200,23 @@ export function validateSync(report, want, dir, profileName = 'full', digestsOve
   );
   for (const [file, hash] of Object.entries(digests))
     requireEvidence(report.packages[file] === hash, file);
+  const smokePlatforms = profileName === 'release' ? releasePlatforms(want.channel) : platforms;
+  if (profileName === 'release' && want.channel === 'alpha') {
+    requireEvidence(
+      !Object.keys(digests).some((name) => /-mac-(?:arm64|x64)\./.test(name)),
+      'unexpected macOS installer in Alpha',
+    );
+    requireEvidence(
+      report.matrix?.['windows-x64'] && report.matrix['linux-x64'],
+      'Alpha Windows and Linux sync matrix',
+    );
+  }
+  requireEvidence(
+    Object.keys(report.smoke ?? {}).every((platform) => smokePlatforms.includes(platform)),
+    'unexpected smoke platform',
+  );
   const byPlatform = {};
-  for (const platform of platforms) {
+  for (const platform of smokePlatforms) {
     const smoke = report.smoke?.[platform];
     checkEnvironment(smoke, platform, version);
     const suffix = {

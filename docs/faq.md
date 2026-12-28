@@ -242,3 +242,5 @@ Windows 以 NSIS installer 为自动更新主路径；`portable` 是额外的手
 **Q: 三端（macOS / Windows / Linux）都支持吗？**
 
 代码层面都支持，CI 也构建三平台产物。macOS 当前为 Ad hoc、未公证，Windows/Linux 的真实签名、平台安装和 N-1 网络升级是否完成必须以 [QA 清单](./release/QA-CHECKLIST.md) 的 evidence 为准；未执行的项目保持 `NOT_RUN`，不写成「已验证」。发布格式与已知边界见 [Release Notes](../.scratch/nexnote-build/RELEASE-NOTES.md)。
+
+**Alpha 发布要求：** Windows 安装包必须构建成功，并通过安装、启动和升级验收。常规 Alpha 流水线发布 Windows 和 Linux，macOS（Apple Silicon 和 Intel）不作为发布门禁；如果该版不提供 macOS 安装包，会在发布说明中标明。此例外仅适用于 Alpha，Beta 和 Stable 的跨平台发布要求不变。详见 [发布 QA 清单](./release/QA-CHECKLIST.md)。

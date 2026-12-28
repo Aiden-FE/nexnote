@@ -8,6 +8,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import yaml from 'js-yaml';
+import { releaseBuildMatrix, releasePlatforms } from './release-platforms.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cfg = yaml.load(readFileSync(resolve(root, 'electron-builder.yml'), 'utf8'));
@@ -82,14 +83,47 @@ check('macOS 有 dmg + zip 双架构', () => {
   const kinds = new Set(targets.map((t) => (typeof t === 'string' ? t : t.target)));
   if (!kinds.has('dmg')) throw new Error('mac dmg missing');
   if (!kinds.has('zip')) throw new Error('mac zip missing (required for auto-update)');
-  if (releaseWorkflow.includes('macos-13'))
-    throw new Error('retired macos-13 runner must not be used');
-  if (!releaseWorkflow.includes('macos-15-intel'))
-    throw new Error('supported Intel macOS runner missing');
-  if (!releaseWorkflow.includes('target: --mac --arm64'))
-    throw new Error('mac arm64 CI target missing');
-  if (!releaseWorkflow.includes('target: --mac --x64'))
-    throw new Error('mac x64 CI target missing');
+  for (const channel of ['stable', 'beta']) {
+    const targets = releaseBuildMatrix(channel).include;
+    for (const [os, target] of [
+      ['macos-15', '--mac --arm64'],
+      ['macos-15-intel', '--mac --x64'],
+    ]) {
+      if (!targets.some((entry) => entry.os === os && entry.target === target))
+        throw new Error(`macOS build missing for ${channel}: ${target}`);
+    }
+  }
+});
+check('Alpha 保留 Windows/Linux 构建、安装态验收与审批，不等待 macOS', () => {
+  const wf = yaml.load(releaseWorkflow);
+  if (releasePlatforms('alpha').join(',') !== 'windows-x64,linux-x64')
+    throw new Error('Alpha release must include Windows and Linux only');
+  if (
+    wf.jobs.prepare?.outputs?.build_matrix !== '${{ steps.release.outputs.build_matrix }}' ||
+    wf.jobs.build?.strategy?.matrix !== '${{ fromJSON(needs.prepare.outputs.build_matrix) }}'
+  )
+    throw new Error('release build matrix must be derived from the verified tag channel');
+  if (
+    wf.jobs.smoke?.if !== "needs.prepare.outputs.channel != 'alpha'" ||
+    !wf.jobs.preflight?.if?.includes("needs.build.result == 'success'") ||
+    !wf.jobs.preflight?.if?.includes("needs.verify.result == 'success'") ||
+    !wf.jobs.preflight?.if?.includes("needs.smoke.result == 'success'") ||
+    !wf.jobs.preflight?.if?.includes(
+      "needs.prepare.outputs.channel == 'alpha' && needs.smoke.result == 'skipped'",
+    )
+  )
+    throw new Error('only Alpha may skip macOS smoke; all required builds and tests must pass');
+  const installedCheck = wf.jobs.build?.steps?.find(
+    (step) => step.name === 'Run upgrade and sync against this exact installer',
+  );
+  if (
+    !installedCheck?.run?.includes('node scripts/ci-install-sync.mjs') ||
+    installedCheck.if ||
+    installedCheck['continue-on-error']
+  )
+    throw new Error(
+      'the real installer upgrade/sync check must run and pass on every shipped platform',
+    );
 });
 check('Windows 有 nsis + portable', () => {
   const targets = cfg.win?.target ?? [];

@@ -8,6 +8,7 @@ import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } 
 import { join, basename, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { releasePlatforms } from './release-platforms.mjs';
 
 const argv = process.argv.slice(2);
 const args = {};
@@ -21,7 +22,6 @@ const requiredArg = (name) => {
   return value;
 };
 const installedDir = resolve(requiredArg('installed-dir'));
-const releaseSmokeFile = resolve(requiredArg('release-smoke-file'));
 const releaseHashesFile = resolve(requiredArg('release-hashes-file'));
 const auditFile = resolve(requiredArg('audit-file'));
 const validationDir = resolve(requiredArg('validation-dir'));
@@ -37,6 +37,9 @@ if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('commit must be 40 lowercase
 if (!/^v\d+\.\d+\.\d+(?:-(alpha|beta)\.\d+)?$/.test(tag)) throw new Error('invalid tag');
 if (!['stable', 'beta', 'alpha'].includes(channel)) throw new Error('invalid channel');
 const version = tag.slice(1);
+const publishedPlatforms = releasePlatforms(channel);
+const macSmokeRequired = publishedPlatforms.includes('macos-arm64');
+const releaseSmokeFile = macSmokeRequired ? resolve(requiredArg('release-smoke-file')) : null;
 
 const sha256 = (input) => createHash('sha256').update(input).digest('hex');
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -252,12 +255,13 @@ const sums = parseSums(releaseHashesFile);
 const expectedPackages = [
   `NexNote-${version}-linux-x86_64.AppImage`,
   `NexNote-${version}-linux-x86_64.deb`,
-  `NexNote-${version}-mac-arm64.dmg`,
-  `NexNote-${version}-mac-arm64.zip`,
-  `NexNote-${version}-mac-x64.dmg`,
-  `NexNote-${version}-mac-x64.zip`,
   `NexNote-${version}-win-x64-portable.exe`,
   `NexNote-${version}-win-x64.exe`,
+  ...(macSmokeRequired
+    ? ['arm64', 'x64'].flatMap((arch) =>
+        ['dmg', 'zip'].map((ext) => `NexNote-${version}-mac-${arch}.${ext}`),
+      )
+    : []),
 ].sort();
 if (JSON.stringify(Object.keys(sums.packages)) !== JSON.stringify(expectedPackages))
   throw new Error('unexpected package set in SHA256SUMS: ' + Object.keys(sums.packages).join(','));
@@ -630,7 +634,8 @@ for (const platform of ['windows-x64', 'linux-x64']) {
 
 const smoke = {};
 const releaseInstalledSummary = {};
-for (const [platform, info] of Object.entries(PLATFORMS)) {
+for (const platform of publishedPlatforms) {
+  const info = PLATFORMS[platform];
   const releaseEntry = releaseInstalled.get(info.upgradePlatform);
   if (!releaseEntry) throw new Error('missing official release installed artifact: ' + platform);
   const trace = validateInstalledTrace({
@@ -698,25 +703,23 @@ for (const [platform, info] of Object.entries(PLATFORMS)) {
   };
 }
 
-const releaseSmokeRaw = readFileSync(releaseSmokeFile);
-const releaseSmoke = JSON.parse(releaseSmokeRaw.toString('utf8'));
-if (releaseSmoke.candidateSha !== commit || releaseSmoke.appVersion !== version)
-  throw new Error('release smoke is not bound to this release');
-const releaseSmokeFailures = (releaseSmoke.checks ?? []).filter((check) => check.passed !== true);
-if (releaseSmokeFailures.length || (releaseSmoke.checks ?? []).length < 271)
-  throw new Error('release smoke has failures');
-const releasePerf = (releaseSmoke.checks ?? []).find((check) => check.detail?.includes('fps='));
-if (!releasePerf) throw new Error('release smoke missing graph performance');
-const releasePerfMatch = /fps=([\d.]+) wheels=(\d+) zoomed=true cachedEdges=(\d+)/.exec(
-  releasePerf.detail,
-);
-if (
-  !releasePerfMatch ||
-  Number(releasePerfMatch[1]) < 30 ||
-  Number(releasePerfMatch[2]) < 50 ||
-  Number(releasePerfMatch[3]) < 2000
-)
-  throw new Error('release smoke graph performance below threshold: ' + releasePerf.detail);
+function readReleaseSmoke(file) {
+  const raw = readFileSync(file);
+  const result = JSON.parse(raw.toString('utf8'));
+  if (result.candidateSha !== commit || result.appVersion !== version)
+    throw new Error('release smoke is not bound to this release');
+  const checks = result.checks ?? [];
+  if (checks.length < 271 || checks.some((check) => check.passed !== true))
+    throw new Error('release smoke has failures');
+  const perf = checks.find((check) => check.detail?.includes('fps='));
+  if (!perf) throw new Error('release smoke missing graph performance');
+  const match = /fps=([\d.]+) wheels=(\d+) zoomed=true cachedEdges=(\d+)/.exec(perf.detail);
+  if (!match || Number(match[1]) < 30 || Number(match[2]) < 50 || Number(match[3]) < 2000)
+    throw new Error('release smoke graph performance below threshold: ' + perf.detail);
+  return { checks: checks.length, sha256: sha256(raw), performance: perf.detail };
+}
+
+const releaseUI = releaseSmokeFile ? readReleaseSmoke(releaseSmokeFile) : null;
 
 const auditRaw = readFileSync(auditFile, 'utf8').trim();
 const auditOutput = JSON.parse(auditRaw);
@@ -751,7 +754,8 @@ const auditSnapshots = {
     }),
   ),
   package: auditOutput.bundle.sha256,
-  normal: sha256(releaseSmokeRaw),
+  // Alpha uses the real Windows installer launch/upgrade trace. This is not an attestation of macOS UI smoke.
+  normal: releaseUI?.sha256 ?? releaseInstalledSummary['windows-x64'].installedTrace,
   restart: officialReleaseState['windows-x64'].hashes.restartCombined,
   failureInjection: sha256(readFileSync(failureFile)),
   isolation: sha256(readFileSync(isolationFile)),
@@ -806,6 +810,11 @@ const notRun = [
   'Apple notarization, Windows Authenticode and Linux GPG signing',
   'Continuous 24-hour investigation for the release installer',
   'Windows and Linux packaged UI smoke outside the bounded release profile (deep validation workflow remains available)',
+  ...(!macSmokeRequired
+    ? [
+        'macOS arm64/x64 build, installed QA and macOS arm64 packaged UI smoke (not shipped in Alpha)',
+      ]
+    : []),
 ];
 const attestation = {
   schema: 'nexnote-release-qa/v2',
@@ -822,11 +831,7 @@ const attestation = {
     runId,
     sumsSha256: sums.sumsSha256,
     validationFiles: validationFiles.length,
-    releaseUI: {
-      checks: releaseSmoke.checks.length,
-      sha256: sha256(releaseSmokeRaw),
-      performance: releasePerf.detail,
-    },
+    releaseUI: releaseUI ?? { status: 'not-run', reason: 'macOS not shipped in Alpha' },
     releaseInstalled: releaseInstalledSummary,
     audit: {
       source: auditOutput.source,
@@ -835,9 +840,9 @@ const attestation = {
     },
     crlfSuiteSha256: crlfSnapshot,
     provenance: [
-      `The four official v${version} release installers are exercised by same-run ci-install-sync jobs (upgrade from the v0.0.37 test baseline, forced exit, restart, vault switch, offline retry and injected online/wake).`,
+      `The ${publishedPlatforms.length} shipped v${version} release installers are exercised by same-run ci-install-sync jobs (upgrade from the v0.0.37 test baseline, forced exit, restart, vault switch, offline retry and injected online/wake).`,
       `The bounded release sync profile runs on Windows and Linux with ${stressRounds} stress rounds, ${conflictRounds} conflict/exit rounds and ${MIXED_SEEDS.length} mixed seeds x ${mixedBurstsPerSeed} bursts per platform in the same run. The full 10-seed matrix remains available in sync-validation.yml for deep sync changes.`,
-      'Release package digests come from the release-preflight SHA256SUMS artifact, then publish re-validates the extracted preflight directory. macOS arm64 packaged UI smoke and source/bundle audit are generated in the same run.',
+      'Release package digests come from the release-preflight SHA256SUMS artifact, then publish re-validates the extracted preflight directory. Source/bundle audit and the applicable smoke evidence come from the same run.',
       'No 24-hour soak was requested; soak is recorded as on-demand/not-requested. Physical-device installation, OS trust prompts, file associations, keychain UI, full public in-app upgrade, Windows/Linux packaged UI smoke, platform signing/notarization remain NOT_RUN and are explicitly retained as limitations.',
     ],
   },
@@ -851,7 +856,9 @@ if (summaryPath) {
     `## Release QA evidence (bounded release profile)\n\n` +
       `- Tag: \`${tag}\` / commit \`${commit}\` / channel \`${channel}\`\n` +
       `- Artifact SHA-256: \`${outputSha256}\`\n` +
-      `- macOS arm64 UI smoke: ${releaseSmoke.checks.length} checks, ${releasePerf.detail}\n` +
+      (releaseUI
+        ? `- macOS arm64 UI smoke: ${releaseUI.checks} checks, ${releaseUI.performance}\n`
+        : '- macOS: not shipped in Alpha; installed/UI checks not run. Windows installed launch/upgrade evidence required.\n') +
       `- Official installed traces: ${Object.keys(releaseInstalledSummary).join(', ')}\n` +
       `- Sync matrix: Windows + Linux, ${Object.keys(assembled.sync.matrix['windows-x64'].scenarios).length} scenarios each; mixed ${fastRepetitions.mixed} runs, E5 ${fastRepetitions.E5} runs\n\n`,
   );

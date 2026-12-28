@@ -49,6 +49,32 @@ function makeRelease() {
 }
 
 describe('artifact contract', () => {
+  it('accepts Windows and Linux as the Alpha set, but still requires Windows metadata', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexnote-alpha-contract-'));
+    const { windows, linux, macArm64 } = expectedArtifactNames(version);
+    const verify = () => verifyArtifactContract({ releaseDir: dir, channel: 'alpha', version });
+    try {
+      writeManifest(dir, 'alpha.yml', [windows.nsis]);
+      writeManifest(dir, 'alpha-linux.yml', [linux.appImage]);
+      const blockmap = join(dir, windows.nsis + '.blockmap');
+      writeFileSync(blockmap, 'blockmap');
+      expect(verify()).toBeTruthy();
+
+      const unexpectedMac = join(dir, macArm64.dmg);
+      writeFileSync(unexpectedMac, 'unverified');
+      expect(verify).toThrow(/unexpected macOS asset/);
+      rmSync(unexpectedMac);
+
+      rmSync(blockmap);
+      expect(verify).toThrow(/blockmap/);
+      writeFileSync(blockmap, 'blockmap');
+      rmSync(join(dir, windows.nsis));
+      expect(verify).toThrow(/win-x64\.exe/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('expands stable names with explicit platform and architecture', () => {
     expect(expectedArtifactNames(version)).toMatchObject({
       macArm64: {

@@ -7,7 +7,9 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import yaml from 'js-yaml';
+import { releasePlatforms } from './release-platforms.mjs';
 
 const CHANNELS = new Set(['stable', 'beta', 'alpha']);
 
@@ -120,16 +122,20 @@ export function verifyArtifactContract({ releaseDir, channel, version, productNa
   const root = resolve(releaseDir);
   const names = expectedArtifactNames(version, productName);
   const manifests = channelManifestNames(channel);
+  const targets = releasePlatforms(channel);
+  const macTargets = [
+    ['macos-arm64', names.macArm64],
+    ['macos-x64', names.macX64],
+  ].filter(([platform]) => targets.includes(platform));
 
-  for (const name of [
-    names.macArm64.dmg,
-    names.macArm64.zip,
-    names.macX64.dmg,
-    names.macX64.zip,
-    names.windows.nsis,
-    names.linux.appImage,
-  ])
-    assertArtifact(root, name);
+  if (
+    !macTargets.length &&
+    filesUnder(root).some((file) => /-mac-(?:arm64|x64)\.|-mac\.yml$/.test(basename(file)))
+  )
+    throw new Error('unexpected macOS asset in Alpha release');
+
+  assertArtifact(root, names.windows.nsis);
+  assertArtifact(root, names.linux.appImage);
 
   // optional portable/deb remain available for manual downloads but do not gate the updater primary.
   assertArtifact(root, names.windows.portable, false);
@@ -137,11 +143,14 @@ export function verifyArtifactContract({ releaseDir, channel, version, productNa
 
   // Differential update metadata is required only for the NSIS/macOS ZIP primary paths.
   // AppImage updates use the AppImage entry in its channel manifest and need no blockmap.
-  for (const name of [names.macArm64.zip, names.macX64.zip, names.windows.nsis])
-    assertBlockmap(root, name);
+  assertBlockmap(root, names.windows.nsis);
+  for (const [, { dmg, zip }] of macTargets) {
+    assertArtifact(root, dmg);
+    assertArtifact(root, zip);
+    assertBlockmap(root, zip);
+    assertManifestRecord(root, manifests.mac, zip, version);
+  }
 
-  assertManifestRecord(root, manifests.mac, names.macArm64.zip, version);
-  assertManifestRecord(root, manifests.mac, names.macX64.zip, version);
   assertManifestRecord(root, manifests.windows, names.windows.nsis, version);
   assertManifestRecord(root, manifests.linux, names.linux.appImage, version);
   return { names, manifests };
@@ -155,7 +164,7 @@ function main() {
   console.log(`artifact contract passed for ${channel} ${version}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     main();
   } catch (error) {

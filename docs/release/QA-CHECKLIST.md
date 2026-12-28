@@ -6,6 +6,8 @@
 
 24 小时长测仅在排查间歇性问题时按需启动。常规报告显式记录 `soak: { mode: "on-demand", status: "not-requested" }`。有长测报告时仍校验连续时间、进程和资源趋势。阶段目标不改变失败判断，未完成的专项排查不能记为实测通过。
 
+**Alpha 渠道的例外：** 常规 Alpha 流水线发布 Windows x64 和 Linux x64，不把任一 macOS 架构的构建或 packaged UI smoke 列为门禁。Release 说明标明该版没有 macOS 安装包；不得上传未验收的 macOS 产物或生成对应更新清单。Windows NSIS 与 Linux AppImage 仍须通过同一候选安装包的安装、启动、升级和同步验证，Windows 更新清单和 blockmap 仍必需；两平台测试、QA 证据与 `release-qa` 审批都必须通过。Beta 与 Stable 保留四平台和原有 macOS smoke 门禁。
+
 > 每个签名 release 都必须附此清单的**执行记录**，逐项填写【证据】。CI 通过不替代人工安装验证。
 > 下述标 🔒 的项是**公开发布 gate**：signed build、packaged smoke、完整 metadata/artifact preflight 和 machine-readable evidence validation 必须先在无 Environment 权限的 `preflight` dependency job 全部通过；之后 `publish` 才进入 GitHub Actions `release-qa` Environment 等待 required reviewers 审批。审批后才获取 durable publication lease、上传 assets 并创建 Release。
 > **环境配置是实际的、阻断性发布 gate：** 仓库管理员必须在 GitHub repository settings 创建 `release-qa` Environment，配置 required reviewers，并限制其 secrets/branch policy。该环境不存在、未设 reviewers、或 reviewers 未批准时，**不得启动/批准 `publish`，不得公开发布**。tag-push 与受控 dispatch 都由只读 `qa` job 从本次 run 的 preflight、安装态、smoke、审计与同步验证 artifact 生成 `release-qa-evidence-<run-id>`，绑定 run/tag/commit/channel 与 job 输出 SHA-256；无需手工更新 QA URL/SHA 变量。publish 重新校验 evidence artifact 摘要与 preflight `SHA256SUMS` 后才进入 approval/lease。
@@ -29,7 +31,7 @@
   - 证据：tag-push workflow URL、`node scripts/check-version.mjs --require-tag vX.Y.Z` 输出和 tag commit SHA。
 - [ ] `pnpm lint && pnpm typecheck && pnpm test && pnpm verify:release-config && pnpm build` 绿色。
   - 证据：各命令退出码与测试计数。
-- [ ] Release 的 Ubuntu/Windows verify 分片、四平台 build、macOS arm64 打包 smoke、`validation_git`/`validation_mixed` 有界同步矩阵与 `preflight` dependency job 均通过，然后才允许 `release-qa` Environment 审批。
+- [ ] Release 的 Ubuntu/Windows verify 分片、当前渠道要求的平台 build、`validation_git`/`validation_mixed` 有界同步矩阵与 `preflight` dependency job 均通过，然后才允许 `release-qa` Environment 审批。Beta/Stable 另需通过 macOS arm64 打包 smoke；Alpha 记录此项未执行。
   - 证据：GitHub Actions 运行 URL、`build → smoke/preflight → qa → publish(environment)` dependency graph 与 artifact checksums。
 - [ ] preflight 包含当前 channel 对应的 `latest*.yml` / `beta*.yml` / `alpha*.yml`、至少一个 `.blockmap`，以及凭据可用时每个 Linux AppImage/deb 的 `.asc`。
   - 证据：preflight log 与 artifact manifest；无 GPG 凭据时记录未生成 `.asc` 且发布继续。
@@ -45,6 +47,8 @@
   - 证据：secret scanning 结果与人工检查。
 
 ## macOS（arm64 与 x64）
+
+本节不适用于未提供 macOS 安装包的 Alpha。
 
 1. [ ] 下载 DMG，按 Ad hoc 产物说明手动放行后拖入 Applications，首次启动行为如实记录。 🔒
    - 证据：安装后启动结果、系统提示或手动放行步骤截图；Ad hoc 产物未经公证，不能声称 Gatekeeper 已信任。

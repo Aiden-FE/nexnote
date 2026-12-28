@@ -46,6 +46,7 @@ jobs:
       commit: ${{ steps.release.outputs.commit }}
       channel: ${{ steps.release.outputs.channel }}
       evidence_attested: ${{ steps.release.outputs.evidence_attested }}
+      build_matrix: ${{ steps.release.outputs.build_matrix }}
     steps:
       # Pinned action SHAs are maintained by Dependabot (.github/dependabot.yml).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,6 +87,8 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "channel=$RELEASE_CHANNEL" >> "$GITHUB_OUTPUT"
           echo "evidence_attested=$EVIDENCE_ATTESTED" >> "$GITHUB_OUTPUT"
+          build_matrix=$(node --input-type=module -e 'import { releaseBuildMatrix } from "./scripts/release-platforms.mjs"; console.log(JSON.stringify(releaseBuildMatrix(process.argv[1])))' "$RELEASE_CHANNEL")
+          echo "build_matrix=$build_matrix" >> "$GITHUB_OUTPUT"
 
   verify:
     needs: prepare
@@ -135,20 +138,7 @@ jobs:
     needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            target: --mac --arm64
-            artifact: macos-arm64
-          - os: macos-15-intel
-            target: --mac --x64
-            artifact: macos-x64
-          - os: windows-2022
-            target: --win --x64
-            artifact: windows-x64
-          - os: ubuntu-24.04
-            target: --linux --x64
-            artifact: linux-x64
+      matrix: ${{ fromJSON(needs.prepare.outputs.build_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -437,6 +427,7 @@ jobs:
 
   smoke:
     needs: [prepare, build]
+    if: needs.prepare.outputs.channel != 'alpha'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -484,6 +475,10 @@ jobs:
   # All machine-checkable artifact/evidence gates complete BEFORE protected approval.
   preflight:
     needs: [prepare, build, smoke, verify]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' &&
+          needs.verify.result == 'success' && (needs.smoke.result == 'success' ||
+          (needs.prepare.outputs.channel == 'alpha' && needs.smoke.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -505,11 +500,14 @@ jobs:
           corepack prepare pnpm@10 --activate
           pnpm install --frozen-lockfile
       - name: Merge native macOS update manifests and flatten artifacts
+        env:
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: |
-          node scripts/merge-mac-update-manifests.mjs release "${{ needs.prepare.outputs.channel }}"
-          # Remove redundant per-arch native mac manifests; the merged root manifest
-          # is the single source of truth for macOS auto-update feed.
-          find release -mindepth 2 -type f -name '*-mac.yml' -delete
+          if [ "$RELEASE_CHANNEL" != alpha ]; then
+            node scripts/merge-mac-update-manifests.mjs release "$RELEASE_CHANNEL"
+            # The merged root manifest is the only macOS auto-update feed.
+            find release -mindepth 2 -type f -name '*-mac.yml' -delete
+          fi
           # Fail on any duplicate basename BEFORE flattening; find/mv must never
           # silently pick one file over a same-named peer (e.g. matching mac zips).
           dup=$(find release -type f | while read -r f; do basename "$f"; done | sort | uniq -d)
@@ -572,6 +570,7 @@ jobs:
           path: qa-artifacts/installed
           merge-multiple: false
       - name: Download packaged smoke evidence
+        if: needs.prepare.outputs.channel != 'alpha'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: smoke-evidence-${{ github.run_id }}
@@ -715,6 +714,7 @@ jobs:
           files: release/**/*
           prerelease: ${{ needs.prepare.outputs.channel != 'stable' }}
           generate_release_notes: true
+          body: ${{ needs.prepare.outputs.channel == 'alpha' && 'Alpha builds are available for Windows x64 and Linux x64. macOS (Apple Silicon and Intel) is not included in this Alpha release. Windows installer, launch, and upgrade checks passed in CI.' || '' }}
       - name: Verify published Release asset set
         env:
           GH_TOKEN: ${{ github.token }}
@@ -724,15 +724,14 @@ jobs:
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
           # Required auto-update primary set + channel manifests; portable/deb are optional extras.
-          REQUIRED="NexNote-VERSION-mac-arm64.dmg
-          NexNote-VERSION-mac-arm64.zip
-          NexNote-VERSION-mac-x64.dmg
-          NexNote-VERSION-mac-x64.zip
-          NexNote-VERSION-win-x64.exe
+          REQUIRED="NexNote-VERSION-win-x64.exe
           NexNote-VERSION-linux-x86_64.AppImage
-          latest-mac.yml
           latest.yml
-          latest-linux.yml"
+          latest-linux.yml
+          SHA256SUMS"
+          if [ "$RELEASE_CHANNEL" != alpha ]; then
+            REQUIRED+=$'\nNexNote-VERSION-mac-arm64.dmg\nNexNote-VERSION-mac-arm64.zip\nNexNote-VERSION-mac-x64.dmg\nNexNote-VERSION-mac-x64.zip\nlatest-mac.yml'
+          fi
           case "$RELEASE_CHANNEL" in
             beta) REQUIRED="${REQUIRED//latest/beta}" ;;
             alpha) REQUIRED="${REQUIRED//latest/alpha}" ;;
@@ -742,6 +741,10 @@ jobs:
           # The full asset set is far below gh api's 100-per-page; --paginate guards anyway.
           PUBLISHED=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --paginate --jq '.assets[].name' | sort -u)
           test -n "$PUBLISHED" || { echo '::error::release has no assets'; exit 1; }
+          if [ "$RELEASE_CHANNEL" = alpha ] && grep -Eq -- '-mac-(arm64|x64)\.|-mac\.yml$' <<< "$PUBLISHED"; then
+            echo '::error::Alpha release unexpectedly contains macOS assets'
+            exit 1
+          fi
           MISSING=0
           while IFS= read -r name; do
             resolved="${name//VERSION/$VERSION}"
