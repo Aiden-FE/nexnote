@@ -113,6 +113,18 @@ check('Alpha 保留 Windows/Linux 构建、安装态验收与审批，不等待 
     )
   )
     throw new Error('only Alpha may skip macOS smoke; all required builds and tests must pass');
+  for (const name of ['qa', 'publish']) {
+    const job = wf.jobs[name];
+    const condition = (job?.if ?? '').replace(/\s+/g, ' ').trim();
+    const required = [
+      '!cancelled()',
+      ...(job?.needs ?? []).map((dependency) => `needs.${dependency}.result == 'success'`),
+    ];
+    if (condition !== '${{ ' + required.join(' && ') + ' }}')
+      throw new Error(
+        `${name} must run after all direct dependencies succeed despite a skipped ancestor, and must never continue after a failure`,
+      );
+  }
   const installedCheck = wf.jobs.build?.steps?.find(
     (step) => step.name === 'Run upgrade and sync against this exact installer',
   );
