@@ -640,7 +640,9 @@ export const MESSAGES_ZH_CN = {
   'ai.contextMenu.scopeBlock': '本块',
   'builtinBlock.mermaid.hint': 'Mermaid 源码 · 双击预览 · 失焦或 ⌘/Ctrl+Enter 应用 · Esc 取消',
   'builtinBlock.mermaid.rendering': '图表渲染中…',
-  'builtinBlock.mermaid.error': '图表语法错误：{message}（双击编辑）',
+  'builtinBlock.mermaid.error': '图表无法显示，请检查 Mermaid 源码。',
+  'builtinBlock.mermaid.errorLine': '图表无法显示，请检查 Mermaid 源码第 {line} 行。',
+  'builtinBlock.mermaid.editError': '{message}双击编辑。',
   'builtinBlock.math.title': '双击编辑 LaTeX 公式',
   'builtinBlock.math.hintBlock': 'LaTeX 块级公式 · 失焦或 ⌘/Ctrl+Enter 应用 · Esc 取消',
   'builtinBlock.math.hintInline': 'LaTeX 行内公式 · 失焦或 Enter 应用 · Esc 取消',
@@ -2567,7 +2569,10 @@ export const MESSAGES_EN_US = {
   'builtinBlock.mermaid.hint':
     'Mermaid source · double-click to preview · apply on blur or ⌘/Ctrl+Enter · Esc to cancel',
   'builtinBlock.mermaid.rendering': 'Rendering diagram…',
-  'builtinBlock.mermaid.error': 'Diagram syntax error: {message} (double-click to edit)',
+  'builtinBlock.mermaid.error': 'Cannot display the diagram. Check the Mermaid source.',
+  'builtinBlock.mermaid.errorLine':
+    'Cannot display the diagram. Check line {line} of the Mermaid source.',
+  'builtinBlock.mermaid.editError': '{message} Double-click to edit.',
   'builtinBlock.math.title': 'Double-click to edit the LaTeX formula',
   'builtinBlock.math.hintBlock':
     'Block LaTeX formula · apply on blur or ⌘/Ctrl+Enter · Esc to cancel',

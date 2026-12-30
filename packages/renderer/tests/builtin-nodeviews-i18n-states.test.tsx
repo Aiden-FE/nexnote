@@ -65,20 +65,22 @@ describe('内置块 NodeView 异步状态的双语重算（ADR-0023）', () => {
     container.remove();
   });
 
-  it('Mermaid 语法错误随语言切换重算，保留上游错误原文', async () => {
-    vi.mocked(renderLib.renderMermaidSvg).mockRejectedValueOnce(new Error('Parse error on line 2'));
+  it('Mermaid 渲染失败只展示本地化提示，不展开上游诊断', async () => {
+    vi.mocked(renderLib.renderMermaidSvg).mockRejectedValueOnce(
+      new Error('UnknownDiagramError: No diagram type detected'),
+    );
     const { kernel, container } = makeEditor('段落\n\n');
 
     kernel.editor.commands.insertMermaidBlock({ source: 'graph TD\n  A -->' });
     await flush();
     const preview = container.querySelector<HTMLElement>('.nexnote-mermaid-preview')!;
     expect(preview.textContent).toBe(
-      text('zh-CN', 'builtinBlock.mermaid.error', 'Parse error on line 2'),
+      text('zh-CN', 'builtinBlock.mermaid.editError', text('zh-CN', 'builtinBlock.mermaid.error')),
     );
 
     setLanguage('en-US');
     expect(preview.textContent).toBe(
-      text('en-US', 'builtinBlock.mermaid.error', 'Parse error on line 2'),
+      text('en-US', 'builtinBlock.mermaid.editError', text('en-US', 'builtinBlock.mermaid.error')),
     );
     kernel.destroy();
     container.remove();

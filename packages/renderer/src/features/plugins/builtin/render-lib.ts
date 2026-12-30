@@ -3,19 +3,20 @@
  * 激活且实际渲染时才下载解析；纯内核与禁用场景零加载成本。
  */
 
-type MermaidModule = {
-  initialize: (config: Record<string, unknown>) => void;
-  render: (id: string, source: string) => Promise<{ svg: string; bindFunctions?: (el: Element) => void }>;
-};
+import type { Mermaid } from 'mermaid';
 
-let mermaidPromise: Promise<MermaidModule> | null = null;
+let mermaidPromise: Promise<Mermaid> | null = null;
 
-async function loadMermaid(): Promise<MermaidModule> {
+async function loadMermaid(): Promise<Mermaid> {
   if (!mermaidPromise) {
-    mermaidPromise = import('mermaid').then((mod) => {
-      const mermaid = (mod as { default: MermaidModule }).default;
+    mermaidPromise = import('mermaid').then(({ default: mermaid }) => {
       // securityLevel strict：图表内容不触达 DOM 脚本；neutral 主题适配明暗背景。
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral' });
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: 'neutral',
+        suppressErrorRendering: true,
+      });
       return mermaid;
     });
   }
@@ -28,8 +29,17 @@ let mermaidSeq = 0;
 export async function renderMermaidSvg(source: string): Promise<string> {
   const mermaid = await loadMermaid();
   const id = `nexnote-mermaid-${++mermaidSeq}`;
-  const { svg } = await mermaid.render(id, source);
-  return svg;
+  // Mermaid 需要挂载到文档才能测量 SVG。隔离每次渲染，避免异常时把临时图留在 body。
+  const host = document.createElement('div');
+  host.inert = true;
+  host.style.cssText = 'position:fixed;inset:0;overflow:hidden;opacity:0;pointer-events:none';
+  document.body.append(host);
+  try {
+    const { svg } = await mermaid.render(id, source, host);
+    return svg;
+  } finally {
+    host.remove();
+  }
 }
 
 type KatexModule = {

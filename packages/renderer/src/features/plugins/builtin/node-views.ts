@@ -59,15 +59,20 @@ export function createMermaidView() {
     let current = node;
     let editing = false;
     let renderSeq = 0;
-    let lastErrorMessage: string | null = null;
+    let errorLine: string | undefined;
     let destroyed = false;
 
     const refreshMermaidTexts = () => {
       hint.textContent = t('builtinBlock.mermaid.hint');
       if (preview.classList.contains('is-loading')) {
         preview.textContent = t('builtinBlock.mermaid.rendering');
-      } else if (preview.classList.contains('is-error') && lastErrorMessage !== null) {
-        preview.textContent = t('builtinBlock.mermaid.error', { message: lastErrorMessage });
+      } else if (preview.classList.contains('is-error')) {
+        const message = errorLine
+          ? t('builtinBlock.mermaid.errorLine', { line: errorLine })
+          : t('builtinBlock.mermaid.error');
+        preview.textContent = editor.isEditable
+          ? t('builtinBlock.mermaid.editError', { message })
+          : message;
       }
     };
 
@@ -82,24 +87,23 @@ export function createMermaidView() {
         return;
       }
       const seq = ++renderSeq;
-      lastErrorMessage = null;
+      preview.classList.remove('is-error');
       preview.classList.add('is-loading');
       preview.textContent = t('builtinBlock.mermaid.rendering');
       renderMermaidSvg(source)
         .then((svg) => {
           if (destroyed || seq !== renderSeq) return;
-          lastErrorMessage = null;
-          preview.classList.remove('is-loading', 'is-error');
+          preview.classList.remove('is-loading');
           preview.innerHTML = svg;
         })
         .catch((error: unknown) => {
           if (destroyed || seq !== renderSeq) return;
-          lastErrorMessage = error instanceof Error ? error.message : String(error);
+          // 解析器的完整诊断包含源码和长串 token，只展示可定位的行号。
+          const message = error instanceof Error ? error.message : String(error);
+          errorLine = /^Parse error on line (\d+)\b/i.exec(message)?.[1];
           preview.classList.remove('is-loading');
           preview.classList.add('is-error');
-          preview.textContent = t('builtinBlock.mermaid.error', {
-            message: error instanceof Error ? error.message : String(error),
-          });
+          refreshMermaidTexts();
         });
     };
 
